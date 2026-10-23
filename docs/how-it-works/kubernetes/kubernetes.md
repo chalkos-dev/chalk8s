@@ -8,30 +8,30 @@ description: "How chalkos runs etcd, the control plane, the kubelet and the clus
 chalkos runs upstream Kubernetes in the layout kubeadm uses, without kubeadm. containerd and the
 kubelet are systemd units of the image; etcd, the API server, the controller-manager and the
 scheduler run as static pods from the upstream images, which
-[chalkd](../reference/glossary.md#chalkd) renders on every
-[control plane](../reference/glossary.md#control-plane). Certificates come from the cluster's
-[secrets file](../reference/glossary.md#secrets-file) instead of `kubeadm init`, control planes
+[chalkd](../../reference/glossary.md#chalkd) renders on every
+[control plane](../../reference/glossary.md#control-plane). Certificates come from the cluster's
+[secrets file](../../reference/glossary.md#secrets-file) instead of `kubeadm init`, control planes
 join etcd on their own, and chalkd applies the cluster's add-ons at every boot. The image fixes
 the Kubernetes release; every setting of the cluster and of each node is a
-[config document](../reference/glossary.md#config-document).
+[config document](../../reference/glossary.md#config-document).
 
 ## Which Kubernetes does a node run?
 
 One Kubernetes version per image:
-[`chalkos.kubernetes.package`](../reference/options.md#chalkoskubernetespackage),
+[`chalkos.kubernetes.package`](../../reference/options.md#chalkoskubernetespackage),
 nixpkgs's `kubernetes` by default. Nodes run its kubelet; the control plane runs the upstream
 images of the same version from `registry.k8s.io`, so a node's kubelet and control plane always run
 the same version. etcd, the pause image and CoreDNS have their own images under
-[`chalkos.kubernetes.images`](../reference/options.md#chalkoskubernetesimagesetcd).
-A Kubernetes upgrade is therefore an image [upgrade](../reference/glossary.md#upgrade), rolled
-through the cluster like any other, as [Upgrades](upgrades.md) describes.
+[`chalkos.kubernetes.images`](../../reference/options.md#chalkoskubernetesimagesetcd).
+A Kubernetes upgrade is therefore an image [upgrade](../../reference/glossary.md#upgrade), rolled
+through the cluster like any other, as [Upgrades](../node/upgrades.md) describes.
 
-`spec.type` of the node's [`Node`](../reference/kinds.md#node) document decides what the node is
+`spec.type` of the node's [`Node`](../../reference/kinds.md#node) document decides what the node is
 in Kubernetes, so control planes and workers boot the same image. A node keeps its type once it
-holds its [Kubernetes share](../reference/glossary.md#kubernetes-share): chalkd refuses config that
+holds its [Kubernetes share](../../reference/glossary.md#kubernetes-share): chalkd refuses config that
 changes it, because the share holds certificates for that type. The images of a
-[variant](../reference/glossary.md#variant) built with
-[`kubernetes = false`](../reference/options.md#variantskubernetes) run no Kubernetes and have no
+[variant](../../reference/glossary.md#variant) built with
+[`kubernetes = false`](../../reference/options.md#variantskubernetes) run no Kubernetes and have no
 `Node` kind, so their nodes have no type:
 
 | Type | Runs |
@@ -44,25 +44,25 @@ changes it, because the share holds certificates for that type. The images of a
 
 The image fixes what it ships: the Kubernetes release, the images of its components and the pod
 network, recorded in `/etc/chalkos/kubernetes/image.json`. Everything else is
-[config](../reference/glossary.md#config), in documents of the kinds of the group
+[config](../../reference/glossary.md#config), in documents of the kinds of the group
 `kubernetes.chalkos.dev`:
 
 | Kind | Count | Holds |
 | --- | --- | --- |
-| [`Cluster`](../reference/kinds.md#cluster) | one, required | The URL of the cluster's API server, its address families and ranges, DNS domain and address, how nodes pick their addresses, the [VIP](../reference/glossary.md#vip), scheduling on control planes and extra flags of the control plane's components |
-| [`Node`](../reference/kinds.md#node) | one, required | The node's type and its own labels, taints, addresses, extra flags of its kubelet and the interface it holds the VIP on |
-| [`Flannel`](../reference/kinds.md#flannel) | at most one, on images with flannel | The MTU flannel assumes and the ranges its VXLAN must come from |
-| [`Addon`](../reference/kinds.md#addon) | any | Kubernetes objects the control planes apply |
+| [`Cluster`](../../reference/kinds.md#cluster) | one, required | The URL of the cluster's API server, its address families and ranges, DNS domain and address, how nodes pick their addresses, the [VIP](../../reference/glossary.md#vip), scheduling on control planes and extra flags of the control plane's components |
+| [`Node`](../../reference/kinds.md#node) | one, required | The node's type and its own labels, taints, addresses, extra flags of its kubelet and the interface it holds the VIP on |
+| [`Flannel`](../../reference/kinds.md#flannel) | at most one, on images with flannel | The MTU flannel assumes and the ranges its VXLAN must come from |
+| [`Addon`](../../reference/kinds.md#addon) | any | Kubernetes objects the control planes apply |
 
-The cluster's documents go into the files the [inventory](../reference/glossary.md#inventory) gives
+The cluster's documents go into the files the [inventory](../../reference/glossary.md#inventory) gives
 every node, so all nodes hold the same ones, and a node's `Node` goes into its own file, as
-[Config and the inventory](config.md#how-does-the-inventory-assign-files-to-nodes) describes;
+[Config and the inventory](../node/config.md#how-does-the-inventory-assign-files-to-nodes) describes;
 chalkctl refuses an inventory whose nodes hold different `Cluster` or `Flannel` specs. The node's
 config must hold one `Cluster` and one `Node` document on an image with Kubernetes:
-[`chalkctl validate`](../reference/cli/chalkctl_validate.md) and chalkd refuse a set without one,
+[`chalkctl validate`](../../reference/cli/chalkctl_validate.md) and chalkd refuse a set without one,
 with `no Cluster: the config of a node whose image runs Kubernetes holds one Cluster document`
 or `no Node: the config of a node whose image runs Kubernetes holds one Node document`. The
-`Cluster` document names the [cluster endpoint](../reference/glossary.md#cluster-endpoint), the
+`Cluster` document names the [cluster endpoint](../../reference/glossary.md#cluster-endpoint), the
 URL of the API server, which every node names alike. Every other field has a default, so a
 cluster on IPv4 with the default ranges needs no more than the lab template's document:
 
@@ -78,12 +78,12 @@ spec:
 ```
 
 chalkctl delivers the documents at install and with
-[`chalkctl apply-config`](../reference/cli/chalkctl_apply-config.md). chalkd builds the node's
+[`chalkctl apply-config`](../../reference/cli/chalkctl_apply-config.md). chalkd builds the node's
 cluster from its `Node`, `Cluster` and `Flannel` documents and `image.json` into
 `/run/chalkos/kubernetes/cluster.json`, at boot and on every apply.
 
 A changed cluster restarts `chalkos-kubernetes` and the kubelet, as their
-[effect](outputs-and-effects.md#which-effects-does-chalkos-declare) says,
+[effect](../node/outputs-and-effects.md#which-effects-does-chalkos-declare) says,
 and chalkd on a control plane starts its Kubernetes work again, so the static pods and add-ons
 follow the new settings. Some settings are fixed once the cluster exists: `ipFamilies`, the pod
 ranges of `podCIDRs`, the service ranges of `serviceCIDRs` and the addresses of `dnsIPs`, because
@@ -91,13 +91,13 @@ the certificates, etcd and the ranges the control plane allocated were made for 
 that holds a Kubernetes share, `chalkctl apply-config` is refused when it changes them, with a
 message such as `the config changes the cluster's podCIDRs from ipv4 10.244.0.0/16 to ipv4
 10.245.0.0/16; they are fixed once the cluster exists, so keep them, or reinstall the node into a
-new cluster`. The [change rules](rules.md) of the `Cluster` kind decide this.
+new cluster`. The [change rules](../node/rules.md) of the `Cluster` kind decide this.
 
 ## What runs on every node?
 
 containerd and the kubelet run as systemd units from the image. Before the kubelet starts,
 `chalkos-kubernetes.service` prepares the node: it picks the node's addresses, as
-[Networking](networking.md) describes, issues a control plane's certificates, and writes the
+[Networking](../node/networking.md) describes, issues a control plane's certificates, and writes the
 kubelet's kubeconfig and per-node flags below `/run/chalkos/kubernetes`. A node without a
 Kubernetes share, which is not installed yet, runs no kubelet.
 
@@ -106,7 +106,7 @@ chalkd renders the kubelet's configuration from the node's cluster into
 authentication and authorisation, no anonymous access and no read-only port, the systemd cgroup
 driver, the cluster's DNS address and domain, and `rotateCertificates` with `serverTLSBootstrap`.
 What differs per node the kubelet gets as flags in `$KUBELET_ARGS`: the node name, which is the
-node's [name in the inventory](config.md#what-names-a-node), and the addresses, labels, taints and
+node's [name in the inventory](../node/config.md#what-names-a-node), and the addresses, labels, taints and
 extra flags of its `Node` document in `kubeletExtraArgs`. The homelab example's worker carries fast
 storage and keeps other workloads off:
 
@@ -139,7 +139,7 @@ spec:
 
 `chalkos-registry-mirrors.service` writes containerd's
 `/run/containerd/certs.d/<registry>/hosts.toml` from the `Mirror` and
-[`Registry`](../reference/kinds.md#registry) documents, before containerd starts and whenever
+[`Registry`](../../reference/kinds.md#registry) documents, before containerd starts and whenever
 they change; containerd reads those files on every pull. Each file lists the endpoints as the
 `Mirror` names them, then the registry itself. A registry whose `Registry` sets `insecure` is
 reached over HTTP, and gets a file even without a `Mirror`. An `http://` endpoint needs a
@@ -148,7 +148,7 @@ endpoint serves.
 
 ### How do pods pull images from a private registry?
 
-A [`Registry`](../reference/kinds.md#registry) with `username` and `password` gives every pod on
+A [`Registry`](../../reference/kinds.md#registry) with `username` and `password` gives every pod on
 the node the images of its host, without `imagePullSecrets`. The kubelet asks chalkd, which it
 runs as its image credential provider, for the credentials of an image's host, and hands them to
 containerd as it hands over those of a pull secret:
@@ -192,8 +192,8 @@ trust the registry has. An `http://` endpoint, allowed by an `insecure` `Registr
 receives them over plain HTTP. The credentials of an endpoint's own `Registry` do not reach containerd.
 chalkd, which pulls OS images through the same `Mirror` documents, authenticates each endpoint
 with the `Registry` of the endpoint's host instead, and sends each host only its own credentials,
-as [Pull through a mirror](../guides/publish-images.md#pull-through-a-mirror) describes. The
-[`e2e-kubernetes`](../contributing/testing.md#end-to-end-tests) check pins this behaviour: its
+as [Pull through a mirror](../../build/publish-images.md#pull-through-a-mirror) describes. The
+[`e2e-kubernetes`](../../contribute/testing.md#end-to-end-tests) check pins this behaviour: its
 worker pulls a private image through a mirror endpoint that accepts only the credentials of the
 image's registry.
 
@@ -204,14 +204,14 @@ into `/run/chalkos/kubernetes/manifests`, where the kubelet picks them up. Their
 issued at every boot into `/run/chalkos/kubernetes/pki`, a tmpfs mounted into the pods as
 `/etc/kubernetes/pki`. Each pod carries a hash of the certificates it mounts in the annotation
 `chalkos.dev/certificates`, so when chalkd renews the certificates the kubelet starts the pod
-again on the new files. etcd keeps its data on [VAR](../reference/glossary.md#var) in
+again on the new files. etcd keeps its data on [VAR](../../reference/glossary.md#var) in
 `/var/lib/etcd`, which `chalkos-controlplane.service` makes at boot on a node whose `Node`
 document has the type `controlplane`. The same unit opens the API server's and etcd's ports in
 the firewall on such a node and closes them on a worker, at boot and whenever the `Node`
-document changes, as [Ports and firewall](../reference/ports-and-firewall.md) describes.
+document changes, as [Ports and firewall](../../reference/ports-and-firewall.md) describes.
 
 The flags are close to kubeadm's, with a few chalkos choices: the API server talks to its node's own
-[etcd member](../reference/glossary.md#etcd-member) only, authorises with `Node,RBAC` and admits
+[etcd member](../../reference/glossary.md#etcd-member) only, authorises with `Node,RBAC` and admits
 with `NodeRestriction`, allows anonymous requests only to `/livez`, `/readyz` and `/healthz`, has
 bootstrap-token authentication off, and encrypts Secrets in etcd with the cluster's encryption key.
 The controller-manager runs without the bootstrap-signer and token-cleaner controllers, since
@@ -254,14 +254,14 @@ who may use its API. A node's labels and taints come from its `Node` document in
 ## How does a cluster start?
 
 One control plane initialises etcd, once, with
-[`chalkctl bootstrap`](../reference/cli/chalkctl_bootstrap.md):
+[`chalkctl bootstrap`](../../reference/cli/chalkctl_bootstrap.md):
 
 ```sh
 chalkctl bootstrap <node>
 ```
 
-chalkd records the [bootstrap](../reference/glossary.md#bootstrap) on
-[STATE](../reference/glossary.md#state) before it starts anything, so a failure after that point
+chalkd records the [bootstrap](../../reference/glossary.md#bootstrap) on
+[STATE](../../reference/glossary.md#state) before it starts anything, so a failure after that point
 is retried by the next boot and never initialises a second cluster. It then renders the static
 pods with an etcd of one member, waits for the API server, and applies chalkos's add-ons and the
 objects of the node's `Addon` documents; chalkctl waits until they are applied, up to `--timeout`
@@ -299,7 +299,7 @@ gives up on a promotion that does not complete within 10 minutes and tries again
 The join stops, and the node's status says why, when etcd has a member of the node's name that the
 node did not add itself: a control plane that was reinstalled without leaving etcd. That stale
 member is never removed automatically, because only the operator knows whether the machine that
-owned it is gone. [`chalkctl etcd`](../reference/cli/chalkctl_etcd.md) manages the membership:
+owned it is gone. [`chalkctl etcd`](../../reference/cli/chalkctl_etcd.md) manages the membership:
 
 ```sh
 chalkctl etcd members
@@ -308,23 +308,23 @@ chalkctl etcd leave <node>
 ```
 
 `remove-member` removes another node's member and `leave` takes a node out itself, releasing its
-[VIPs](../reference/glossary.md#vip), stopping its control plane, deleting its etcd data and
+[VIPs](../../reference/glossary.md#vip), stopping its control plane, deleting its etcd data and
 unpinning its addresses. Both refuse when the voters left would have fewer healthy members than
 their quorum; `remove-member --force` removes a member anyway. A node that left joins again only
 after a reinstall.
 
 ## How do workers join?
 
-A [worker](../reference/glossary.md#worker) receives a kubelet client certificate for its own node
+A [worker](../../reference/glossary.md#worker) receives a kubelet client certificate for its own node
 name in its share at install, and its kubelet registers at the [cluster
-endpoint](../reference/glossary.md#cluster-endpoint) with it. There is no bootstrap token and no
+endpoint](../../reference/glossary.md#cluster-endpoint) with it. There is no bootstrap token and no
 join step. The kubelet renews the certificate itself through a certificate request, which the
 controller-manager approves for nodes renewing their own.
 
 Every kubelet also requests a serving certificate, which the API server checks when it fetches logs
 or execs into a pod. chalkd on the control planes approves such a request when a node asks for its
 own name, for server use only, and for addresses its Node object lists; it leaves every other
-request pending. [Certificates](certificates.md) lists every certificate and its lifetime.
+request pending. [Certificates](../node/certificates.md) lists every certificate and its lifetime.
 
 ## What does the control plane apply?
 
@@ -337,7 +337,7 @@ chalkd renders the first four from the node's cluster, and the last are the obje
    lets kubelets renew their own client certificates, and the API server's access to kubelets.
 2. kube-proxy, as a DaemonSet in nftables mode.
 3. The pod network, flannel unless
-   [`chalkos.cni.provider`](../reference/options.md#chalkoscniprovider) is `none`.
+   [`chalkos.cni.provider`](../../reference/options.md#chalkoscniprovider) is `none`.
 4. CoreDNS, at the primary family's address of `dnsIPs`.
 5. The objects of the `Addon` documents, each document's `spec.objects` in their order and the
    documents in the order of their names.
@@ -358,7 +358,7 @@ spec:
 
 chalkd applies the list at bootstrap and again on every bootstrapped control plane each time it
 starts its Kubernetes work: at boot, after the node's cluster changed, and when
-[`chalkctl apply-config`](../reference/cli/chalkctl_apply-config.md) delivers changed `Addon`
+[`chalkctl apply-config`](../../reference/cli/chalkctl_apply-config.md) delivers changed `Addon`
 documents, which restarts no unit. An image upgrade or a changed config therefore rolls out changed
 add-ons without a separate step. An object an `Addon` document no longer holds is not deleted.
 Beside the apply, from the moment the API server is ready, chalkd runs the approver of kubelet
@@ -369,12 +369,12 @@ every node gets, but chalkctl delivers `Addon` documents only to the nodes whose
 has the type `controlplane`, and workers never hold them; a worker given one anyway applies nothing
 and restarts nothing. The objects may include
 Secrets, so a control plane keeps its `Addon` documents in its stored config on
-[STATE](../reference/glossary.md#state), readable by root alone: chalkd never writes them below
+[STATE](../../reference/glossary.md#state), readable by root alone: chalkd never writes them below
 `/run/chalkos/config` for the node's services, and `chalkcfg` does not print them.
 
 ## How is the cluster reached?
 
-[`chalkctl kubeconfig`](../reference/cli/chalkctl_kubeconfig.md) writes an admin kubeconfig from
+[`chalkctl kubeconfig`](../../reference/cli/chalkctl_kubeconfig.md) writes an admin kubeconfig from
 the secrets file, for the cluster endpoint, with a client certificate in `chalkos:cluster-admins`:
 
 ```sh
@@ -387,7 +387,7 @@ the inventory's `metadata.name`, or after `--context`.
 
 ## What does the status show?
 
-[`chalkctl status`](../reference/cli/chalkctl_status.md) shows a node's Kubernetes side in one
+[`chalkctl status`](../../reference/cli/chalkctl_status.md) shows a node's Kubernetes side in one
 line: its kind and state, whether its Node is Ready, the VIP role of a control plane, and whether
 the control plane runs on its current certificates. A healthy control plane that holds the VIP
 reads:
@@ -423,19 +423,19 @@ Other states name what the node waits for or why it stopped:
 - A cluster of one or two control planes loses etcd's quorum, and with it the API server, while a
   control plane reboots. Use three control planes; one is fine for a lab.
 - The approver of kubelet serving certificates trusts the addresses a kubelet reports for its own
-  Node, as the [Security model](security.md) explains.
+  Node, as the [Security model](../node/security.md) explains.
 
 ## Related pages
 
-- [Config and the inventory](config.md): how the Kubernetes documents reach the nodes.
-- [Networking](networking.md): node addresses, the VIP and the pod network.
-- [Certificates](certificates.md): the CAs and certificates the cluster runs on.
-- [Upgrades](upgrades.md): how a new Kubernetes version reaches the nodes.
-- [Install on bare metal](../guides/install-bare-metal.md#bootstrap-the-first-control-plane) for
-  the bootstrap, and [Run a highly available control plane](../guides/ha-control-plane.md) for
+- [Config and the inventory](../node/config.md): how the Kubernetes documents reach the nodes.
+- [Networking](../node/networking.md): node addresses, the VIP and the pod network.
+- [Certificates](../node/certificates.md): the CAs and certificates the cluster runs on.
+- [Upgrades](../node/upgrades.md): how a new Kubernetes version reaches the nodes.
+- [Install on bare metal](../../operate/install-bare-metal.md#bootstrap-the-first-control-plane) for
+  the bootstrap, and [Run a highly available control plane](../../kubernetes/ha-control-plane.md) for
   joins and membership changes.
-- [Config kinds](../reference/kinds.md#cluster) for every field of `Cluster`, `Node`, `Flannel`
+- [Config kinds](../../reference/kinds.md#cluster) for every field of `Cluster`, `Node`, `Flannel`
   and `Addon`.
-- [`chalkctl bootstrap`](../reference/cli/chalkctl_bootstrap.md),
-  [`chalkctl kubeconfig`](../reference/cli/chalkctl_kubeconfig.md) and
-  [`chalkctl etcd`](../reference/cli/chalkctl_etcd.md).
+- [`chalkctl bootstrap`](../../reference/cli/chalkctl_bootstrap.md),
+  [`chalkctl kubeconfig`](../../reference/cli/chalkctl_kubeconfig.md) and
+  [`chalkctl etcd`](../../reference/cli/chalkctl_etcd.md).
