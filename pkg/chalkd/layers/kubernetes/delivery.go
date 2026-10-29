@@ -1,4 +1,4 @@
-package chalkd
+package kubernetes
 
 import (
 	"bytes"
@@ -27,16 +27,16 @@ import (
 )
 
 var (
-	_ layer.Delivery   = (*kubernetesLayer)(nil)
-	_ nodeconfig.Layer = (*kubernetesLayer)(nil)
+	_ layer.Delivery   = (*Plugin)(nil)
+	_ nodeconfig.Layer = (*Plugin)(nil)
 )
 
 // Accepts takes the node's share.
-func (p *kubernetesLayer) Accepts(payload *anypb.Any) bool { return kpki.IsPayload(payload) }
+func (p *Plugin) Accepts(payload *anypb.Any) bool { return kpki.IsPayload(payload) }
 
 // CheckIdentity refuses an identity whose Kubernetes part a node could not pick its addresses
 // by: it would run no kubelet.
-func (p *kubernetesLayer) CheckIdentity(data []byte) error {
+func (p *Plugin) CheckIdentity(data []byte) error {
 	var id identity.Identity
 	if err := json.Unmarshal(data, &id); err != nil {
 		return failed(connect.CodeInvalidArgument, "parse the identity: %v", err)
@@ -55,7 +55,7 @@ func (p *kubernetesLayer) CheckIdentity(data []byte) error {
 // Plan checks the cluster the config gives on this image and a delivered share, and, when the
 // node trusts new OS CAs and keeps its share, the node CA the share holds. An install checks the
 // share alone.
-func (p *kubernetesLayer) Plan(_ context.Context, d layer.Planned) (layer.Commit, error) {
+func (p *Plugin) Plan(_ context.Context, d layer.Planned) (layer.Commit, error) {
 	var c layer.Commit
 	var cluster *k8s.Cluster
 	if d.Documents != nil && !d.Install {
@@ -99,7 +99,7 @@ func (p *kubernetesLayer) Plan(_ context.Context, d layer.Planned) (layer.Commit
 
 // WriteConfig writes the cluster the documents give on this image as the node's cluster file,
 // or removes it without documents.
-func (p *kubernetesLayer) WriteConfig(docs config.Documents) error {
+func (p *Plugin) WriteConfig(docs config.Documents) error {
 	var c *k8s.Cluster
 	if docs != nil {
 		var err error
@@ -116,7 +116,7 @@ func (p *kubernetesLayer) WriteConfig(docs config.Documents) error {
 
 // cluster returns the Kubernetes cluster docs give on this image, from the image's facts and the
 // documents' settings; nil on an image without its image.json.
-func (p *kubernetesLayer) cluster(docs config.Documents) (*k8s.Cluster, error) {
+func (p *Plugin) cluster(docs config.Documents) (*k8s.Cluster, error) {
 	img, err := k8s.ReadImage(p.k.imageFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -133,7 +133,7 @@ func (p *kubernetesLayer) cluster(docs config.Documents) (*k8s.Cluster, error) {
 
 // writeCluster writes c as the node's cluster file, or removes the file for nil. A file that
 // holds c already is left as it is.
-func (p *kubernetesLayer) writeCluster(c *k8s.Cluster) error {
+func (p *Plugin) writeCluster(c *k8s.Cluster) error {
 	file := p.k.clusterFile
 	if c == nil {
 		if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -161,7 +161,7 @@ func (p *kubernetesLayer) writeCluster(c *k8s.Cluster) error {
 // canonical encoding; nil when none was delivered. A second share is refused. Outside an install,
 // the share's kind must be the cluster's: cluster is the one the config of the same request gives,
 // nil without config, when the node's cluster file is read instead.
-func (p *kubernetesLayer) share(d layer.Planned, cluster *k8s.Cluster) ([]byte, error) {
+func (p *Plugin) share(d layer.Planned, cluster *k8s.Cluster) ([]byte, error) {
 	var data []byte
 	for i, payload := range d.Payloads {
 		if i > 0 {
@@ -181,7 +181,7 @@ func (p *kubernetesLayer) share(d layer.Planned, cluster *k8s.Cluster) ([]byte, 
 	}
 	if !d.Install {
 		if cluster == nil {
-			c, err := k8s.ReadCluster(p.k.Paths.Cluster)
+			c, err := k8s.ReadCluster(p.k.paths.Cluster)
 			if err != nil {
 				return nil, failed(connect.CodeInvalidArgument, "the node has no Kubernetes cluster: %v", err)
 			}
@@ -229,8 +229,8 @@ func writeShare(stateDir string, share []byte) error {
 }
 
 // checkKeptNodeCA refuses OS CAs that the node CA a control plane holds does not chain to.
-func (k *Kubernetes) checkKeptNodeCA(osCA string) error {
-	share, err := knode.ReadShare(k.Paths)
+func (k *side) checkKeptNodeCA(osCA string) error {
+	share, err := knode.ReadShare(k.paths)
 	if errors.Is(err, knode.ErrNoShare) {
 		return nil
 	}
@@ -246,7 +246,7 @@ func (k *Kubernetes) checkKeptNodeCA(osCA string) error {
 }
 
 // forceLeaves renews the control plane's certificates at once, on a control plane whose loop runs.
-func (k *Kubernetes) forceLeaves() {
+func (k *side) forceLeaves() {
 	k.mu.Lock()
 	leaves := k.leaves
 	k.mu.Unlock()

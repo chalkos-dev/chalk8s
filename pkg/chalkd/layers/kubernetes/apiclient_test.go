@@ -1,20 +1,21 @@
-package chalkd
+package kubernetes
 
 import (
 	"context"
 	"testing"
 	"time"
 
+	"github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes/kubernetestest"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 )
 
 // apiClientLab is a bootstrapped control plane that reaches its API server with chalkd's own
 // client; no API server answers.
-func apiClientLab(t *testing.T) *Kubernetes {
+func apiClientLab(t *testing.T) *side {
 	t.Helper()
-	s, _ := kubernetesServer(t, k8s.KindControlPlane, true)
-	k := s.Kubernetes
-	write(t, k.Paths.Bootstrapped(), "")
+	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	k := s.k
+	write(t, k.paths.Bootstrapped(), "")
 	k.hooks.APIClient = k.ownAPIClient
 	k.timing.StatusTimeout = time.Second
 	return k
@@ -45,7 +46,7 @@ func TestStatusReusesTheAPIClient(t *testing.T) {
 		t.Errorf("issued %d certificates, want 1", first.cred.issued)
 	}
 
-	write(t, k.Paths.Share(), string(testShare(t, k8s.KindControlPlane)))
+	write(t, k.paths.Share(), string(kubernetestest.Share(t, k8s.KindControlPlane, "n1")))
 	if got := status(); got == first || got.cred == first.cred {
 		t.Error("a new share reused the client of the one before")
 	}

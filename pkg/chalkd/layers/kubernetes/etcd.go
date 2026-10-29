@@ -1,4 +1,4 @@
-package chalkd
+package kubernetes
 
 import (
 	"context"
@@ -28,19 +28,19 @@ type controlPlaneNode struct {
 }
 
 // controlPlane checks that the node is a control plane and reads its cluster, name and share.
-func (k *Kubernetes) controlPlane() (controlPlaneNode, error) {
-	c, err := k8s.ReadCluster(k.Paths.Cluster)
+func (k *side) controlPlane() (controlPlaneNode, error) {
+	c, err := k8s.ReadCluster(k.paths.Cluster)
 	if err != nil {
 		return controlPlaneNode{}, failed(connect.CodeInternal, "%v", err)
 	}
 	if c.Kind != k8s.KindControlPlane {
 		return controlPlaneNode{}, failed(connect.CodeFailedPrecondition, "the node is a worker; ask a control-plane node")
 	}
-	n, err := k8s.ReadNode(k.Paths.NodeFile)
+	n, err := k8s.ReadNode(k.paths.NodeFile)
 	if err != nil {
 		return controlPlaneNode{}, failed(connect.CodeInternal, "%v", err)
 	}
-	share, err := knode.ReadShare(k.Paths)
+	share, err := knode.ReadShare(k.paths)
 	if err != nil {
 		return controlPlaneNode{}, failed(connect.CodeFailedPrecondition, "%v", err)
 	}
@@ -48,12 +48,12 @@ func (k *Kubernetes) controlPlane() (controlPlaneNode, error) {
 }
 
 // etcdMember checks that the node is an etcd member and reads its cluster, name and share.
-func (k *Kubernetes) etcdMember() (controlPlaneNode, error) {
+func (k *side) etcdMember() (controlPlaneNode, error) {
 	cp, err := k.controlPlane()
 	if err != nil {
 		return controlPlaneNode{}, err
 	}
-	switch m, _, err := knode.ReadMembership(k.Paths); {
+	switch m, _, err := knode.ReadMembership(k.paths); {
 	case err != nil:
 		return controlPlaneNode{}, failed(connect.CodeInternal, "%v", err)
 	case m != knode.MembershipBootstrapped:
@@ -80,7 +80,7 @@ func mayBeMember(m knode.Membership, l knode.Leftovers) bool {
 
 // dialEtcd connects to the endpoints, the node's own member by default, with chalkd's etcd
 // credential.
-func (k *Kubernetes) dialEtcd(c k8s.Cluster, share kpki.Share, endpoints ...string) (*clientv3.Client, error) {
+func (k *side) dialEtcd(c k8s.Cluster, share kpki.Share, endpoints ...string) (*clientv3.Client, error) {
 	if len(endpoints) == 0 {
 		endpoints = []string{k.localEtcd(c)}
 	}
@@ -103,7 +103,7 @@ func memberMessage(m etcd.Member, unhealthy error) *kubernetesv1.EtcdMember {
 	return msg
 }
 
-func (p *kubernetesLayer) EtcdMembers(ctx context.Context, _ *connect.Request[kubernetesv1.EtcdMembersRequest]) (*connect.Response[kubernetesv1.EtcdMembersResponse], error) {
+func (p *Plugin) EtcdMembers(ctx context.Context, _ *connect.Request[kubernetesv1.EtcdMembersRequest]) (*connect.Response[kubernetesv1.EtcdMembersResponse], error) {
 	k := p.k
 	cp, err := k.etcdMember()
 	if err != nil {
@@ -128,7 +128,7 @@ func (p *kubernetesLayer) EtcdMembers(ctx context.Context, _ *connect.Request[ku
 	return connect.NewResponse(resp), nil
 }
 
-func (p *kubernetesLayer) EtcdRemoveMember(ctx context.Context, req *connect.Request[kubernetesv1.EtcdRemoveMemberRequest]) (*connect.Response[kubernetesv1.EtcdRemoveMemberResponse], error) {
+func (p *Plugin) EtcdRemoveMember(ctx context.Context, req *connect.Request[kubernetesv1.EtcdRemoveMemberRequest]) (*connect.Response[kubernetesv1.EtcdRemoveMemberResponse], error) {
 	p.node.Changes().Lock()
 	defer p.node.Changes().Unlock()
 	k := p.k
@@ -172,8 +172,8 @@ func (p *kubernetesLayer) EtcdRemoveMember(ctx context.Context, req *connect.Req
 
 // ownMember finds the node's member among the members with etcd.Self, at the peer URL of the
 // node's pinned address.
-func (k *Kubernetes) ownMember(members []etcd.Member, name string) (etcd.Member, bool, error) {
-	pin, err := knode.ReadPin(k.Paths)
+func (k *side) ownMember(members []etcd.Member, name string) (etcd.Member, bool, error) {
+	pin, err := knode.ReadPin(k.paths)
 	if err != nil {
 		return etcd.Member{}, false, err
 	}
@@ -187,10 +187,10 @@ func (k *Kubernetes) ownMember(members []etcd.Member, name string) (etcd.Member,
 
 // leaveEndpoints are the node's own etcd member and the other control planes' members the API
 // server lists. The others still answer once the node's member is removed.
-func (k *Kubernetes) leaveEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Share) []string {
+func (k *side) leaveEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Share) []string {
 	endpoints := []string{k.localEtcd(c)}
 	// Without its addresses the node's own member is listed too, which only repeats it.
-	ips, _ := knode.ReadNodeIPs(k.Paths)
+	ips, _ := knode.ReadNodeIPs(k.paths)
 	rctx, cancel := k.etcdRequest(ctx)
 	defer cancel()
 	others, err := k.hooks.EtcdEndpoints(rctx, c, share, ips)
@@ -201,7 +201,7 @@ func (k *Kubernetes) leaveEndpoints(ctx context.Context, c k8s.Cluster, share kp
 	return append(endpoints, others...)
 }
 
-func (p *kubernetesLayer) EtcdLeave(ctx context.Context, req *connect.Request[kubernetesv1.EtcdLeaveRequest]) (*connect.Response[kubernetesv1.EtcdLeaveResponse], error) {
+func (p *Plugin) EtcdLeave(ctx context.Context, req *connect.Request[kubernetesv1.EtcdLeaveRequest]) (*connect.Response[kubernetesv1.EtcdLeaveResponse], error) {
 	p.node.Changes().Lock()
 	defer p.node.Changes().Unlock()
 	k := p.k
@@ -210,7 +210,7 @@ func (p *kubernetesLayer) EtcdLeave(ctx context.Context, req *connect.Request[ku
 		return nil, err
 	}
 	c, name, share := cp.cluster, cp.name, cp.share
-	paths := k.Paths
+	paths := k.paths
 	m, leftovers, err := knode.ReadMembership(paths)
 	switch {
 	case err != nil:
@@ -226,7 +226,7 @@ func (p *kubernetesLayer) EtcdLeave(ctx context.Context, req *connect.Request[ku
 	restart := false
 	defer func() {
 		if restart {
-			k.Start()
+			k.startLoops()
 		}
 	}()
 	stop := func() {

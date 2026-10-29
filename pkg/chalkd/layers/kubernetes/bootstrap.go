@@ -1,4 +1,4 @@
-package chalkd
+package kubernetes
 
 import (
 	"context"
@@ -12,9 +12,9 @@ import (
 	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
 )
 
-func (p *kubernetesLayer) Bootstrap(ctx context.Context, _ *connect.Request[kubernetesv1.BootstrapRequest]) (*connect.Response[kubernetesv1.BootstrapResponse], error) {
+func (p *Plugin) Bootstrap(ctx context.Context, _ *connect.Request[kubernetesv1.BootstrapRequest]) (*connect.Response[kubernetesv1.BootstrapResponse], error) {
 	k := p.k
-	c, err := k8s.ReadCluster(k.Paths.Cluster)
+	c, err := k8s.ReadCluster(k.paths.Cluster)
 	if err != nil {
 		return nil, failed(connect.CodeInternal, "%v", err)
 	}
@@ -40,9 +40,9 @@ func (p *kubernetesLayer) Bootstrap(ctx context.Context, _ *connect.Request[kube
 
 // bootstrap commits the node to initialising etcd: the marker comes first, so a failure after
 // it is retried by the next boot and never initialises a second cluster.
-func (p *kubernetesLayer) bootstrap(ctx context.Context, c k8s.Cluster) (chan struct{}, error) {
+func (p *Plugin) bootstrap(ctx context.Context, c k8s.Cluster) (chan struct{}, error) {
 	k := p.k
-	m, leftovers, err := knode.ReadMembership(k.Paths)
+	m, leftovers, err := knode.ReadMembership(k.paths)
 	if err != nil {
 		return nil, failed(connect.CodeInternal, "%v", err)
 	}
@@ -52,15 +52,15 @@ func (p *kubernetesLayer) bootstrap(ctx context.Context, c k8s.Cluster) (chan st
 	case m == knode.MembershipLeft:
 		return nil, failed(connect.CodeFailedPrecondition, "the node left etcd; reinstall it to join the cluster again")
 	case leftovers.EtcdData:
-		return nil, failed(connect.CodeFailedPrecondition, "%s holds etcd data; reset VAR before bootstrapping a new cluster on this node", k.Paths.EtcdData)
+		return nil, failed(connect.CodeFailedPrecondition, "%s holds etcd data; reset VAR before bootstrapping a new cluster on this node", k.paths.EtcdData)
 	}
-	share, err := knode.ReadShare(k.Paths)
+	share, err := knode.ReadShare(k.paths)
 	if err != nil {
 		return nil, failed(connect.CodeFailedPrecondition, "%v", err)
 	}
 	// The static pods advertise the node's address and read the certificates the preparation
 	// writes, which runs at boot while chalkd answers already.
-	switch prep, err := readPreparation(k.Paths); {
+	switch prep, err := readPreparation(k.paths); {
 	case err != nil:
 		return nil, failed(connect.CodeInternal, "%v", err)
 	case prep.failure != "":
@@ -68,7 +68,7 @@ func (p *kubernetesLayer) bootstrap(ctx context.Context, c k8s.Cluster) (chan st
 	case !prep.done:
 		return nil, failed(connect.CodeFailedPrecondition, "%v; see chalkctl logs %s --unit chalkos-kubernetes", knode.ErrNotPrepared, p.node.NodeName())
 	}
-	ips, err := knode.ReadNodeIPs(k.Paths)
+	ips, err := knode.ReadNodeIPs(k.paths)
 	if err != nil {
 		return nil, failed(connect.CodeInternal, "%v", err)
 	}
@@ -77,7 +77,7 @@ func (p *kubernetesLayer) bootstrap(ctx context.Context, c k8s.Cluster) (chan st
 	}
 	defer k.membership.Unlock()
 	// A join may have run while the node waited for the lock.
-	if m, leftovers, err = knode.ReadMembership(k.Paths); err != nil {
+	if m, leftovers, err = knode.ReadMembership(k.paths); err != nil {
 		return nil, failed(connect.CodeInternal, "%v", err)
 	}
 	switch {
@@ -96,13 +96,13 @@ func (p *kubernetesLayer) bootstrap(ctx context.Context, c k8s.Cluster) (chan st
 		return nil, failed(connect.CodeFailedPrecondition, "the cluster's API server answers at %s; this node joins it on its own", c.Endpoint)
 	}
 	// etcd's peers and the certificates know the node by its addresses from now on.
-	if err := knode.WritePin(k.Paths, ips); err != nil {
+	if err := knode.WritePin(k.paths, ips); err != nil {
 		return nil, failed(connect.CodeInternal, "%v", err)
 	}
-	if err := knode.MarkBootstrapped(k.Paths, time.Now()); err != nil {
+	if err := knode.MarkBootstrapped(k.paths, time.Now()); err != nil {
 		return nil, failed(connect.CodeInternal, "record the bootstrap: %v", err)
 	}
-	if err := knode.RenderStaticPods(k.Paths); err != nil {
+	if err := knode.RenderStaticPods(k.paths); err != nil {
 		return nil, failed(connect.CodeInternal, "render the static pods: %v", err)
 	}
 	log.Print("bootstrapped: the control plane starts")

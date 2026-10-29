@@ -1,4 +1,4 @@
-package chalkd
+package kubernetes
 
 import (
 	"time"
@@ -28,7 +28,7 @@ func apiKey(c k8s.Cluster, share kpki.Share) string {
 
 // apiClient checks the node with need, such as k.etcdMember, and returns a client for the node's
 // own API server and what need read.
-func (k *Kubernetes) apiClient(need func() (controlPlaneNode, error)) (kubernetes.Interface, controlPlaneNode, error) {
+func (k *side) apiClient(need func() (controlPlaneNode, error)) (kubernetes.Interface, controlPlaneNode, error) {
 	cp, err := need()
 	if err != nil {
 		return nil, controlPlaneNode{}, err
@@ -47,7 +47,7 @@ func (k *Kubernetes) apiClient(need func() (controlPlaneNode, error)) (kubernete
 //   - requests in flight on it finish on their connections, whose certificate is still valid.
 //
 // Building a client per request would issue a certificate and open a connection each time.
-func (k *Kubernetes) ownAPIClient(c k8s.Cluster, share kpki.Share) (kubernetes.Interface, error) {
+func (k *side) ownAPIClient(c k8s.Cluster, share kpki.Share) (kubernetes.Interface, error) {
 	key := apiKey(c, share)
 	k.apiMu.Lock()
 	defer k.apiMu.Unlock()

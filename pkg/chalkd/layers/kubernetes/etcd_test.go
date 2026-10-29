@@ -1,4 +1,4 @@
-package chalkd
+package kubernetes
 
 import (
 	"context"
@@ -16,6 +16,7 @@ import (
 	clientv3 "go.etcd.io/etcd/client/v3"
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
+	"github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes/kubernetestest"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/kubernetes/etcd"
 	"github.com/trevex/chalkos/pkg/kubernetes/etcd/etcdtest"
@@ -50,13 +51,13 @@ func addMember(t *testing.T, cli *clientv3.Client, ca pki.CertKey, name string) 
 	return m
 }
 
-// memberServer is the bootstrapped control-plane node n1, whose etcd member runs with the
+// memberNode is the bootstrapped control-plane node n1, whose etcd member runs with the
 // members named in others.
-func memberServer(t *testing.T, others ...string) (*Server, *clientv3.Client, map[string]*etcdtest.Member) {
+func memberNode(t *testing.T, others ...string) (*Plugin, *clientv3.Client, map[string]*etcdtest.Member) {
 	t.Helper()
-	s, _ := kubernetesServer(t, k8s.KindControlPlane, true)
-	k := s.Kubernetes
-	p := k.Paths
+	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	k := s.k
+	p := k.paths
 	share, err := knode.ReadShare(p)
 	if err != nil {
 		t.Fatal(err)
@@ -89,30 +90,30 @@ func memberServer(t *testing.T, others ...string) (*Server, *clientv3.Client, ma
 	return s, cli, members
 }
 
-func etcdMembers(t *testing.T, s *Server) []*kubernetesv1.EtcdMember {
+func etcdMembers(t *testing.T, s *Plugin) []*kubernetesv1.EtcdMember {
 	t.Helper()
-	resp, err := kubernetesOf(s).EtcdMembers(context.Background(), connect.NewRequest(&kubernetesv1.EtcdMembersRequest{}))
+	resp, err := s.EtcdMembers(context.Background(), connect.NewRequest(&kubernetesv1.EtcdMembersRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return resp.Msg.Members
 }
 
-func removeMember(s *Server, member string, force bool) error {
-	_, err := kubernetesOf(s).EtcdRemoveMember(context.Background(), connect.NewRequest(&kubernetesv1.EtcdRemoveMemberRequest{Member: member, Force: force}))
+func removeMember(s *Plugin, member string, force bool) error {
+	_, err := s.EtcdRemoveMember(context.Background(), connect.NewRequest(&kubernetesv1.EtcdRemoveMemberRequest{Member: member, Force: force}))
 	return err
 }
 
-func leave(s *Server, force bool) error {
-	_, err := kubernetesOf(s).EtcdLeave(context.Background(), connect.NewRequest(&kubernetesv1.EtcdLeaveRequest{Force: force}))
+func leave(s *Plugin, force bool) error {
+	_, err := s.EtcdLeave(context.Background(), connect.NewRequest(&kubernetesv1.EtcdLeaveRequest{Force: force}))
 	return err
 }
 
 // checkLeft checks that the node keeps nothing of its membership and stays out of etcd.
-func checkLeft(t *testing.T, s *Server) {
+func checkLeft(t *testing.T, s *Plugin) {
 	t.Helper()
-	k := s.Kubernetes
-	p := k.Paths
+	k := s.k
+	p := k.paths
 	if pods, err := os.ReadDir(p.Manifests()); err != nil || len(pods) != 0 {
 		t.Errorf("static pods %v, %v after leaving", pods, err)
 	}
@@ -131,14 +132,14 @@ func checkLeft(t *testing.T, s *Server) {
 		t.Errorf("state %q", got)
 	}
 	// It neither joins nor bootstraps again.
-	k.Start()
+	k.startLoops()
 	k.mu.Lock()
 	joining := k.joining
 	k.mu.Unlock()
 	if joining {
 		t.Error("a node that left joins again")
 	}
-	if _, err := bootstrap(s, context.Background()); connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "left etcd") {
+	if _, err := kubernetestest.Bootstrap(context.Background(), s); connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "left etcd") {
 		t.Errorf("bootstrap after leaving: %v", err)
 	}
 	if err := leave(s, false); connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "left etcd") {
@@ -147,7 +148,7 @@ func checkLeft(t *testing.T, s *Server) {
 }
 
 func TestEtcdMembers(t *testing.T) {
-	s, _, _ := memberServer(t, "cp2")
+	s, _, _ := memberNode(t, "cp2")
 	list := etcdMembers(t, s)
 	if len(list) != 2 || list[0].Name != "cp2" || list[1].Name != "n1" {
 		t.Fatalf("members %v", list)
@@ -160,7 +161,7 @@ func TestEtcdMembers(t *testing.T) {
 }
 
 func TestEtcdRemoveMember(t *testing.T) {
-	s, cli, members := memberServer(t, "cp2", "cp3")
+	s, cli, members := memberNode(t, "cp2", "cp3")
 	if err := removeMember(s, "n1", false); connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "chalkctl etcd leave n1") {
 		t.Errorf("removing the node's own member: %v", err)
 	}
@@ -187,8 +188,8 @@ func TestEtcdRemoveMember(t *testing.T) {
 }
 
 func TestEtcdLeave(t *testing.T) {
-	s, _, members := memberServer(t, "cp2")
-	share, err := knode.ReadShare(s.Kubernetes.Paths)
+	s, _, members := memberNode(t, "cp2")
+	share, err := knode.ReadShare(s.k.paths)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,12 +207,12 @@ func TestEtcdLeave(t *testing.T) {
 	checkLeft(t, s)
 }
 
-// leavingServer is a bootstrapped node n1 with the member cp2 beside it, whose etcd stops once
+// leavingNode is a bootstrapped node n1 with the member cp2 beside it, whose etcd stops once
 // its static pod is gone and which reaches the cluster through cp2 once its own member is removed.
-func leavingServer(t *testing.T) *Server {
+func leavingNode(t *testing.T) *Plugin {
 	t.Helper()
-	s, _, members := memberServer(t, "cp2")
-	k := s.Kubernetes
+	s, _, members := memberNode(t, "cp2")
+	k := s.k
 	k.hooks.EtcdStopped = func(context.Context, k8s.Cluster) error { members["n1"].Stop(); return nil }
 	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Share, []netip.Addr) ([]string, error) {
 		return []string{members["cp2"].ClientURL}, nil
@@ -224,8 +225,8 @@ func leavingServer(t *testing.T) *Server {
 // A leave whose etcd did not stop is retried: the node's member is gone and its markers say it
 // left, and the retry deletes what the first leave kept.
 func TestEtcdLeaveRetriedAfterEtcdKeptRunning(t *testing.T) {
-	s := leavingServer(t)
-	k := s.Kubernetes
+	s := leavingNode(t)
+	k := s.k
 	stopped := k.hooks.EtcdStopped
 	k.hooks.EtcdStopped = func(ctx context.Context, c k8s.Cluster) error {
 		_ = stopped(ctx, c)
@@ -234,7 +235,7 @@ func TestEtcdLeaveRetriedAfterEtcdKeptRunning(t *testing.T) {
 	if err := leave(s, false); connect.CodeOf(err) != connect.CodeInternal || !strings.Contains(err.Error(), "its etcd did not stop") {
 		t.Fatalf("first leave: %v, want its etcd named", err)
 	}
-	if m, l, err := knode.ReadMembership(k.Paths); err != nil || m != knode.MembershipLeft || !l.Pinned || !l.EtcdData {
+	if m, l, err := knode.ReadMembership(k.paths); err != nil || m != knode.MembershipLeft || !l.Pinned || !l.EtcdData {
 		t.Fatalf("after the first leave: %v %+v, %v; want left with the pin and etcd's data", m, l, err)
 	}
 	k.hooks.EtcdStopped = stopped
@@ -247,8 +248,8 @@ func TestEtcdLeaveRetriedAfterEtcdKeptRunning(t *testing.T) {
 // A leave interrupted while it cleared the membership is retried: the bootstrapped marker and
 // the pin it had not removed yet go too.
 func TestEtcdLeaveRetriedAfterPartialClear(t *testing.T) {
-	s := leavingServer(t)
-	p := s.Kubernetes.Paths
+	s := leavingNode(t)
+	p := s.k.paths
 	if err := leave(s, false); err != nil {
 		t.Fatal(err)
 	}
@@ -263,8 +264,8 @@ func TestEtcdLeaveRetriedAfterPartialClear(t *testing.T) {
 // A node that left and holds nothing of its membership but the joining marker left already: a
 // leave again is refused as such.
 func TestEtcdLeaveAfterLeftWithJoiningMarker(t *testing.T) {
-	s := leavingServer(t)
-	p := s.Kubernetes.Paths
+	s := leavingNode(t)
+	p := s.k.paths
 	if err := leave(s, false); err != nil {
 		t.Fatal(err)
 	}
@@ -278,12 +279,12 @@ func TestEtcdLeaveAfterLeftWithJoiningMarker(t *testing.T) {
 // A node whose member an operator removed while it joined still leaves: etcd has nothing left to
 // remove, and the node deletes what the join left behind.
 func TestEtcdLeaveAfterMemberRemoved(t *testing.T) {
-	s, _, cli := joiningServer(t)
-	k := s.Kubernetes
+	s, _, cli := joiningNode(t)
+	k := s.k
 	k.hooks.EtcdStopped = func(context.Context, k8s.Cluster) error { return nil }
 	// The node's own etcd does not answer; asking it ends after the timeout.
 	k.timing.EtcdTimeout = silentEtcdTimeout
-	k.Start()
+	k.startLoops()
 	eventually(t, "the learner's state", func() bool { return strings.Contains(kubernetesState(t, s), "catches up") })
 	learner := slices.IndexFunc(members(t, cli), func(m etcd.Member) bool { return m.Learner })
 	if learner < 0 {
@@ -296,7 +297,7 @@ func TestEtcdLeaveAfterMemberRemoved(t *testing.T) {
 		return strings.Contains(kubernetesState(t, s), "run chalkctl etcd leave and reinstall the node")
 	})
 	// The learner's etcd wrote its data.
-	write(t, filepath.Join(k.Paths.EtcdData, "member", "snap", "db"), "")
+	write(t, filepath.Join(k.paths.EtcdData, "member", "snap", "db"), "")
 
 	if err := leave(s, false); err != nil {
 		t.Fatal(err)
@@ -319,9 +320,9 @@ const silentEtcdTimeout = 10 * time.Second
 
 // otherMembersOnly makes the node's own etcd member stop answering, while the API server lists
 // the other members.
-func otherMembersOnly(t *testing.T, s *Server, others ...*etcdtest.Member) {
+func otherMembersOnly(t *testing.T, s *Plugin, others ...*etcdtest.Member) {
 	t.Helper()
-	k := s.Kubernetes
+	k := s.k
 	k.etcdURL = etcdtest.Silent(t)
 	k.timing.EtcdTimeout = silentEtcdTimeout
 	k.timing.EtcdStatusTimeout = liveEtcdTimeout
@@ -337,13 +338,13 @@ func otherMembersOnly(t *testing.T, s *Server, others ...*etcdtest.Member) {
 // A bootstrapped node whose own etcd member does not answer leaves through the other members only
 // when forced, as when it lost its pinned address and its etcd cannot run.
 func TestEtcdLeaveNeedsLocalMemberOrForce(t *testing.T) {
-	s, cli, others := memberServer(t, "cp2", "cp3")
+	s, cli, others := memberNode(t, "cp2", "cp3")
 	otherMembersOnly(t, s, others["cp2"], others["cp3"])
 	err := leave(s, false)
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "does not answer") || !strings.Contains(err.Error(), "--force") {
 		t.Errorf("leaving while the node's member does not answer: %v", err)
 	}
-	p := s.Kubernetes.Paths
+	p := s.k.paths
 	if !exists(p.Pin()) || !exists(p.Bootstrapped()) || exists(p.Left()) || len(members(t, cli)) != 3 {
 		t.Error("a refused leave changed the node")
 	}
@@ -364,8 +365,8 @@ func TestEtcdLeaveNeedsLocalMemberOrForce(t *testing.T) {
 // A bootstrapped node whose member an operator removed leaves without --force, although its etcd
 // stopped answering.
 func TestEtcdLeaveAfterOwnMemberRemoved(t *testing.T) {
-	s, _, members := memberServer(t, "cp2", "cp3")
-	share, err := knode.ReadShare(s.Kubernetes.Paths)
+	s, _, members := memberNode(t, "cp2", "cp3")
+	share, err := knode.ReadShare(s.k.paths)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,13 +395,13 @@ func TestEtcdLeaveAfterOwnMemberRemoved(t *testing.T) {
 
 // A node leaves only while the voters left keep a healthy quorum, and changes nothing otherwise.
 func TestEtcdLeaveRefusedWithoutQuorum(t *testing.T) {
-	s, _, members := memberServer(t, "cp2", "cp3")
+	s, _, members := memberNode(t, "cp2", "cp3")
 	members["cp3"].Stop()
 	err := leave(s, false)
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "quorum") {
 		t.Errorf("leaving while cp3 is down: %v", err)
 	}
-	p := s.Kubernetes.Paths
+	p := s.k.paths
 	if !exists(p.Pin()) || !exists(p.Bootstrapped()) || exists(p.Left()) || len(etcdMembers(t, s)) != 3 {
 		t.Error("a refused leave changed the node")
 	}
@@ -410,10 +411,10 @@ func TestEtcdLeaveRefusedWithoutQuorum(t *testing.T) {
 }
 
 func TestEtcdNeedsMember(t *testing.T) {
-	worker, _ := kubernetesServer(t, k8s.KindWorker, true)
-	waiting, _ := kubernetesServer(t, k8s.KindControlPlane, true)
-	for name, s := range map[string]*Server{"worker": worker, "not bootstrapped": waiting} {
-		_, err := kubernetesOf(s).EtcdMembers(context.Background(), connect.NewRequest(&kubernetesv1.EtcdMembersRequest{}))
+	worker, _ := kubernetesNode(t, k8s.KindWorker, true)
+	waiting, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	for name, s := range map[string]*Plugin{"worker": worker, "not bootstrapped": waiting} {
+		_, err := s.EtcdMembers(context.Background(), connect.NewRequest(&kubernetesv1.EtcdMembersRequest{}))
 		if connect.CodeOf(err) != connect.CodeFailedPrecondition {
 			t.Errorf("members on %s: %v", name, err)
 		}
@@ -426,13 +427,13 @@ func TestEtcdNeedsMember(t *testing.T) {
 // A control plane that is no etcd member says so in an error detail, which tells chalkctl to ask
 // the next one; a worker's refusal has no such detail.
 func TestNotEtcdMemberDetail(t *testing.T) {
-	worker, _ := kubernetesServer(t, k8s.KindWorker, true)
-	waiting, _ := kubernetesServer(t, k8s.KindControlPlane, true)
+	worker, _ := kubernetesNode(t, k8s.KindWorker, true)
+	waiting, _ := kubernetesNode(t, k8s.KindControlPlane, true)
 	for name, tc := range map[string]struct {
-		s    *Server
+		s    *Plugin
 		want bool
 	}{"worker": {worker, false}, "not bootstrapped": {waiting, true}} {
-		_, err := kubernetesOf(tc.s).EtcdMembers(context.Background(), connect.NewRequest(&kubernetesv1.EtcdMembersRequest{}))
+		_, err := tc.s.EtcdMembers(context.Background(), connect.NewRequest(&kubernetesv1.EtcdMembersRequest{}))
 		ce := new(connect.Error)
 		if !errors.As(err, &ce) {
 			t.Fatalf("%s: %v", name, err)
@@ -452,8 +453,8 @@ func TestNotEtcdMemberDetail(t *testing.T) {
 // Leaving waits for the lock on the control plane's certificates, which a renewal holds while it
 // renders the static pods, so no renewal renders them once the node removed them.
 func TestEtcdLeaveWaitsForTheCertificateLock(t *testing.T) {
-	s, _, members := memberServer(t, "cp2")
-	p := s.Kubernetes.Paths
+	s, _, members := memberNode(t, "cp2")
+	p := s.k.paths
 	share, err := knode.ReadShare(p)
 	if err != nil {
 		t.Fatal(err)

@@ -1,4 +1,4 @@
-package chalkd
+package kubernetes
 
 import (
 	"context"
@@ -24,14 +24,14 @@ import (
 )
 
 // controlPlaneRenewal renews the control plane's certificates.
-func (k *Kubernetes) controlPlaneRenewal() *renewal.Renewal {
+func (k *side) controlPlaneRenewal() *renewal.Renewal {
 	return renewal.New("Kubernetes control-plane certificates", func(now time.Time) (bool, time.Time, error) {
 		// Until the preparation wrote the certificates, as right after boot, there are none to
 		// renew; those it writes are new.
-		if prepared, err := knode.Prepared(k.Paths); err != nil || !prepared {
+		if prepared, err := knode.Prepared(k.paths); err != nil || !prepared {
 			return false, time.Time{}, err
 		}
-		renewAt, first, err := knode.ControlPlaneRenewAt(k.Paths)
+		renewAt, first, err := knode.ControlPlaneRenewAt(k.paths)
 		if errors.Is(err, fs.ErrNotExist) {
 			return false, time.Time{}, nil
 		}
@@ -39,20 +39,20 @@ func (k *Kubernetes) controlPlaneRenewal() *renewal.Renewal {
 			return false, time.Time{}, err
 		}
 		// Static pods left on the certificates before the current ones are rendered at once.
-		stale, err := knode.StaticPodsStale(k.Paths)
+		stale, err := knode.StaticPodsStale(k.paths)
 		if err != nil {
 			return false, first.NotAfter, err
 		}
 		return stale || !now.Before(renewAt), first.NotAfter, nil
 	}, func(ctx context.Context, now time.Time) error {
-		return knode.RenewControlPlane(ctx, k.Paths, now)
+		return knode.RenewControlPlane(ctx, k.paths, now)
 	})
 }
 
 // superviseControlPlane runs the control plane's loop and starts it again with backoff when it
-// fails, and at once when Reload asks for it. Each start reads the share from STATE, so a share
+// fails, and at once when reloadControlPlane asks for it. Each start reads the share from STATE, so a share
 // delivered since takes effect.
-func (k *Kubernetes) superviseControlPlane(ctx context.Context, applied func(n int), reload <-chan struct{}) {
+func (k *side) superviseControlPlane(ctx context.Context, applied func(n int), reload <-chan struct{}) {
 	first, limit := k.timing.RestartBackoff, k.timing.MaxRestartBackoff
 	backoff := first
 	for {
@@ -98,24 +98,24 @@ func (k *Kubernetes) superviseControlPlane(ctx context.Context, applied func(n i
 	}
 }
 
-func (k *Kubernetes) runControlPlaneOnce(ctx context.Context, applied func(n int)) error {
-	if err := knode.CheckPrepared(k.Paths); err != nil {
+func (k *side) runControlPlaneOnce(ctx context.Context, applied func(n int)) error {
+	if err := knode.CheckPrepared(k.paths); err != nil {
 		return err
 	}
 	// A renewal interrupted after it replaced the certificates left the static pods on the ones
 	// before; unchanged manifests are not written, so nothing starts again.
-	if err := knode.RefreshStaticPods(k.Paths); err != nil {
+	if err := knode.RefreshStaticPods(k.paths); err != nil {
 		log.Printf("kubernetes: render the static pods: %v", err)
 	}
-	share, err := knode.ReadShare(k.Paths)
+	share, err := knode.ReadShare(k.paths)
 	if err != nil {
 		return err
 	}
-	c, err := k8s.ReadCluster(k.Paths.Cluster)
+	c, err := k8s.ReadCluster(k.paths.Cluster)
 	if err != nil {
 		return err
 	}
-	if pin, err := knode.ReadPin(k.Paths); err != nil {
+	if pin, err := knode.ReadPin(k.paths); err != nil {
 		return err
 	} else if pin == nil {
 		if err := k.pinFromEtcd(ctx, c, share); err != nil {
@@ -129,8 +129,8 @@ func (k *Kubernetes) runControlPlaneOnce(ctx context.Context, applied func(n int
 // pinFromEtcd pins a bootstrapped node without a pin, as an older image left it, to its
 // addresses. It does so once its etcd member's peer URL confirms them, since etcd's peers know
 // the member by that URL. A node whose address differs is not pinned, and its status says so.
-func (k *Kubernetes) pinFromEtcd(ctx context.Context, c k8s.Cluster, share kpki.Share) error {
-	ips, err := knode.ReadNodeIPs(k.Paths)
+func (k *side) pinFromEtcd(ctx context.Context, c k8s.Cluster, share kpki.Share) error {
+	ips, err := knode.ReadNodeIPs(k.paths)
 	if err != nil {
 		return err
 	}
@@ -151,10 +151,10 @@ func (k *Kubernetes) pinFromEtcd(ctx context.Context, c k8s.Cluster, share kpki.
 		return errors.New(problem)
 	}
 	k.setPinProblem("")
-	return knode.WritePin(k.Paths, ips)
+	return knode.WritePin(k.paths, ips)
 }
 
-func (k *Kubernetes) setPinProblem(problem string) {
+func (k *side) setPinProblem(problem string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.pinProblem = problem
@@ -163,10 +163,10 @@ func (k *Kubernetes) setPinProblem(problem string) {
 // runControlPlane waits for the local API server, then approves kubelet serving certificates and
 // applies the control plane's objects until that succeeds. chalkd's credential exists only in
 // memory.
-func (k *Kubernetes) runControlPlane(ctx context.Context, share kpki.Share, applied func(n int)) error {
+func (k *side) runControlPlane(ctx context.Context, share kpki.Share, applied func(n int)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	c, err := k8s.ReadCluster(k.Paths.Cluster)
+	c, err := k8s.ReadCluster(k.paths.Cluster)
 	if err != nil {
 		return err
 	}
@@ -188,7 +188,7 @@ func (k *Kubernetes) runControlPlane(ctx context.Context, share kpki.Share, appl
 //   - applies the control plane's objects until that succeeds.
 //
 // Objects that fail, such as an Addon document's, so leave kubelets their serving certificates.
-func (k *Kubernetes) serveControlPlane(ctx context.Context, c k8s.Cluster, cfg *rest.Config, applied func(n int)) error {
+func (k *side) serveControlPlane(ctx context.Context, c k8s.Cluster, cfg *rest.Config, applied func(n int)) error {
 	go func() {
 		err := kapply.WaitReady(ctx, cfg)
 		switch {
@@ -226,12 +226,12 @@ func approveServing(ctx context.Context, cfg *rest.Config) {
 	(&kapply.Approver{Client: client}).Run(ctx, 10*time.Second)
 }
 
-func (k *Kubernetes) applyOnce(ctx context.Context, c k8s.Cluster, cfg *rest.Config) (int, error) {
+func (k *side) applyOnce(ctx context.Context, c k8s.Cluster, cfg *rest.Config) (int, error) {
 	if err := kapply.WaitReady(ctx, cfg); err != nil {
 		return 0, err
 	}
 	// etcd holds the cluster's data now; from here on an empty data directory is a loss.
-	if err := knode.MarkEtcdInitialised(k.Paths, time.Now()); err != nil {
+	if err := knode.MarkEtcdInitialised(k.paths, time.Now()); err != nil {
 		return 0, fmt.Errorf("record that etcd is initialised: %w", err)
 	}
 	objects, err := k.hooks.Objects(c)
@@ -251,7 +251,7 @@ func (k *Kubernetes) applyOnce(ctx context.Context, c k8s.Cluster, cfg *rest.Con
 }
 
 // objects are chalkos's add-ons for the cluster, then the objects of the node's Addon documents.
-func (k *Kubernetes) objects(c k8s.Cluster) ([]map[string]any, error) {
+func (k *side) objects(c k8s.Cluster) ([]map[string]any, error) {
 	objects, err := addons.Render(c)
 	if err != nil {
 		return nil, fmt.Errorf("render chalkos's add-ons: %w", err)
@@ -278,7 +278,7 @@ const splitInterval = time.Minute
 // watchSplit compares the cluster of the node's etcd member with the ones of the other control
 // planes' members until ctx ends, and reports in the node's status when they differ. It changes
 // nothing: which cluster's data to keep is the operator's decision.
-func (k *Kubernetes) watchSplit(ctx context.Context, share kpki.Share) {
+func (k *side) watchSplit(ctx context.Context, share kpki.Share) {
 	for {
 		split, err := k.checkSplit(ctx, share)
 		// A check that could not tell keeps what the last one found.
@@ -305,12 +305,12 @@ func (k *Kubernetes) watchSplit(ctx context.Context, share kpki.Share) {
 
 // checkSplit asks the node's etcd member and the other control planes' which cluster they belong
 // to; the split is nil when they agree.
-func (k *Kubernetes) checkSplit(ctx context.Context, share kpki.Share) (*etcd.SplitError, error) {
-	c, err := k8s.ReadCluster(k.Paths.Cluster)
+func (k *side) checkSplit(ctx context.Context, share kpki.Share) (*etcd.SplitError, error) {
+	c, err := k8s.ReadCluster(k.paths.Cluster)
 	if err != nil {
 		return nil, err
 	}
-	ips, err := knode.ReadNodeIPs(k.Paths)
+	ips, err := knode.ReadNodeIPs(k.paths)
 	if err != nil {
 		return nil, err
 	}

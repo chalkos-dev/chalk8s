@@ -1,4 +1,4 @@
-package chalkd
+package kubernetes
 
 import (
 	"context"
@@ -18,27 +18,31 @@ import (
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
-var _ layer.Certificates = (*kubernetesLayer)(nil)
+var _ layer.Certificates = (*Plugin)(nil)
+
+// nodeCAWarning is how long before it expires the node CA is reported: 18 months, as node
+// certificates never outlive it and it needs replacing well before.
+const nodeCAWarning = 548 * 24 * time.Hour
 
 // Certificates are the Kubernetes side's certificates and trust: the CAs of its share, the
 // control plane's and the kubelet's certificates, and the CAs and keys its components run with.
-func (p *kubernetesLayer) Certificates(_ context.Context, now time.Time) ([]*nodev1.CertificateStatus, []*nodev1.TrustStatus) {
+func (p *Plugin) Certificates(_ context.Context, now time.Time) ([]*nodev1.CertificateStatus, []*nodev1.TrustStatus) {
 	return p.k.certificates(now), p.k.trust()
 }
 
 // trust lists the Kubernetes CAs and keys the node's components run with, from the files the
 // preparation wrote: the kubelet's CAs on every node, the control plane's CAs and keys on a
 // control plane. A CA issues if it issued the control plane's certificate of its kind.
-func (k *Kubernetes) trust() []*nodev1.TrustStatus {
-	c, err := k8s.ReadCluster(k.Paths.Cluster)
+func (k *side) trust() []*nodev1.TrustStatus {
+	c, err := k8s.ReadCluster(k.paths.Cluster)
 	if err != nil {
 		return nil
 	}
-	if prepared, err := knode.Prepared(k.Paths); err != nil || !prepared {
+	if prepared, err := knode.Prepared(k.paths); err != nil || !prepared {
 		return nil
 	}
 	if c.Kind != k8s.KindControlPlane {
-		data, err := os.ReadFile(filepath.Join(k.Paths.KubeletDir(), "ca.crt"))
+		data, err := os.ReadFile(filepath.Join(k.paths.KubeletDir(), "ca.crt"))
 		if err != nil {
 			return nil
 		}
@@ -48,7 +52,7 @@ func (k *Kubernetes) trust() []*nodev1.TrustStatus {
 		}
 		return []*nodev1.TrustStatus{{Name: client.NameKubernetesCA, Fingerprints: fps}}
 	}
-	file := func(name string) string { return filepath.Join(k.Paths.PKI, name) }
+	file := func(name string) string { return filepath.Join(k.paths.PKI, name) }
 	var list []*nodev1.TrustStatus
 	for _, ca := range []struct{ name, bundle, leaf string }{
 		{client.NameKubernetesCA, kpki.FileCA, kpki.FileAPIServer},
@@ -107,9 +111,9 @@ func (k *Kubernetes) trust() []*nodev1.TrustStatus {
 
 // certificates lists the certificates of the node's Kubernetes side: the CAs of its share, the
 // control plane's leaf certificates and the kubelet's.
-func (k *Kubernetes) certificates(now time.Time) []*nodev1.CertificateStatus {
+func (k *side) certificates(now time.Time) []*nodev1.CertificateStatus {
 	var list []*nodev1.CertificateStatus
-	share, err := knode.ReadShare(k.Paths)
+	share, err := knode.ReadShare(k.paths)
 	if errors.Is(err, knode.ErrNoShare) {
 		return nil
 	}
@@ -133,7 +137,7 @@ func (k *Kubernetes) certificates(now time.Time) []*nodev1.CertificateStatus {
 		warning time.Duration
 		hint    string
 	}{
-		{client.NameNodeCA, share.NodeCA, layer.NodeCAWarning, "; run chalkctl node-ca rotate"},
+		{client.NameNodeCA, share.NodeCA, nodeCAWarning, "; run chalkctl node-ca rotate"},
 		{client.NameKubernetesCA, &share.CA, layer.CAWarning, ""},
 		{client.NameFrontProxyCA, share.FrontProxyCA, layer.CAWarning, ""},
 		{client.NameEtcdCA, share.EtcdCA, layer.CAWarning, ""},
@@ -151,15 +155,15 @@ func (k *Kubernetes) certificates(now time.Time) []*nodev1.CertificateStatus {
 		}
 	}
 	if share.Kind == k8s.KindControlPlane {
-		if _, first, err := knode.ControlPlaneRenewAt(k.Paths); err == nil {
+		if _, first, err := knode.ControlPlaneRenewAt(k.paths); err == nil {
 			problem := layer.LeafProblem(first, now)
-			if p := k.LeavesProblem(); p != "" {
+			if p := k.leavesProblem(); p != "" {
 				problem = p
 			}
 			add(client.NameControlPlane, first, problem)
 		}
 	}
-	kubelet, clientErr := layer.ReadPEMCertificate(k.Paths.KubeletClient())
+	kubelet, clientErr := layer.ReadPEMCertificate(k.paths.KubeletClient())
 	if clientErr == nil {
 		add(client.NameKubeletClient, kubelet, kubeletProblem(kubelet, now))
 	}
@@ -168,13 +172,13 @@ func (k *Kubernetes) certificates(now time.Time) []*nodev1.CertificateStatus {
 	if share.Kubelet != nil && (clientErr != nil || !now.Before(kubelet.NotAfter)) {
 		if cert, err := pki.ParseCertificate([]byte(share.Kubelet.Certificate)); err == nil && !now.Before(cert.NotAfter) {
 			name := "<node>"
-			if n, err := k8s.ReadNode(k.Paths.NodeFile); err == nil {
+			if n, err := k8s.ReadNode(k.paths.NodeFile); err == nil {
 				name = n.Name
 			}
 			add(client.NameKubeletClient, cert, "expired; deliver a new one with chalkctl apply-config "+name+" --kubernetes-share")
 		}
 	}
-	if serving, err := layer.ReadPEMCertificate(k.Paths.KubeletServing()); err == nil {
+	if serving, err := layer.ReadPEMCertificate(k.paths.KubeletServing()); err == nil {
 		add(client.NameKubeletServing, serving, kubeletProblem(serving, now))
 	}
 	return list

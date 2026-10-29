@@ -1,4 +1,4 @@
-package chalkd
+package kubernetes
 
 import (
 	"context"
@@ -56,23 +56,23 @@ func (p preparation) problem() string {
 }
 
 // status describes the node's Kubernetes state.
-func (k *Kubernetes) status(ctx context.Context) (*kubernetesv1.StatusResponse, error) {
-	c, err := k8s.ReadCluster(k.Paths.Cluster)
+func (k *side) status(ctx context.Context) (*kubernetesv1.StatusResponse, error) {
+	c, err := k8s.ReadCluster(k.paths.Cluster)
 	if err != nil {
 		return nil, err
 	}
 	st := &kubernetesv1.StatusResponse{Kind: c.Kind, Phase: kubernetesv1.Phase_PHASE_PREPARING}
-	if _, err := os.Stat(k.Paths.Share()); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(k.paths.Share()); errors.Is(err, os.ErrNotExist) {
 		st.State = "no share"
 		return st, nil
 	}
-	if prep, err := readPreparation(k.Paths); err != nil {
+	if prep, err := readPreparation(k.paths); err != nil {
 		return nil, err
 	} else if problem := prep.problem(); problem != "" {
 		st.State = problem
 		return st, nil
 	}
-	m, leftovers, err := knode.ReadMembership(k.Paths)
+	m, leftovers, err := knode.ReadMembership(k.paths)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +100,7 @@ func (k *Kubernetes) status(ctx context.Context) (*kubernetesv1.StatusResponse, 
 				st.Vip = "holder"
 			}
 		}
-		if share, err := knode.ReadShare(k.Paths); err == nil {
+		if share, err := knode.ReadShare(k.paths); err == nil {
 			st.ControlPlane, st.ControlPlaneCurrent = controlPlaneCurrent, true
 			if err := k.hooks.CheckControlPlane(ctx, c, share); err != nil {
 				st.ControlPlane, st.ControlPlaneCurrent = err.Error(), false
@@ -145,7 +145,7 @@ const controlPlaneCurrent = "current"
 // checkControlPlane checks that the API server and etcd present the certificates in the control
 // plane's files and that the API server answers ready. Once the files are replaced, the kubelet
 // starts the static pods again; until then they run on the certificates before.
-func (k *Kubernetes) checkControlPlane(ctx context.Context, c k8s.Cluster, share kpki.Share) error {
+func (k *side) checkControlPlane(ctx context.Context, c k8s.Cluster, share kpki.Share) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	for _, server := range []struct{ name, url, file string }{
@@ -156,7 +156,7 @@ func (k *Kubernetes) checkControlPlane(ctx context.Context, c k8s.Cluster, share
 		if err != nil {
 			return fmt.Errorf("%s: %v", server.name, err)
 		}
-		if err := servesFile(ctx, u.Host, filepath.Join(k.Paths.PKI, server.file)); err != nil {
+		if err := servesFile(ctx, u.Host, filepath.Join(k.paths.PKI, server.file)); err != nil {
 			return fmt.Errorf("%s %v", server.name, err)
 		}
 	}
@@ -187,12 +187,12 @@ func servesFile(ctx context.Context, addr, file string) error {
 
 // node reads the node's Node object with the kubelet's credentials, which may read their own
 // node.
-func (k *Kubernetes) node(ctx context.Context) (*corev1.Node, error) {
-	n, err := k8s.ReadNode(k.Paths.NodeFile)
+func (k *side) node(ctx context.Context) (*corev1.Node, error) {
+	n, err := k8s.ReadNode(k.paths.NodeFile)
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := clientcmd.BuildConfigFromFlags("", k.Paths.Kubeconfig())
+	cfg, err := clientcmd.BuildConfigFromFlags("", k.paths.Kubeconfig())
 	if err != nil {
 		return nil, err
 	}

@@ -1,4 +1,4 @@
-package chalkd
+package kubernetes
 
 import (
 	"context"
@@ -48,15 +48,15 @@ func (f *fakeAddresses) Release() error {
 }
 
 func TestStatusVIP(t *testing.T) {
-	s, _ := kubernetesServer(t, k8s.KindControlPlane, true)
-	k := s.Kubernetes
-	write(t, k.Paths.Bootstrapped(), "")
-	data, err := os.ReadFile(k.Paths.Cluster)
+	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	k := s.k
+	write(t, k.paths.Bootstrapped(), "")
+	data, err := os.ReadFile(k.paths.Cluster)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cluster := strings.Replace(string(data), `"extraArgs"`, `"vip": {"addresses": ["192.168.100.11"], "mode": "l2"}, "extraArgs"`, 1)
-	write(t, k.Paths.Cluster, cluster)
+	write(t, k.paths.Cluster, cluster)
 	if st, err := k.status(context.Background()); err != nil || st.Vip != "standby" {
 		t.Errorf("status %v, %v, want a standby", st, err)
 	}
@@ -68,15 +68,15 @@ func TestStatusVIP(t *testing.T) {
 
 // vipControlPlane runs the VIP election of the bootstrapped control plane n1 on its own etcd
 // member, with addrs standing for its VIPs and an API server that is always ready.
-func vipControlPlane(t *testing.T) (*Kubernetes, *fakeAddresses) {
+func vipControlPlane(t *testing.T) (*side, *fakeAddresses) {
 	t.Helper()
-	s, _, _ := memberServer(t)
-	k := s.Kubernetes
-	data, err := os.ReadFile(k.Paths.Cluster)
+	s, _, _ := memberNode(t)
+	k := s.k
+	data, err := os.ReadFile(k.paths.Cluster)
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, k.Paths.Cluster, strings.Replace(string(data), `"extraArgs"`, `"vip": {"addresses": ["192.168.100.11"], "mode": "l2"}, "extraArgs"`, 1))
+	write(t, k.paths.Cluster, strings.Replace(string(data), `"extraArgs"`, `"vip": {"addresses": ["192.168.100.11"], "mode": "l2"}, "extraArgs"`, 1))
 	addrs := &fakeAddresses{}
 	k.hooks.VIPAddresses = func(k8s.Cluster, knode.Paths) (vip.Holder, error) { return addrs, nil }
 	k.hooks.APIServerReady = func(context.Context, k8s.Cluster, kpki.Share) bool { return true }
@@ -118,7 +118,7 @@ func TestVIPRestartsWhenEtcdTrustChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	changeShare(t, k.Paths, func(s *kpki.Share) {
+	changeShare(t, k.paths, func(s *kpki.Share) {
 		s.Accepted = &clustersecrets.KubernetesAccepted{CA: []string{kubernetesCA.Certificate}}
 	})
 	time.Sleep(20 * k.timing.VIPInterval)
@@ -130,7 +130,7 @@ func TestVIPRestartsWhenEtcdTrustChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	changeShare(t, k.Paths, func(s *kpki.Share) { s.Accepted.EtcdCA = []string{etcdCA.Certificate} })
+	changeShare(t, k.paths, func(s *kpki.Share) { s.Accepted.EtcdCA = []string{etcdCA.Certificate} })
 	eventually(t, "the VIPs released and held again", func() bool { return addrs.released.Load() > released && held() })
 	addrs.mu.Lock()
 	most := addrs.most

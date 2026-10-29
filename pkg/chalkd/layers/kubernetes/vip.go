@@ -1,4 +1,4 @@
-package chalkd
+package kubernetes
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 )
 
 // superviseVIP takes part in the VIP election until ctx ends.
-func (k *Kubernetes) superviseVIP(ctx context.Context, done chan struct{}) {
+func (k *side) superviseVIP(ctx context.Context, done chan struct{}) {
 	defer close(done)
 	for {
 		err := k.runVIP(ctx)
@@ -36,23 +36,23 @@ func (k *Kubernetes) superviseVIP(ctx context.Context, done chan struct{}) {
 	}
 }
 
-func (k *Kubernetes) runVIP(ctx context.Context) error {
-	if err := knode.CheckPrepared(k.Paths); err != nil {
+func (k *side) runVIP(ctx context.Context) error {
+	if err := knode.CheckPrepared(k.paths); err != nil {
 		return err
 	}
-	share, err := knode.ReadShare(k.Paths)
+	share, err := knode.ReadShare(k.paths)
 	if err != nil {
 		return err
 	}
-	c, err := k8s.ReadCluster(k.Paths.Cluster)
+	c, err := k8s.ReadCluster(k.paths.Cluster)
 	if err != nil {
 		return err
 	}
-	n, err := k8s.ReadNode(k.Paths.NodeFile)
+	n, err := k8s.ReadNode(k.paths.NodeFile)
 	if err != nil {
 		return err
 	}
-	addrs, err := k.hooks.VIPAddresses(c, k.Paths)
+	addrs, err := k.hooks.VIPAddresses(c, k.paths)
 	if err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func (k *Kubernetes) runVIP(ctx context.Context) error {
 	// The share is read for each check: while the Kubernetes CAs rotate, the API server may serve
 	// a certificate of a CA the share this election started with does not hold.
 	healthy := func(ctx context.Context) bool {
-		current, err := knode.ReadShare(k.Paths)
+		current, err := knode.ReadShare(k.paths)
 		if err != nil {
 			current = share
 		}
@@ -86,7 +86,7 @@ func (k *Kubernetes) runVIP(ctx context.Context) error {
 	// and resigning, and starts again with the new share.
 	ectx, restart := context.WithCancelCause(ctx)
 	defer restart(nil)
-	go watchEtcdTrust(ectx, k.Paths, share, k.timing.VIPInterval, restart)
+	go watchEtcdTrust(ectx, k.paths, share, k.timing.VIPInterval, restart)
 	err = election.Run(ectx)
 	if ctx.Err() == nil && errors.Is(context.Cause(ectx), errEtcdTrustChanged) {
 		return errEtcdTrustChanged

@@ -1,4 +1,4 @@
-package chalkd
+package kubernetes
 
 import (
 	"context"
@@ -22,9 +22,9 @@ import (
 	"github.com/trevex/chalkos/pkg/pki"
 )
 
-var _ layer.Issuer = (*kubernetesLayer)(nil)
+var _ layer.Issuer = (*Plugin)(nil)
 
-func (p *kubernetesLayer) RenewNodeCertificate(ctx context.Context, req *connect.Request[kubernetesv1.RenewNodeCertificateRequest]) (*connect.Response[kubernetesv1.RenewNodeCertificateResponse], error) {
+func (p *Plugin) RenewNodeCertificate(ctx context.Context, req *connect.Request[kubernetesv1.RenewNodeCertificateRequest]) (*connect.Response[kubernetesv1.RenewNodeCertificateResponse], error) {
 	peer := layer.Peer(ctx)
 	if peer == nil {
 		return nil, failed(connect.CodeUnauthenticated, "renewing a node certificate needs the node's current one")
@@ -46,12 +46,9 @@ func (p *kubernetesLayer) RenewNodeCertificate(ctx context.Context, req *connect
 }
 
 // nodeCA returns the node CA of a control-plane node's share; only control planes hold it.
-func (k *Kubernetes) nodeCA() (pki.CertKey, error) {
+func (k *side) nodeCA() (pki.CertKey, error) {
 	notControlPlane := failed(connect.CodeFailedPrecondition, "the node is not a control plane; control-plane nodes renew node certificates")
-	if k == nil {
-		return pki.CertKey{}, notControlPlane
-	}
-	c, err := k8s.ReadCluster(k.Paths.Cluster)
+	c, err := k8s.ReadCluster(k.paths.Cluster)
 	if err != nil {
 		return pki.CertKey{}, failed(connect.CodeInternal, "%v", err)
 	}
@@ -60,12 +57,12 @@ func (k *Kubernetes) nodeCA() (pki.CertKey, error) {
 	}
 	// A node that left etcd is no control plane of the cluster any more, though its share still
 	// holds the node CA until it is reinstalled.
-	if m, _, err := knode.ReadMembership(k.Paths); err != nil {
+	if m, _, err := knode.ReadMembership(k.paths); err != nil {
 		return pki.CertKey{}, failed(connect.CodeInternal, "%v", err)
 	} else if m == knode.MembershipLeft {
 		return pki.CertKey{}, failed(connect.CodeFailedPrecondition, "the node left etcd and signs no node certificates; reinstall it to join the cluster again")
 	}
-	share, err := knode.ReadShare(k.Paths)
+	share, err := knode.ReadShare(k.paths)
 	if err != nil {
 		return pki.CertKey{}, failed(connect.CodeFailedPrecondition, "%v", err)
 	}
@@ -98,8 +95,8 @@ func signRequest(nodeCA pki.CertKey, names pki.NodeNames, request []byte, now ti
 
 // IssueNodeCertificate obtains a node certificate for the certificate request: from the node's own
 // node CA on a control plane, from the control plane at the cluster's endpoint on a worker.
-func (p *kubernetesLayer) IssueNodeCertificate(ctx context.Context, request []byte) (string, error) {
-	c, err := k8s.ReadCluster(p.k.Paths.Cluster)
+func (p *Plugin) IssueNodeCertificate(ctx context.Context, request []byte) (string, error) {
+	c, err := k8s.ReadCluster(p.k.paths.Cluster)
 	if err != nil {
 		return "", err
 	}

@@ -1,4 +1,4 @@
-package chalkd
+package kubernetes
 
 import (
 	"bytes"
@@ -14,10 +14,10 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/trevex/chalkos/pkg/chalkd/layer"
+	"github.com/trevex/chalkos/pkg/chalkd/layers/kubernetes/kubernetestest"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/config"
 	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
 	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
 	"github.com/trevex/chalkos/pkg/pki"
 )
@@ -53,21 +53,15 @@ spec:
   vip: {interface: null}
 `
 
-// deliveryLayer is the Kubernetes layer of an image whose image.json is testImage, with its files
+// deliveryLayer is the Kubernetes layer of an image whose image.json is kubernetestest.Image, with its files
 // in a directory of the test.
-func deliveryLayer(t *testing.T) *kubernetesLayer {
+func deliveryLayer(t *testing.T) *Plugin {
 	t.Helper()
 	root := t.TempDir()
-	k := NewKubernetes(KubernetesOptions{
-		Paths: knode.Paths{
-			State: filepath.Join(root, "state"), Cluster: filepath.Join(root, "cluster.json"), NodeFile: filepath.Join(root, "node.json"),
-			Run: filepath.Join(root, "run"), PKI: filepath.Join(root, "pki"), KubeletPKI: filepath.Join(root, "kubelet"), EtcdData: filepath.Join(root, "etcd"),
-		},
-		ImageFile:   filepath.Join(root, "etc", "image.json"),
-		ClusterFile: filepath.Join(root, "run", "cluster.json"),
-	})
-	write(t, k.imageFile, testImage)
-	return &kubernetesLayer{k: k}
+	paths := kubernetestest.Paths(root, root)
+	k := newSide(Options{Paths: paths, ImageFile: kubernetestest.ImageFile(paths), ClusterFile: kubernetestest.ClusterFile(root)})
+	write(t, k.imageFile, kubernetestest.Image)
+	return &Plugin{k: k}
 }
 
 func parseDocuments(t *testing.T, text string) config.Documents {
@@ -143,7 +137,7 @@ func TestWriteConfigWithoutSetOrImageRemovesTheCluster(t *testing.T) {
 const installIdentity = `{"hostname": "n1", "kubernetes": {"nodeName": "n1"}}`
 
 // planInstall plans an install of the share for the node with the identity, trusting osCA.
-func planInstall(t *testing.T, p *kubernetesLayer, share []byte, osCA string) (layer.Commit, error) {
+func planInstall(t *testing.T, p *Plugin, share []byte, osCA string) (layer.Commit, error) {
 	t.Helper()
 	payload, err := kpki.Payload(share)
 	if err != nil {
@@ -155,7 +149,7 @@ func planInstall(t *testing.T, p *kubernetesLayer, share []byte, osCA string) (l
 // osCAPEM is the test OS CA's certificate.
 func osCAPEM(t *testing.T) string {
 	t.Helper()
-	osCA, err := testOSCA()
+	osCA, err := kubernetestest.OSCA()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +161,7 @@ func osCAPEM(t *testing.T) string {
 func TestPlanInstallChecksTheShareAlone(t *testing.T) {
 	p := deliveryLayer(t)
 	// No cluster file exists: an install reads none.
-	c, err := planInstall(t, p, testShare(t, k8s.KindWorker), osCAPEM(t))
+	c, err := planInstall(t, p, kubernetestest.Share(t, k8s.KindWorker, "n1"), osCAPEM(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +186,7 @@ func TestPlanInstallChecksTheShareAlone(t *testing.T) {
 
 	// A worker share for another node is refused: ParseShare alone cannot catch this, since the
 	// share is internally consistent and only wrong for this node.
-	if _, err := planInstall(t, p, testShareFor(t, k8s.KindWorker, "other"), osCAPEM(t)); connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "Kubernetes share") {
+	if _, err := planInstall(t, p, kubernetestest.Share(t, k8s.KindWorker, "other"), osCAPEM(t)); connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "Kubernetes share") {
 		t.Errorf("a share for another node: %v", err)
 	}
 }
@@ -252,7 +246,7 @@ func TestPlanInstallRefusesShares(t *testing.T) {
 // STATE holds the share Encode produces, not whatever bytes the request carried, even when both
 // describe the same share.
 func TestPlanKeepsTheCanonicalShare(t *testing.T) {
-	canonical := testShare(t, k8s.KindWorker)
+	canonical := kubernetestest.Share(t, k8s.KindWorker, "n1")
 	share, err := kpki.ParseShare(canonical)
 	if err != nil {
 		t.Fatal(err)
@@ -280,8 +274,8 @@ func TestPlanKeepsTheCanonicalShare(t *testing.T) {
 // New OS CAs delivered without a share must verify the node CA the control plane keeps; with a
 // share, the delivered share's node CA is checked instead.
 func TestPlanChecksTheKeptNodeCAOnlyWithoutAShare(t *testing.T) {
-	s, _ := kubernetesServer(t, k8s.KindControlPlane, true)
-	p := kubernetesOf(s)
+	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	p := s
 	other, err := pki.NewOSCA(time.Now())
 	if err != nil {
 		t.Fatal(err)

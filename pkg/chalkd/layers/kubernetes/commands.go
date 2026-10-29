@@ -1,4 +1,4 @@
-package chalkd
+package kubernetes
 
 import (
 	"fmt"
@@ -18,10 +18,10 @@ import (
 	"github.com/trevex/chalkos/pkg/kubernetes/vxlan"
 )
 
-var _ layer.Commands = (*kubernetesLayer)(nil)
+var _ layer.Commands = (*Plugin)(nil)
 
 // Commands are the Kubernetes units' commands, run as chalkd kubernetes <name>.
-func (p *kubernetesLayer) Commands() map[string]layer.Command {
+func (p *Plugin) Commands() map[string]layer.Command {
 	return map[string]layer.Command{
 		"prepare": {
 			Args: "[--vxlan-rule]",

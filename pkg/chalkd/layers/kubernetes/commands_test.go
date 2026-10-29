@@ -1,4 +1,4 @@
-package chalkd
+package kubernetes
 
 import (
 	"bytes"
@@ -77,7 +77,7 @@ spec: {host: docker.io, username: hub-bot, password: {secretRef: {name: hub, key
 // TestKubernetesCommandsRefuseArguments refuses, before running anything, the arguments a
 // command of the layer does not take.
 func TestKubernetesCommandsRefuseArguments(t *testing.T) {
-	cmds := (&kubernetesLayer{}).Commands()
+	cmds := (&Plugin{}).Commands()
 	for _, tc := range []struct {
 		command string
 		args    []string

@@ -1,4 +1,4 @@
-package chalkd
+package kubernetes
 
 import (
 	"context"
@@ -47,7 +47,7 @@ func waitingForCluster(c k8s.Cluster) string {
 }
 
 // startJoin runs the join's loop unless it runs already.
-func (k *Kubernetes) startJoin() {
+func (k *side) startJoin() {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.joining || k.stopped {
@@ -59,14 +59,14 @@ func (k *Kubernetes) startJoin() {
 }
 
 // setJoinStep records what the join does or why its last attempt failed, for the node's status.
-func (k *Kubernetes) setJoinStep(step string) {
+func (k *side) setJoinStep(step string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.joinStep, k.joinWaiting = step, false
 }
 
 // setJoinWaiting records that the join finds no cluster at the endpoint, and why.
-func (k *Kubernetes) setJoinWaiting(err error) {
+func (k *side) setJoinWaiting(err error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.joinStep, k.joinWaiting = err.Error(), true
@@ -75,7 +75,7 @@ func (k *Kubernetes) setJoinWaiting(err error) {
 // joinStatus is the state of a control plane that is not bootstrapped. joining says whether the
 // join's marker on STATE is set. Once the join started, the state names the join and its step or
 // last error. It does so also while the cluster cannot be reached and after chalkd restarted.
-func (k *Kubernetes) joinStatus(c k8s.Cluster, joining bool) string {
+func (k *side) joinStatus(c k8s.Cluster, joining bool) string {
 	k.mu.Lock()
 	step, waiting := k.joinStep, k.joinWaiting
 	k.mu.Unlock()
@@ -91,11 +91,11 @@ func (k *Kubernetes) joinStatus(c k8s.Cluster, joining bool) string {
 // superviseJoin tries to join the cluster until the node is an etcd voter, then starts the
 // control plane's loop. It stops when the node was bootstrapped instead, and closes done once it
 // ended.
-func (k *Kubernetes) superviseJoin(ctx context.Context, done chan struct{}) {
+func (k *side) superviseJoin(ctx context.Context, done chan struct{}) {
 	retry := k.timing.JoinRetry
 	defer func() {
 		k.mu.Lock()
-		// Stop forgot this loop already, and Start may have run another.
+		// stop forgot this loop already, and startLoops may have run another.
 		if k.joinDone == done {
 			k.joining, k.joinDone = false, nil
 		}
@@ -120,7 +120,7 @@ func (k *Kubernetes) superviseJoin(ctx context.Context, done chan struct{}) {
 			log.Print("kubernetes: joined the cluster; the control plane starts")
 			k.setJoinStep("")
 			k.mu.Lock()
-			// Unless Stop ended the loops meanwhile.
+			// Unless stop ended the loops meanwhile.
 			if k.ctx == ctx {
 				k.startLocked()
 			}
@@ -152,26 +152,26 @@ func (k *Kubernetes) superviseJoin(ctx context.Context, done chan struct{}) {
 // learner, starts its etcd and promotes it once it caught up, then renders the rest of the
 // control plane. A node that remembers adding itself, by its pin, continues where it stopped; one
 // that finds a member of its name otherwise stops, as that member is stale.
-func (k *Kubernetes) joinOnce(ctx context.Context) error {
+func (k *side) joinOnce(ctx context.Context) error {
 	if err := k.mayJoin(); err != nil {
 		return err
 	}
-	if err := knode.CheckPrepared(k.Paths); err != nil {
+	if err := knode.CheckPrepared(k.paths); err != nil {
 		return err
 	}
-	share, err := knode.ReadShare(k.Paths)
+	share, err := knode.ReadShare(k.paths)
 	if err != nil {
 		return err
 	}
-	c, err := k8s.ReadCluster(k.Paths.Cluster)
+	c, err := k8s.ReadCluster(k.paths.Cluster)
 	if err != nil {
 		return err
 	}
-	n, err := k8s.ReadNode(k.Paths.NodeFile)
+	n, err := k8s.ReadNode(k.paths.NodeFile)
 	if err != nil {
 		return err
 	}
-	ips, err := knode.ReadNodeIPs(k.Paths)
+	ips, err := knode.ReadNodeIPs(k.paths)
 	if err != nil {
 		return err
 	}
@@ -205,7 +205,7 @@ func (k *Kubernetes) joinOnce(ctx context.Context) error {
 	if err := k.mayJoin(); err != nil {
 		return err
 	}
-	pin, err := knode.ReadPin(k.Paths)
+	pin, err := knode.ReadPin(k.paths)
 	if err != nil {
 		return err
 	}
@@ -237,7 +237,7 @@ func (k *Kubernetes) joinOnce(ctx context.Context) error {
 	}
 	// The marker comes first: from here on the node may be a member, even when the reply to its
 	// addition is lost, so it must never bootstrap a cluster of its own.
-	if err := knode.MarkJoining(k.Paths, c.Endpoint); err != nil {
+	if err := knode.MarkJoining(k.paths, c.Endpoint); err != nil {
 		return err
 	}
 	var initialCluster string
@@ -246,7 +246,7 @@ func (k *Kubernetes) joinOnce(ctx context.Context) error {
 	} else {
 		// The peers know the member by the addresses it is added with.
 		if pin == nil {
-			if err := knode.WritePin(k.Paths, ips); err != nil {
+			if err := knode.WritePin(k.paths, ips); err != nil {
 				return err
 			}
 		}
@@ -257,10 +257,10 @@ func (k *Kubernetes) joinOnce(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := knode.WriteInitialCluster(k.Paths, initialCluster); err != nil {
+	if err := knode.WriteInitialCluster(k.paths, initialCluster); err != nil {
 		return err
 	}
-	if err := knode.RenderEtcd(k.Paths); err != nil {
+	if err := knode.RenderEtcd(k.paths); err != nil {
 		return fmt.Errorf("render etcd: %w", err)
 	}
 	k.setJoinStep(fmt.Sprintf("etcd member %x catches up", own.ID))
@@ -275,19 +275,19 @@ func (k *Kubernetes) joinOnce(ctx context.Context) error {
 	case err != nil:
 		return err
 	}
-	if err := knode.MarkEtcdInitialised(k.Paths, time.Now()); err != nil {
+	if err := knode.MarkEtcdInitialised(k.paths, time.Now()); err != nil {
 		return err
 	}
-	if err := knode.RenderStaticPods(k.Paths); err != nil {
+	if err := knode.RenderStaticPods(k.paths); err != nil {
 		return fmt.Errorf("render the static pods: %w", err)
 	}
 	// Last: a node marked bootstrapped renders its static pods at boot and joins no more.
-	return knode.MarkJoined(k.Paths, time.Now())
+	return knode.MarkJoined(k.paths, time.Now())
 }
 
 // etcdEndpoints lists the client URLs of the etcd members other than the node's own, from the
 // mirror pods of etcd's static pods the API server at the endpoint has.
-func (k *Kubernetes) etcdEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Share, self []netip.Addr) ([]string, error) {
+func (k *side) etcdEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Share, self []netip.Addr) ([]string, error) {
 	cfg, err := newCredential(share, credentialValidity, time.Now).restConfig(c.Endpoint)
 	if err != nil {
 		return nil, err
@@ -329,8 +329,8 @@ func clusterAnswers(ctx context.Context, c k8s.Cluster, share kpki.Share) bool {
 }
 
 // mayJoin refuses joining a node that is bootstrapped or left etcd.
-func (k *Kubernetes) mayJoin() error {
-	m, _, err := knode.ReadMembership(k.Paths)
+func (k *side) mayJoin() error {
+	m, _, err := knode.ReadMembership(k.paths)
 	switch {
 	case err != nil:
 		return err
@@ -345,8 +345,8 @@ func (k *Kubernetes) mayJoin() error {
 // checkFreshJoin refuses adding the node to etcd when it finds no member of its own but etcd ran
 // on it already: the member it started etcd with was removed, or its data is from an earlier
 // membership. It deletes nothing.
-func (k *Kubernetes) checkFreshJoin() error {
-	_, leftovers, err := knode.ReadMembership(k.Paths)
+func (k *side) checkFreshJoin() error {
+	_, leftovers, err := knode.ReadMembership(k.paths)
 	switch {
 	case err != nil:
 		return err

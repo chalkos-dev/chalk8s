@@ -1,4 +1,4 @@
-package chalkd
+package kubernetes
 
 import (
 	"cmp"
@@ -23,16 +23,16 @@ import (
 	"github.com/trevex/chalkos/pkg/nodeconfig"
 )
 
-// Kubernetes is the node's Kubernetes side; nil on a node whose image has no Kubernetes.
-type Kubernetes struct {
-	Paths  knode.Paths
-	hooks  KubernetesHooks
+// side is the node's Kubernetes side: its loops and what they hold.
+type side struct {
+	paths  knode.Paths
+	hooks  Hooks
 	timing Timing
 	// etcdURL is where chalkd reaches the node's own etcd member; empty means the cluster's
 	// LocalEtcd.
 	etcdURL string
 	// revokedNodesHook returns the revoked nodes in place of the node's own API server, as
-	// KubernetesOptions.RevokedNodes sets it.
+	// Options.RevokedNodes sets it.
 	revokedNodesHook func(context.Context) (revoked.List, error)
 	// kubelet is the kubelet's health endpoint.
 	kubelet string
@@ -85,9 +85,9 @@ type Kubernetes struct {
 	api   *apiConn
 }
 
-// KubernetesHooks are the functions through which the Kubernetes side reaches the cluster, the
-// node and STATE. NewKubernetes fills each nil one with chalkd's own; tests replace them.
-type KubernetesHooks struct {
+// Hooks are the functions through which the Kubernetes side reaches the cluster, the
+// node and STATE. New fills each nil one with chalkd's own; tests replace them.
+type Hooks struct {
 	// Slot returns the running image's config slot on STATE. The control plane applies the slot's
 	// Addon documents after chalkos's add-ons.
 	Slot func() (string, error)
@@ -164,11 +164,11 @@ func (t Timing) withDefaults() Timing {
 	return t
 }
 
-// KubernetesOptions set up the Kubernetes side NewKubernetes returns. Zero fields mean chalkd's
-// own: the node's paths, chalkd's hooks and the default timing.
-type KubernetesOptions struct {
+// Options set up the Kubernetes layer New returns. Zero fields mean chalkd's own: the node's
+// paths, chalkd's hooks and the default timing.
+type Options struct {
 	Paths  knode.Paths
-	Hooks  KubernetesHooks
+	Hooks  Hooks
 	Timing Timing
 	// LocalEtcd is where chalkd reaches the node's own etcd member; empty means the cluster's
 	// LocalEtcd.
@@ -185,9 +185,9 @@ type KubernetesOptions struct {
 	ClusterFile string
 }
 
-// LeavesProblem says why renewing the control plane's certificates failed last; "" while it
+// leavesProblem says why renewing the control plane's certificates failed last; "" while it
 // did not.
-func (k *Kubernetes) LeavesProblem() string {
+func (k *side) leavesProblem() string {
 	k.mu.Lock()
 	leaves := k.leaves
 	k.mu.Unlock()
@@ -197,11 +197,11 @@ func (k *Kubernetes) LeavesProblem() string {
 	return leaves.Problem()
 }
 
-// NewKubernetes returns the Kubernetes side of a node.
-func NewKubernetes(o KubernetesOptions) *Kubernetes {
-	k := &Kubernetes{Paths: o.Paths, hooks: o.Hooks, timing: o.Timing.withDefaults(), etcdURL: o.LocalEtcd, revokedNodesHook: o.RevokedNodes, kubelet: o.Kubelet, imageFile: o.ImageFile, clusterFile: o.ClusterFile}
-	if k.Paths == (knode.Paths{}) {
-		k.Paths = knode.DefaultPaths()
+// newSide returns the Kubernetes side of a node.
+func newSide(o Options) *side {
+	k := &side{paths: o.Paths, hooks: o.Hooks, timing: o.Timing.withDefaults(), etcdURL: o.LocalEtcd, revokedNodesHook: o.RevokedNodes, kubelet: o.Kubelet, imageFile: o.ImageFile, clusterFile: o.ClusterFile}
+	if k.paths == (knode.Paths{}) {
+		k.paths = knode.DefaultPaths()
 	}
 	if k.kubelet == "" {
 		k.kubelet = "http://127.0.0.1:10248/healthz"
@@ -253,15 +253,16 @@ func NewKubernetes(o KubernetesOptions) *Kubernetes {
 }
 
 // loops returns the context the loops run in; k.mu is held.
-func (k *Kubernetes) loops() context.Context {
+func (k *side) loops() context.Context {
 	if k.ctx == nil {
 		k.ctx, k.cancel = context.WithCancel(context.Background())
 	}
 	return k.ctx
 }
 
-// Stop ends the loops for good, as chalkd stops. A Start or Reload after it starts none.
-func (k *Kubernetes) Stop() {
+// stop ends the loops for good, as chalkd stops. A startLoops or reloadControlPlane after it
+// starts none.
+func (k *side) stop() {
 	k.mu.Lock()
 	k.stopped = true
 	k.mu.Unlock()
@@ -273,8 +274,8 @@ func (k *Kubernetes) Stop() {
 //   - the join stopped;
 //   - a renewal of the control plane's certificates, which renders the static pods, ended.
 //
-// Start starts the loops again.
-func (k *Kubernetes) stopLoops() {
+// startLoops starts the loops again.
+func (k *side) stopLoops() {
 	k.mu.Lock()
 	cancel, vipDone, joinDone, leavesDone, controlPlaneDone := k.cancel, k.vipDone, k.joinDone, k.leavesDone, k.controlPlaneDone
 	k.ctx, k.cancel, k.vipDone, k.joinDone, k.leavesDone, k.controlPlaneDone = nil, nil, nil, nil, nil, nil
@@ -297,15 +298,16 @@ func (k *Kubernetes) stopLoops() {
 	}
 }
 
-// Start runs the control plane's loop on a bootstrapped control plane, or the join on a control
-// plane that is neither bootstrapped nor left etcd. A loop that runs already is not started again.
-func (k *Kubernetes) Start() {
-	c, err := k8s.ReadCluster(k.Paths.Cluster)
+// startLoops runs the control plane's loop on a bootstrapped control plane, or the join on a
+// control plane that is neither bootstrapped nor left etcd. A loop that runs already is not
+// started again.
+func (k *side) startLoops() {
+	c, err := k8s.ReadCluster(k.paths.Cluster)
 	if err != nil {
 		log.Printf("kubernetes: %v", err)
 		return
 	}
-	m, leftovers, err := knode.ReadMembership(k.Paths)
+	m, leftovers, err := knode.ReadMembership(k.paths)
 	if err != nil {
 		log.Printf("kubernetes: %v", err)
 		return
@@ -329,14 +331,14 @@ func (k *Kubernetes) Start() {
 
 // start runs the control plane's loop and, when the cluster has VIPs, the VIP election, unless
 // they run already. It returns the channel closed once the manifests were applied.
-func (k *Kubernetes) start() chan struct{} {
+func (k *side) start() chan struct{} {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return k.startLocked()
 }
 
 // startLocked is start with k.mu held.
-func (k *Kubernetes) startLocked() chan struct{} {
+func (k *side) startLocked() chan struct{} {
 	if k.done == nil {
 		k.done = make(chan struct{})
 	}
@@ -347,7 +349,7 @@ func (k *Kubernetes) startLocked() chan struct{} {
 	k.reload = make(chan struct{}, 1)
 	done := k.done
 	ctx := k.loops()
-	if c, err := k8s.ReadCluster(k.Paths.Cluster); err != nil {
+	if c, err := k8s.ReadCluster(k.paths.Cluster); err != nil {
 		log.Printf("kubernetes: %v", err)
 	} else if len(c.VIP.Addresses) > 0 {
 		k.vipDone = make(chan struct{})
@@ -377,22 +379,22 @@ func (k *Kubernetes) startLocked() chan struct{} {
 	return done
 }
 
-// Restart starts the loops again, as after the cluster's settings changed: the VIP election,
+// restart starts the loops again, as after the cluster's settings changed: the VIP election,
 // the join and the control plane's loop read them when they start.
-func (k *Kubernetes) Restart() {
+func (k *side) restart() {
 	k.stopLoops()
-	k.Start()
+	k.startLoops()
 }
 
-// Reload starts a running control-plane loop again with the share and the config STATE holds now,
-// so the loop applies the control plane's objects again. When no loop runs, Reload starts it on a
-// bootstrapped control plane.
-func (k *Kubernetes) Reload() {
+// reloadControlPlane starts a running control-plane loop again with the share and the config
+// STATE holds now, so the loop applies the control plane's objects again. When no loop runs, it
+// starts it on a bootstrapped control plane.
+func (k *side) reloadControlPlane() {
 	k.mu.Lock()
 	started, reload := k.started, k.reload
 	k.mu.Unlock()
 	if !started {
-		k.Start()
+		k.startLoops()
 		return
 	}
 	select {
@@ -403,7 +405,7 @@ func (k *Kubernetes) Reload() {
 }
 
 // etcdRequest bounds one request to etcd, and the health checks in it.
-func (k *Kubernetes) etcdRequest(ctx context.Context) (context.Context, context.CancelFunc) {
+func (k *side) etcdRequest(ctx context.Context) (context.Context, context.CancelFunc) {
 	if k.timing.EtcdStatusTimeout > 0 {
 		ctx = etcd.WithStatusTimeout(ctx, k.timing.EtcdStatusTimeout)
 	}
@@ -411,6 +413,6 @@ func (k *Kubernetes) etcdRequest(ctx context.Context) (context.Context, context.
 }
 
 // localEtcd is where chalkd reaches the node's own etcd member.
-func (k *Kubernetes) localEtcd(c k8s.Cluster) string {
+func (k *side) localEtcd(c k8s.Cluster) string {
 	return cmp.Or(k.etcdURL, c.LocalEtcd())
 }
