@@ -2,7 +2,7 @@
 
 This repository holds the code of chalkos's Kubernetes flavor as it was in
 [github.com/trevex/chalkos](https://github.com/trevex/chalkos) at commit
-`d6aed8cc5ac8a1e6306d3fddb57d957d6ad0b362`. It was split out with its git history and is kept as
+`c6cc34db269f326537716b59de0513544d133b51`. It was split out with its git history and is kept as
 a reference.
 
 The Kubernetes flavor is being rebuilt in this repository as an out-of-tree flavor, against the
