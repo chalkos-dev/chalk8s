@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
@@ -64,6 +65,18 @@ func StatusBlocks(s agent.StatusAnswer) display.Status {
 		blocks = append(blocks, display.Block{Line: "etcd: unknown: " + s.EtcdError, Problem: true})
 	case s.Etcd != nil:
 		blocks = append(blocks, display.Block{Line: "etcd: " + etcdLine(*s.Etcd)})
+	}
+	switch {
+	case s.RetiredError != "":
+		blocks = append(blocks, display.Block{Line: "retired names: unknown: " + s.RetiredError, Problem: true})
+	case s.Retired != nil && len(s.Retired.Names) > 0:
+		line := "retired names: " + strings.Join(s.Retired.Names, ", ")
+		// Retired names are never dropped, so a list past four fifths of its room is a problem.
+		full := s.Retired.Length*5 > s.Retired.Capacity*4
+		if full {
+			line += fmt.Sprintf("; the list is %d%% full", s.Retired.Length*100/s.Retired.Capacity)
+		}
+		blocks = append(blocks, display.Block{Line: line, Problem: full})
 	}
 	switch {
 	case s.PodsError != "":

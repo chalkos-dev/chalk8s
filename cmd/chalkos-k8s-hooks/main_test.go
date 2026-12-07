@@ -44,6 +44,7 @@ func TestConform(t *testing.T) {
 			{Hook: "drain", Args: map[string]any{"node": "w1"}, Want: "RESULT_RETRY"},
 			{Hook: "uncordon", Args: map[string]any{"node": "w1"}, Want: "RESULT_RETRY"},
 			{Hook: "etcd-move-leader", Args: map[string]any{"away": "cp1", "leader": ""}, Want: "RESULT_RETRY"},
+			{Hook: "revoke", Args: map[string]any{"node": "w1", "retired": true}, Want: "RESULT_RETRY"},
 		},
 	})
 }

@@ -65,7 +65,7 @@ func TestEtcdHooks(t *testing.T) {
 func TestHookBudgets(t *testing.T) {
 	want := map[string]int{"status": 1, "etcd-members": 1, "etcd-remove-member": 2, "etcd-leave": 2,
 		"etcd-quorum": 2, "etcd-health": 2, "api-servers": 1, "node-ready": 1, "components-current": 1,
-		"drain": 2, "uncordon": 1, "etcd-move-leader": 1}
+		"drain": 2, "uncordon": 1, "etcd-move-leader": 1, "revoke": 1}
 	for _, h := range New(Options{}).Handlers() {
 		requests, ok := want[h.Name()]
 		if !ok {

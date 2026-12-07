@@ -50,7 +50,7 @@ const (
 var Reasons = []string{
 	ReasonNotControlPlane, ReasonNotEtcdMember, ReasonLeftEtcd, ReasonUnknownMember, ReasonOwnMember,
 	ReasonQuorum, ReasonEtcdSplit, ReasonMemberSilent, ReasonRefused, ReasonNoNode, ReasonEmptyDirVolumes,
-	ReasonDrainFailed,
+	ReasonDrainFailed, ReasonRevokedListFull,
 }
 
 // Refusal is an answer of the agent that asking again does not change, which the hooks answer

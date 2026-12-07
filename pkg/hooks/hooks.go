@@ -68,6 +68,7 @@ func (h *Hooks) Handlers() []hook.Handler {
 		hook.Write("drain", h.drain, hook.Timeout(drainTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("uncordon", h.uncordon, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("etcd-move-leader", h.etcdMoveLeader, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Write("revoke", h.revoke, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
 	}
 }
 

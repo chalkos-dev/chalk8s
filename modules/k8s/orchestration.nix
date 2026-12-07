@@ -154,6 +154,34 @@ in
         timeout = "1m";
         onTimeout = "fail";
       };
+      # chalkctl node remove: a node is drained through another control plane, and a control
+      # plane leaves etcd, before its name is retired.
+      remove.actions = [
+        (hooks.drain.on (on.anyOf (cel "role.coordinator && node.name != target.name")) {
+          args = {
+            node = cel "target.name";
+            deleteEmptyDir = true;
+          };
+        })
+        (hooks.etcd-leave.on on.target {
+          when = cel "role.coordinator";
+          args = {
+            throughOthers = false;
+            leader = "";
+          };
+        })
+      ];
+      # A retired name is refused by the API server's admission policy and its Node deleted, on a
+      # control plane; a cutoff needs nothing from Kubernetes.
+      revoke.actions = [
+        (hooks.revoke.on (on.anyOf (cel "role.coordinator")) {
+          when = cel "entry.retired";
+          args = {
+            node = cel "entry.name";
+            retired = cel "entry.retired";
+          };
+        })
+      ];
       delivered = {
         gates = [ (hooks.components-current.on on.target { }) ];
         expectDegraded = {

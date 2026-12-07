@@ -73,7 +73,8 @@ func TestKubernetesCluster(t *testing.T) {
 	for _, phase := range []struct {
 		name string
 		run  func(*testing.T)
-	}{{"bring-up", c.bringUp}, {"pods", c.pods}, {"status", c.status}, {"reboot", c.reboot}} {
+	}{{"bring-up", c.bringUp}, {"pods", c.pods}, {"status", c.status}, {"reboot", c.reboot},
+		{"renewals", c.renewals}, {"remove", c.remove}, {"revoke", c.revoke}} {
 		if !t.Run(phase.name, phase.run) {
 			return
 		}
