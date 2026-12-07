@@ -1,0 +1,152 @@
+package hooks
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
+
+	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
+)
+
+// The budgets of the rollout's hooks that ask the agent, each the hook's timeout, which its
+// request to the agent ends before (askWithin):
+//   - etcdStateTimeout: etcd's members, health and leader, then the cluster's ID, two requests
+//     to etcd;
+//   - apiTimeout: one round of requests to the API server, or to etcd for a hand-off of its
+//     leadership;
+//   - drainTimeout: the longest wait for pods a drain takes, and a minute for its cordon and
+//     evictions.
+//
+// node-ready and components-current read the node's status, within statusTimeout.
+const (
+	etcdStateTimeout = 2*agent.DefaultEtcdTimeout + 15*time.Second
+	apiTimeout       = agent.DefaultEtcdTimeout + 15*time.Second
+	drainTimeout     = agent.MaxDrainTimeout + time.Minute
+)
+
+// plan splits a change of the cluster into stages when it changes the API server.
+func (h *Hooks) plan(_ context.Context, _ hook.Call, a rollout.PlanArgs) hook.Result[rollout.PlanFacts] {
+	return rollout.Plan(a)
+}
+
+// etcdQuorum says whether etcd keeps its quorum while the node the arguments name reboots or
+// restarts its API server.
+func (h *Hooks) etcdQuorum(ctx context.Context, _ hook.Call, a rollout.QuorumArgs) hook.Result[hook.None] {
+	var st agent.EtcdState
+	if err := askWithin(ctx, etcdStateTimeout, h.o.Socket, http.MethodGet, "/etcd/state", nil, &st); err != nil {
+		return failed[hook.None](err)
+	}
+	return rollout.Quorum(st.Members, a)
+}
+
+// etcdHealth answers etcd's voters and learners with their health, the leader and the cluster's
+// ID, which cluster health's expect reads as facts.etcd. While the node's own member does not
+// answer, it answers that member alone, unhealthy, so a phase that expects this node's etcd down
+// matches it.
+func (h *Hooks) etcdHealth(ctx context.Context, c hook.Call, _ hook.None) hook.Result[rollout.EtcdHealth] {
+	var st agent.EtcdState
+	if err := askWithin(ctx, etcdStateTimeout, h.o.Socket, http.MethodGet, "/etcd/state", nil, &st); err != nil {
+		if _, refused := errors.AsType[*agent.Refusal](err); refused {
+			return failed[rollout.EtcdHealth](err)
+		}
+		return hook.OK(rollout.NewEtcdHealth([]rollout.Member{{Name: c.Self, Unhealthy: err.Error()}}, ""), "this node's etcd member does not answer: %v", err)
+	}
+	f := rollout.NewEtcdHealth(st.Members, st.ClusterID)
+	healthy := 0
+	for _, v := range f.Etcd.Voters {
+		if v.Healthy {
+			healthy++
+		}
+	}
+	return hook.OK(f, "%d of %s healthy, leader %s", healthy, strs.Count(len(f.Etcd.Voters), "voter"), cmp.Or(f.Etcd.Leader, "none"))
+}
+
+// apiServers answers each control plane's API server and each Node's readiness, which cluster
+// health's expect reads as facts.apiServers and facts.nodes. While the node's own API server does
+// not answer, it answers that one alone, not ready.
+func (h *Hooks) apiServers(ctx context.Context, c hook.Call, _ hook.None) hook.Result[rollout.APIServers] {
+	var f rollout.APIServers
+	if err := askWithin(ctx, apiTimeout, h.o.Socket, http.MethodGet, "/api-servers", nil, &f); err != nil {
+		if _, refused := errors.AsType[*agent.Refusal](err); refused {
+			return failed[rollout.APIServers](err)
+		}
+		return hook.OK(rollout.APIServers{APIServers: []rollout.APIServer{{Node: c.Self}}, Nodes: []rollout.NodeReady{}}, "this node's API server does not answer: %v", err)
+	}
+	servers, ready := 0, 0
+	for _, a := range f.APIServers {
+		if a.Ready {
+			servers++
+		}
+	}
+	for _, n := range f.Nodes {
+		if n.Ready {
+			ready++
+		}
+	}
+	return hook.OK(f, "API servers %d/%d; Nodes %d/%d", servers, len(f.APIServers), ready, len(f.Nodes))
+}
+
+// drain cordons a Node and evicts its pods, as before its reboot.
+func (h *Hooks) drain(ctx context.Context, _ hook.Call, a rollout.DrainArgs) hook.Result[rollout.Drained] {
+	var d rollout.Drained
+	if err := askWithin(ctx, drainTimeout, h.o.Socket, http.MethodPost, "/drain", a, &d); err != nil {
+		return failed[rollout.Drained](err)
+	}
+	return hook.OK(d, "%s", rollout.DrainMessage(d))
+}
+
+// uncordon makes a Node a drain cordoned schedulable again.
+func (h *Hooks) uncordon(ctx context.Context, _ hook.Call, a rollout.NodeArgs) hook.Result[rollout.Uncordoned] {
+	var u rollout.Uncordoned
+	if err := askWithin(ctx, apiTimeout, h.o.Socket, http.MethodPost, "/uncordon", a, &u); err != nil {
+		return failed[rollout.Uncordoned](err)
+	}
+	if !u.Uncordoned {
+		return hook.OK(u, "%s was not cordoned by a drain", a.Node)
+	}
+	return hook.OK(u, "uncordoned")
+}
+
+// etcdMoveLeader moves etcd's leadership away from a member, as before its reboot.
+func (h *Hooks) etcdMoveLeader(ctx context.Context, _ hook.Call, a rollout.MoveLeaderArgs) hook.Result[rollout.Moved] {
+	var m rollout.Moved
+	if err := askWithin(ctx, apiTimeout, h.o.Socket, http.MethodPost, "/etcd/move-leader", a, &m); err != nil {
+		return failed[rollout.Moved](err)
+	}
+	return hook.OK(m, "%s leads", m.Leader)
+}
+
+// nodeReady checks that the node's Node is Ready.
+func (h *Hooks) nodeReady(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
+	var s agent.StatusAnswer
+	if err := askWithin(ctx, statusTimeout, h.o.Socket, http.MethodGet, "/status", nil, &s); err != nil {
+		return hook.Retry[hook.None](agentRetry, "the agent does not answer: %v", err)
+	}
+	if s.NodeReady != "True" {
+		return hook.Retry[hook.None](agentRetry, "its Node is not Ready: %s", cmp.Or(s.NodeReady, "unknown"))
+	}
+	return hook.OK(hook.None{}, "its Node is Ready")
+}
+
+// componentsCurrent checks that the node's Node is Ready and its control plane runs what its
+// config names.
+func (h *Hooks) componentsCurrent(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
+	var s agent.StatusAnswer
+	if err := askWithin(ctx, statusTimeout, h.o.Socket, http.MethodGet, "/status", nil, &s); err != nil {
+		return hook.Retry[hook.None](agentRetry, "the agent does not answer: %v", err)
+	}
+	err := rollout.ComponentsCurrent(rollout.Components{
+		Kind: s.Kind, Phase: s.Phase, NodeReady: s.NodeReady, NodeReadyReason: s.NodeReadyReason, NodeReadyMessage: s.NodeReadyMessage,
+		ControlPlanePods: s.ControlPlanePods, ControlPlanePodsCurrent: s.ControlPlanePodsCurrent,
+	})
+	if err != nil {
+		return hook.Retry[hook.None](agentRetry, "%v", err)
+	}
+	return hook.OK(hook.None{}, "its components are current")
+}

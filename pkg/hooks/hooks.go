@@ -14,6 +14,7 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/translate"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 )
 
@@ -57,6 +58,15 @@ func (h *Hooks) Handlers() []hook.Handler {
 		hook.Read("etcd-members", h.etcdMembers, hook.Timeout(etcdMembersTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("etcd-leave", h.etcdLeave, hook.Timeout(leaveTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("etcd-remove-member", h.etcdRemoveMember, hook.Timeout(removeTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Read("plan", h.plan, hook.Reasons(rollout.PlanReasons...)),
+		hook.Read("etcd-quorum", h.etcdQuorum, hook.Timeout(etcdStateTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Read("etcd-health", h.etcdHealth, hook.Timeout(etcdStateTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Read("api-servers", h.apiServers, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Read("node-ready", h.nodeReady, hook.Timeout(statusTimeout)),
+		hook.Read("components-current", h.componentsCurrent, hook.Timeout(statusTimeout)),
+		hook.Write("drain", h.drain, hook.Timeout(drainTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Write("uncordon", h.uncordon, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Write("etcd-move-leader", h.etcdMoveLeader, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
 	}
 }
 

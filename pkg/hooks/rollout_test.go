@@ -1,0 +1,101 @@
+package hooks
+
+import (
+	"testing"
+
+	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
+
+	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
+)
+
+// The rollout's hooks answer from the agent: etcd's quorum and health, the API servers, a drain,
+// an uncordon, a hand-off of the leadership, the Node's readiness and the components.
+func TestRolloutHooks(t *testing.T) {
+	state := agent.EtcdState{ClusterID: "8f3a1c62d0e94b17", Members: []rollout.Member{
+		{ID: "a", Name: "cp1", Leader: true}, {ID: "b", Name: "cp2"}, {ID: "c", Name: "cp3", Unhealthy: "no answer"},
+	}}
+	var drained, uncordoned map[string]any
+	socket := serveAgent(t, map[string]any{
+		"GET /etcd/state":  state,
+		"GET /api-servers": rollout.APIServers{APIServers: []rollout.APIServer{{Node: "cp1", Ready: true}}, Nodes: []rollout.NodeReady{{Name: "cp1", Ready: true}, {Name: "w1"}}},
+		"GET /status":      map[string]any{"kind": "worker", "phase": "joined", "nodeReady": "False", "nodeReadyMessage": "PLEG is not healthy"},
+		"POST /drain": func(body map[string]any) any {
+			drained = body
+			return rollout.Drained{Marked: true, Evicted: []string{"default/web-1"}, Kept: []string{}, Unmanaged: []string{}}
+		},
+		"POST /uncordon": func(body map[string]any) any {
+			uncordoned = body
+			return rollout.Uncordoned{Uncordoned: true}
+		},
+		"POST /etcd/move-leader": rollout.Moved{Leader: "cp2"},
+	})
+	// cp1 reboots: of three voters cp2 alone is healthy beside it, fewer than the two the quorum needs.
+	if r := runWith(t, socket, "etcd-quorum", map[string]any{"node": "cp1", "reboot": true}); r.GetResult() != hookv1.RunResponse_RESULT_RETRY {
+		t.Errorf("etcd-quorum: %v", r)
+	}
+	r := run(t, socket, "etcd-health")
+	if !ok(r) || r.GetMessage() != "2 of 3 voters healthy, leader cp1" {
+		t.Errorf("etcd-health: %v", r)
+	}
+	if r := run(t, socket, "api-servers"); !ok(r) || r.GetMessage() != "API servers 1/1; Nodes 1/2" {
+		t.Errorf("api-servers: %v", r)
+	}
+	r = runWith(t, socket, "drain", map[string]any{"node": "w1", "deleteEmptyDir": true})
+	if !ok(r) || r.GetMessage() != "cordoned, evicted 1 pod, kept 0" || drained["node"] != "w1" || drained["deleteEmptyDir"] != true {
+		t.Errorf("drain: %v, asked %v", r, drained)
+	}
+	if r := runWith(t, socket, "uncordon", map[string]any{"node": "w1"}); !ok(r) || r.GetMessage() != "uncordoned" || uncordoned["node"] != "w1" {
+		t.Errorf("uncordon: %v, asked %v", r, uncordoned)
+	}
+	if r := runWith(t, socket, "etcd-move-leader", map[string]any{"away": "cp1", "leader": ""}); !ok(r) || r.GetMessage() != "cp2 leads" {
+		t.Errorf("etcd-move-leader: %v", r)
+	}
+	if r := run(t, socket, "node-ready"); r.GetResult() != hookv1.RunResponse_RESULT_RETRY || r.GetMessage() != "its Node is not Ready: False" {
+		t.Errorf("node-ready: %v", r)
+	}
+	if r := run(t, socket, "components-current"); r.GetResult() != hookv1.RunResponse_RESULT_RETRY || r.GetMessage() != "its Node is not Ready: False: PLEG is not healthy" {
+		t.Errorf("components-current: %v", r)
+	}
+
+	// The node's own etcd member and API server do not answer: each is unhealthy alone; a drain
+	// the agent refuses is DENIED.
+	down := serveAgent(t, map[string]any{
+		"POST /drain": &agent.Refusal{Reason: agent.ReasonDrainFailed, Message: "drain w1: pods default/guarded still run"},
+	})
+	r = run(t, down, "etcd-health")
+	voters, _ := r.GetFacts().AsMap()["etcd"].(map[string]any)["voters"].([]any)
+	if !ok(r) || len(voters) != 1 || voters[0].(map[string]any)["name"] != "cp1" || voters[0].(map[string]any)["healthy"] != false {
+		t.Errorf("etcd-health without the node's member: %v", r)
+	}
+	r = run(t, down, "api-servers")
+	servers, _ := r.GetFacts().AsMap()["apiServers"].([]any)
+	if !ok(r) || len(servers) != 1 || servers[0].(map[string]any)["ready"] != false {
+		t.Errorf("api-servers without the node's API server: %v", r)
+	}
+	if r := runWith(t, down, "drain", map[string]any{"node": "w1"}); !denied(r, agent.ReasonDrainFailed) {
+		t.Errorf("drain refused: %v", r)
+	}
+}
+
+// The plan hook takes the nodes as the engine gives them: their whole facts, and their running
+// and desired config and image.
+func TestPlanHookArguments(t *testing.T) {
+	node := func(apiServer string) map[string]any {
+		return map[string]any{
+			"running": map[string]any{"config": map[string]any{"version": "4f1c", "documents": []any{}}, "image": map[string]any{"kubernetes": "1.37.3", "cni": "flannel"}},
+			"desired": map[string]any{"config": map[string]any{"version": "", "documents": []any{map[string]any{
+				"apiVersion": "k8s.chalkos.dev/v1alpha1", "kind": "Cluster", "name": "default",
+				"spec": map[string]any{"images": map[string]any{"apiServer": "registry.k8s.io/kube-apiserver:" + apiServer}},
+			}}}, "image": map[string]any{"kubernetes": "1.37.3", "cni": "flannel"}},
+			"status": map[string]any{"kind": "controlplane", "phase": "bootstrapped", "nodeReady": "True", "addonsApplied": true, "controlPlaneCurrent": true,
+				"versions": map[string]any{"apiServer": "1.37.3", "controllerManager": "1.37.3", "scheduler": "1.37.3", "kubelet": "1.37.3"},
+				"vip":      map[string]any{"holder": false}, "etcd": map[string]any{"member": true, "voter": true, "learner": false, "leader": true, "healthy": true, "clusterId": "8f3a1c62d0e94b17"}},
+		}
+	}
+	r := runWith(t, serveAgent(t, map[string]any{}), "plan", map[string]any{"nodes": map[string]any{"cp1": node("v1.38.0")}})
+	stages, _ := r.GetFacts().AsMap()["stages"].([]any)
+	if !ok(r) || len(stages) != 2 {
+		t.Errorf("plan of a minor upgrade: %v", r)
+	}
+}
