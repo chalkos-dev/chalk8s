@@ -27,6 +27,11 @@
       chalkos-k8s-registry = pkgs.callPackage ./nix/packages/chalkos-k8s-registry.nix { };
       # The documentation site of docs/, published at k8s.chalkos.dev.
       docs = import ./nix/docs { inherit pkgs chalkos; };
+      # The page of the image options, generated from the newest minor's KVM image.
+      image-options-doc = import ./nix/docs/image-options.nix {
+        inherit pkgs;
+        nixos = self.nixosConfigurations.${imageName newest "kvm"};
+      };
       inherit (pkgs) lib;
       releases = import ./modules/k8s/releases.nix;
       minors = lib.attrNames releases;
@@ -98,6 +103,7 @@
             chalkos-k8s-hooks
             chalkos-k8s-registry
             docs
+            image-options-doc
             ;
           # Every release's kubelet: nix build .#kubelet-releases.
           kubelet-releases = pkgs.linkFarm "kubelet-releases" (
@@ -115,6 +121,16 @@
         ${imageName newest "kvm"} = (chalkos.lib.testsOf images).${imageName newest "kvm"};
         # The strict build of the documentation site.
         inherit docs;
+        # docs/reference/image-options.md is the page the options give.
+        image-options =
+          pkgs.runCommand "chalkos-k8s-image-options" { nativeBuildInputs = [ pkgs.diffutils ]; }
+            ''
+              diff -u ${./docs/reference/image-options.md} ${image-options-doc} || {
+                echo "error: docs/reference/image-options.md differs from the options; copy it again" >&2
+                exit 1
+              }
+              touch $out
+            '';
         # The templates' and examples' flakes evaluate against this one.
         templates = import ./nix/checks/templates.nix {
           inherit (pkgs) lib;

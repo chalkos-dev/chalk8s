@@ -30,7 +30,7 @@ import (
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
 
-// The steps of a rotation the agent runs, as the frozen plugin's RotationStep named them.
+// The steps of a rotation the agent runs.
 type rotationStepName int
 
 const (
@@ -47,7 +47,7 @@ type encryptedObjects struct {
 	Objects       uint64
 }
 
-// stepResponse is what a step gave, as the frozen plugin's RotationStepResponse held it.
+// stepResponse is what a step gave.
 type stepResponse struct {
 	Encrypted                          []*encryptedObjects
 	Rewritten                          uint64

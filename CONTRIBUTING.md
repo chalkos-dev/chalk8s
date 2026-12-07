@@ -50,9 +50,7 @@ git config --global commit.gpgsign true
 You may write a change with the help of an AI tool. The person who signs it off answers for it:
 they have read and understood it, and they certify its origin like that of any other change.
 
-A change carries its tests, golden files and the documentation it affects. A port of a feature
-from `frozen/` moves the files it rebuilds out of `frozen/` with `git mv`, so their history
-follows them.
+A change carries its tests, golden files and the documentation it affects.
 
 ## Open a pull request
 
