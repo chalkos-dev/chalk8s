@@ -18,11 +18,11 @@ metadata: {name: lab}
 spec: {flavor: k8s}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: lab}
 spec:
   clusterRef: {name: lab}
   imageName: k8s-kvm
-  nodes:
+  machines:
     cp1: {address: 192.168.100.11, files: [nodes/cp1.yaml]}
     w1: {address: 192.168.100.12, files: [nodes/w1.yaml]}

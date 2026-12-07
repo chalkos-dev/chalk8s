@@ -111,12 +111,12 @@ metadata: {name: lab}
 spec: {flavor: k8s}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: control-planes}
 spec:
   clusterRef: {name: lab}
   imageName: k8s-metal
-  nodes:
+  machines:
     cp1: {address: 192.168.1.11, files: [nodes/cp1.yaml]}
     cp2: {address: 192.168.1.12, files: [nodes/cp2.yaml]}
     cp3: {address: 192.168.1.13, files: [nodes/cp3.yaml]}
@@ -283,10 +283,10 @@ Each etcd change refuses one that would leave fewer healthy voters than etcd's q
 
 ## Add a control plane
 
-Write the new node's file with `type: controlplane`, add the node to its pool with its address and
-file, install it, and run `chalkctl config apply --cluster lab`. The bring-up skips the cluster's
-bootstrap, which the secrets file records, and gives the new node its materials; the node then
-joins as cp2 and cp3 did.
+Write the new node's file with `type: controlplane`, add it to its pool's `machines` with its
+address and file, install it, and run `chalkctl config apply --cluster lab`. The bring-up skips the
+cluster's bootstrap, which the secrets file records, and gives the new node its materials; the node
+then joins as cp2 and cp3 did.
 
 Grow to five control planes, not four. Four voters need three for a quorum, so they tolerate one
 failure, the same as three.
@@ -317,7 +317,7 @@ retired: w1 (cluster lab). The name can never be issued again.
 trust generation 1 → 2
 k8s (lab): revoke revoke on cp1: OK "w1 added to the admission-policy list; its Node deleted"
 pushed to 2 of 2 nodes
-chalkctl: remove w1 from StaticMachinePool lab (/build/cl3627541054/state/chalklab/k8s-cluster/chalkos.yaml); a retired name can't be listed
+chalkctl: remove w1 from MachinePool lab (/build/cl3627541054/state/chalklab/k8s-cluster/chalkos.yaml); a retired name can't be listed
 ```
 
 Then power the machine off, and delete the node from its pool and its file from the repository, as
