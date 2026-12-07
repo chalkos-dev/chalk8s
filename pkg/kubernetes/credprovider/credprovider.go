@@ -1,7 +1,7 @@
-// Package credprovider is the kubelet's image credential provider on chalkos. chalkd writes the
-// provider's config and the node's registry credentials from its Registry documents, and the
-// kubelet runs chalkd kubernetes credential-provider for an image of a host with credentials,
-// which answers with them. The kubelet passes them to containerd with the pull, as it passes an
+// Package credprovider is the kubelet's image credential provider on chalkos. chalk8s
+// registry-credentials writes the provider's config and the node's registry credentials from its
+// Registry documents, and the kubelet runs chalk8s credential-provider for an image of a host
+// with credentials, which answers with them. The kubelet passes them to containerd with the pull, as it passes an
 // imagePullSecret's.
 package credprovider
 
@@ -17,9 +17,9 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/name"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/imageref"
-	"github.com/trevex/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/imageref"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
 const apiVersion = "credentialprovider.kubelet.k8s.io/v1"
@@ -27,7 +27,7 @@ const apiVersion = "credentialprovider.kubelet.k8s.io/v1"
 // cacheDuration is how long the kubelet reuses an answer for a registry. chalkos restarts the
 // kubelet when a Registry or its password changes, which empties the cache, so the duration only
 // bounds how long a stale answer survives a restart that did not happen. Five minutes keeps that
-// short at the price of one run of chalkd per registry with credentials every five minutes.
+// short at the price of one run of chalk8s per registry with credentials every five minutes.
 const cacheDuration = "5m"
 
 // Login is a registry's user and password, as a Registry document gives them to a node; an
@@ -83,7 +83,7 @@ func kubeletHost(host string) (string, error) {
 }
 
 // Write writes the provider config, credentials.json and the kubelet's flags file into dir; dir and
-// credentials.json are readable by root alone. The config runs chalkd kubernetes
+// credentials.json are readable by root alone. The config runs chalk8s
 // credential-provider from bin for each host of a login with a user, and credentials.json holds
 // only the current logins' users and passwords. Without such a login the flags stay empty, as the
 // kubelet refuses a config without providers. The kubelet reads the config when it starts. An IPv6 host needs a port: the kubelet strips an IPv6 address's brackets only
@@ -123,8 +123,8 @@ func Write(dir, bin string, logins []Login) error {
 		APIVersion: "kubelet.config.k8s.io/v1",
 		Kind:       "CredentialProviderConfig",
 		Providers: []provider{{
-			Name: "chalkd", MatchImages: matches, DefaultCacheDuration: cacheDuration,
-			APIVersion: apiVersion, Args: []string{"kubernetes", "credential-provider"},
+			Name: "chalk8s", MatchImages: matches, DefaultCacheDuration: cacheDuration,
+			APIVersion: apiVersion, Args: []string{"credential-provider"},
 		}},
 	})
 	if err != nil {

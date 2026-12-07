@@ -1,32 +1,28 @@
 # The node's registries on images that run Kubernetes: containerd's mirrors and the kubelet's
 # registry credentials, both from the Mirror and Registry documents.
 {
+  chalk8s,
   chalkosLib,
-  config,
   lib,
-  pkgs,
   ...
 }:
 let
-  inherit (pkgs.chalkos) chalkd;
+  inherit (chalkosLib) cel;
+  oci = "oci.chalkos.dev/v1alpha1";
 in
 {
-  config = lib.mkIf config.chalkos.kubernetes.enable {
-    # chalkd renders each registry's hosts.toml from the Mirror and Registry documents, so
+  config = {
+    # chalk8s renders each registry's hosts.toml from the Mirror and Registry documents, so
     # containerd also reaches a registry over plain HTTP when its Registry allows it. It swaps the
     # files in for /run/containerd/certs.d in one rename, so containerd never reads a mix of two
-    # configs nor finds none; a document chalkd cannot read leaves them as they were.
-    systemd.services.chalkos-registry-mirrors = {
+    # configs nor finds none; a document it cannot read leaves them as they were.
+    systemd.services.chalk8s-registry-mirrors = {
       description = "Write containerd's registry hosts from the config";
       # With the cluster registry, its endpoints and the node's static addresses, so the node
       # pulls from the endpoint it serves first.
       chalkos.kinds = [
         "Mirror"
         "Registry"
-      ]
-      ++ lib.optionals config.chalkos.kubernetes.registry.enable [
-        "ClusterRegistry"
-        "Network"
       ];
       wantedBy = [ "containerd.service" ];
       before = [ "containerd.service" ];
@@ -37,14 +33,14 @@ in
         ReadWritePaths = [ "/run/containerd" ];
         Type = "oneshot";
         RemainAfterExit = true;
-        ExecStart = "${lib.getExe chalkd} kubernetes registry-mirrors";
+        ExecStart = "${lib.getExe chalk8s} registry-mirrors";
       };
     };
 
-    # The kubelet's credential provider, which is chalkd, and the node's registry credentials,
-    # from the Registry documents and the passwords chalkd gives the unit. chalkd keeps the
+    # The kubelet's credential provider, which is chalk8s, and the node's registry credentials,
+    # from the Registry documents and the passwords chalkd grants the unit. It keeps the
     # credentials in a directory readable by root alone.
-    systemd.services.chalkos-registry-credentials = {
+    systemd.services.chalk8s-registry-credentials = {
       description = "Write the kubelet's registry credentials from the config";
       chalkos.kinds = [ "Registry" ];
       wantedBy = [ "multi-user.target" ];
@@ -53,11 +49,28 @@ in
       # It reads the documents and its credentials and writes below /run/chalkos alone, which needs
       # no capability.
       serviceConfig = chalkosLib.sandbox.hardened // {
-        ReadWritePaths = [ "/run/chalkos" ];
+        ReadWritePaths = [ "/run/chalk8s" ];
         Type = "oneshot";
         RemainAfterExit = true;
-        ExecStart = "${lib.getExe chalkd} kubernetes registry-credentials";
+        ExecStart = "${lib.getExe chalk8s} registry-credentials";
       };
+    };
+
+    # The registry mirrors read the Mirror and Registry documents when they start; no password
+    # reaches hosts.toml, so a changed Secret alone restarts nothing.
+    chalkos.effects.registry-mirrors = {
+      when = "${cel.specsChanged oci "Mirror"} || ${cel.specsChanged oci "Registry"}";
+      restart = [ "chalk8s-registry-mirrors.service" ];
+    };
+    # The kubelet reads its credential provider's config when it starts and caches answers, so a
+    # Registry change, or a change of a password it references, writes the files again and starts
+    # the kubelet again, which empties the cache; its pods keep running.
+    chalkos.effects.registry-credentials = {
+      kinds = [ "Registry" ];
+      restart = [
+        "chalk8s-registry-credentials.service"
+        "kubelet.service"
+      ];
     };
   };
 }

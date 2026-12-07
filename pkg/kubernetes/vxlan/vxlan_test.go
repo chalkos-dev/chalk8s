@@ -108,9 +108,9 @@ func TestRuleset(t *testing.T) {
 		},
 	}
 	forward := []string{"udp dport 8472 drop"}
-	want := `table inet chalkos-vxlan
-delete table inet chalkos-vxlan
-table inet chalkos-vxlan {
+	want := `table inet chalk8s-vxlan
+delete table inet chalk8s-vxlan
+table inet chalk8s-vxlan {
   chain input {
     type filter hook input priority filter - 1; policy accept;
     meta mark & 0x01000000 == 0x01000000 meta mark set meta mark ^ 0x01000000
@@ -240,8 +240,8 @@ const (
 	marks       = "ip daddr 10.0.0.11 udp dport 8472 fib daddr . iif type local meta mark set"
 	dropsPods   = "ip saddr { 10.244.0.0/16 } ip daddr { 10.0.0.0/24 } udp dport 8472 drop"
 	dropsAll    = "    udp dport 8472 drop\n"
-	listTable   = "list table inet chalkos-vxlan"
-	deleteTable = "delete table inet chalkos-vxlan"
+	listTable   = "list table inet chalk8s-vxlan"
+	deleteTable = "delete table inet chalk8s-vxlan"
 )
 
 func TestApply(t *testing.T) {
