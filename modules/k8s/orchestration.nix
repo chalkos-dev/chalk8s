@@ -162,10 +162,18 @@ in
         };
       };
     };
-    flags.deleteEmptyDir = {
-      type = "bool";
-      default = false;
-      help = "evict pods with emptyDir volumes too, deleting their data";
+    flags = {
+      deleteEmptyDir = {
+        type = "bool";
+        default = false;
+        help = "evict pods with emptyDir volumes too, deleting their data";
+      };
+      # The plan hook reads it from its arguments' flags.
+      allowDowngrade = {
+        type = "bool";
+        default = false;
+        help = "deliver an API server one minor older than the newest the control planes run, to undo an upgrade that some control planes have not reached";
+      };
     };
     consistency = [
       (sameOnEveryNode "Cluster")

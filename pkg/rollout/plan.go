@@ -14,9 +14,16 @@ import (
 )
 
 // PlanArgs are the plan hook's: every node of the cluster the run read, with the config and image
-// it runs and is given and its facts.
+// it runs and is given and its facts, and the run's flags.
 type PlanArgs struct {
 	Nodes map[string]PlanNode `json:"nodes"`
+	Flags Flags               `json:"flags"`
+}
+
+// Flags are the k8s descriptor's flags, at the values the run's --set gave them.
+type Flags struct {
+	AllowDowngrade bool `json:"allowDowngrade"`
+	DeleteEmptyDir bool `json:"deleteEmptyDir"`
 }
 
 // PlanNode is a node of the plan's arguments. Its status is the facts hook's answer, of which
@@ -124,7 +131,8 @@ type planNode struct {
 // It denies, holding the API server the desired config names to Kubernetes's version skew policy
 // against what the nodes run: two versions named (VERSIONS_DIFFER); another major
 // (MAJOR_DIFFERS); a minor skipped either way (MINOR_SKIPPED); a minor downgrade
-// (DOWNGRADE_UNSUPPORTED); a kubelet newer than the API server (KUBELET_NEWER) or
+// (DOWNGRADE_UNSUPPORTED) unless allowDowngrade is set and a control plane still runs the older
+// minor, as when a rollback of an upgrade some control planes have not reached is finished; a kubelet newer than the API server (KUBELET_NEWER) or
 // more than three minors older (KUBELET_TOO_OLD); and a version it cannot read (VERSION_UNKNOWN).
 func Plan(a PlanArgs) hook.Result[PlanFacts] {
 	var nodes []planNode
@@ -155,7 +163,7 @@ func Plan(a PlanArgs) hook.Result[PlanFacts] {
 	if !bounded {
 		return checkKubelets(nodes)
 	}
-	if r := checkAPIServer(nodes, next); r != nil {
+	if r := checkAPIServer(nodes, next, a.Flags.AllowDowngrade); r != nil {
 		return *r
 	}
 	return hook.OK(PlanFacts{Stages: stagesOf(nodes, next)}, "the API server goes to %s", next.Release())
@@ -229,6 +237,13 @@ func extreme(nodes []planNode, kind string, pick func(planNode) imageref.Version
 
 func apiServer(n planNode) imageref.Version { return n.api }
 
+// runsMinor reports whether a node of kind runs an API server of v's minor release.
+func runsMinor(nodes []planNode, kind string, v imageref.Version) bool {
+	return slices.ContainsFunc(nodes, func(n planNode) bool {
+		return n.kind == kind && n.api != (imageref.Version{}) && n.api.Major == v.Major && n.api.Minor == v.Minor
+	})
+}
+
 // kubeletAfter is the kubelet the node runs once the run gave it its image.
 func kubeletAfter(n planNode) imageref.Version {
 	if n.newKubelet != nil {
@@ -259,7 +274,7 @@ func checkKubelets(nodes []planNode) hook.Result[PlanFacts] {
 
 // checkAPIServer holds the API server next to the version skew policy against what the nodes run
 // and the kubelets the run gives them; nil when it passes.
-func checkAPIServer(nodes []planNode, next imageref.Version) *hook.Result[PlanFacts] {
+func checkAPIServer(nodes []planNode, next imageref.Version, allowDowngrade bool) *hook.Result[PlanFacts] {
 	deny := func(reason, format string, args ...any) *hook.Result[PlanFacts] {
 		r := hook.Denied[PlanFacts](reason, format, args...)
 		return &r
@@ -278,8 +293,10 @@ func checkAPIServer(nodes []planNode, next imageref.Version) *hook.Result[PlanFa
 		switch d := newest.api.Minors(next); {
 		case d > 1:
 			return deny(MinorSkipped, "images.apiServer: %s is %d minors older than the API server %s that %s runs; a cluster's API servers may be at most one minor apart", next, d, newest.api.MinorString(), newest.name)
-		case d > 0:
-			return deny(DowngradeUnsupported, "images.apiServer: %s is older than the API server %s that %s runs, a minor downgrade, which etcd and the API server's storage versions do not support", next, newest.api.MinorString(), newest.name)
+		case d > 0 && !allowDowngrade:
+			return deny(DowngradeUnsupported, "images.apiServer: %s is older than the API server %s that %s runs, a minor downgrade, which etcd and the API server's storage versions do not support; pass --set k8s.allowDowngrade=true only to undo an upgrade that some control planes have not reached", next, newest.api.MinorString(), newest.name)
+		case d > 0 && !runsMinor(nodes, ControlPlane, next):
+			return deny(DowngradeUnsupported, "images.apiServer: %s is older than the API server %s that %s runs, a minor downgrade, which etcd and the API server's storage versions do not support, and no control plane runs %s; --set k8s.allowDowngrade=true only undoes an upgrade that some control planes have not reached", next, newest.api.MinorString(), newest.name, next.MinorString())
 		}
 	}
 	if newest := extreme(nodes, "", kubeletAfter, true); newest != nil && kubeletAfter(*newest).Minors(next) > 0 {

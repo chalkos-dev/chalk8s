@@ -79,7 +79,7 @@ func TestRolloutHooks(t *testing.T) {
 }
 
 // The plan hook takes the nodes as the engine gives them: their whole facts, and their running
-// and desired config and image.
+// and desired config and image, and the run's flags.
 func TestPlanHookArguments(t *testing.T) {
 	node := func(apiServer string) map[string]any {
 		return map[string]any{
@@ -93,7 +93,8 @@ func TestPlanHookArguments(t *testing.T) {
 				"vip":      map[string]any{"holder": false}, "etcd": map[string]any{"member": true, "voter": true, "learner": false, "leader": true, "healthy": true, "clusterId": "8f3a1c62d0e94b17"}},
 		}
 	}
-	r := runWith(t, serveAgent(t, map[string]any{}), "plan", map[string]any{"nodes": map[string]any{"cp1": node("v1.38.0")}})
+	r := runWith(t, serveAgent(t, map[string]any{}), "plan", map[string]any{"nodes": map[string]any{"cp1": node("v1.38.0")},
+		"flags": map[string]any{"allowDowngrade": false, "deleteEmptyDir": false}})
 	stages, _ := r.GetFacts().AsMap()["stages"].([]any)
 	if !ok(r) || len(stages) != 2 {
 		t.Errorf("plan of a minor upgrade: %v", r)

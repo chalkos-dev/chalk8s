@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	cel.dev/cel-go v0.33.4
-	github.com/chalkos-dev/chalkos v0.19.2-0.20261207094211-e3a365bb824d
+	github.com/chalkos-dev/chalkos v0.19.2-0.20261207113752-6261d3285da6
 	github.com/google/go-containerregistry v0.22.1
 	github.com/vishvananda/netlink v1.3.1
 	go.etcd.io/etcd/api/v3 v3.7.4
