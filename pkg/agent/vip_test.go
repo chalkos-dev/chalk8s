@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -60,6 +61,32 @@ func TestStatusVIP(t *testing.T) {
 	k.vipHolder.Store(true)
 	if st, err := k.status(context.Background()); err != nil || st.VIP != "holder" {
 		t.Errorf("status %v, %v, want the holder", st, err)
+	}
+}
+
+// TestStatusVIPOfAnotherProcess checks that an agent with NoVIP, whose VIP election runs in
+// chalkos-k8s vip, tells the holder by the VIPs on the node's interfaces.
+func TestStatusVIPOfAnotherProcess(t *testing.T) {
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
+	k := s.k
+	write(t, k.state.BootstrappedMarker(), "")
+	withVIP(t, k.state.Cluster)
+	k.o.NoVIP = true
+	var held bool
+	var asked []netip.Addr
+	k.hooks.HoldsVIP = func(c k8s.Cluster) (bool, error) {
+		asked = c.VIPAddresses()
+		return held, nil
+	}
+	if st, err := k.status(context.Background()); err != nil || st.VIP != "standby" {
+		t.Errorf("status %v, %v, want a standby", st, err)
+	}
+	held = true
+	if st, err := k.status(context.Background()); err != nil || st.VIP != "holder" {
+		t.Errorf("status %v, %v, want the holder", st, err)
+	}
+	if want := []netip.Addr{netip.MustParseAddr("192.168.100.11")}; !slices.Equal(asked, want) {
+		t.Errorf("HoldsVIP asked for %v, want %v", asked, want)
 	}
 }
 

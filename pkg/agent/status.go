@@ -145,7 +145,7 @@ func (k *side) status(ctx context.Context) (*Status, error) {
 		k.mu.Unlock()
 		if len(c.VIP.Addresses) > 0 {
 			st.VIP = "standby"
-			if k.vipHolder.Load() {
+			if k.holdsVIP(c) {
 				st.VIP = "holder"
 			}
 		}

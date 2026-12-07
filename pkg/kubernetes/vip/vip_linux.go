@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
@@ -63,6 +64,25 @@ func Remove(a Address) error {
 		return fmt.Errorf("remove %s: %w", a, err)
 	}
 	return nil
+}
+
+// Held reports whether one of the node's interfaces has one of the addresses, as the holder of
+// the VIPs adds them; a process that does not hold the VIPs itself learns from it whether the
+// node does.
+func Held(ips []netip.Addr) (bool, error) {
+	addrs, err := netlink.AddrList(nil, netlink.FAMILY_ALL)
+	if err != nil && !errors.Is(err, netlink.ErrDumpInterrupted) {
+		return false, fmt.Errorf("list the node's addresses: %w", err)
+	}
+	for _, a := range addrs {
+		if a.IPNet == nil {
+			continue
+		}
+		if ip, ok := netip.AddrFromSlice(a.IP); ok && slices.Contains(ips, ip.Unmap()) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // hostAddr is ip as a host address, /32 or /128, on the interface with the index.

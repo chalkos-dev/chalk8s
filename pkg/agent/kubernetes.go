@@ -87,6 +87,9 @@ type Hooks struct {
 	ClusterAnswers func(ctx context.Context, c k8s.Cluster, share kpki.Secrets) (bool, error)
 	// VIPAddresses are the cluster's VIPs on this node's interfaces.
 	VIPAddresses func(c k8s.Cluster, s knode.State) (vip.Holder, error)
+	// HoldsVIP reports whether the node has the cluster's VIPs on its interfaces, which tells an
+	// agent with NoVIP whether chalkos-k8s vip holds them.
+	HoldsVIP func(c k8s.Cluster) (bool, error)
 	// APIServerReady reports whether the node's API server answers ready.
 	APIServerReady func(ctx context.Context, c k8s.Cluster, share kpki.Secrets) bool
 	// EtcdStopped waits until the node's etcd stopped once its static pod is gone.
@@ -214,6 +217,9 @@ func newSide(o Options) *side {
 	}
 	if h.VIPAddresses == nil {
 		h.VIPAddresses = vip.NodeAddresses
+	}
+	if h.HoldsVIP == nil {
+		h.HoldsVIP = func(c k8s.Cluster) (bool, error) { return vip.Held(c.VIPAddresses()) }
 	}
 	if h.APIServerReady == nil {
 		h.APIServerReady = apiServerReady
