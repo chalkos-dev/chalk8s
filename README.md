@@ -14,6 +14,7 @@ The flavor is being rebuilt, one feature per pull request. This is what the repo
 | The kinds `Node`, `Cluster`, `Addon` and `Flannel`, with the rules that keep settings once a node holds Kubernetes materials | rebuilt |
 | The Kubernetes releases 1.35, 1.36 and 1.37 and their kubelet builds | rebuilt |
 | The images `k8s-<minor>-kvm` and `k8s-<minor>-metal` of each release, and their tests | rebuilt |
+| The cluster model: the output `chalk8s-cluster`, the cluster and the node's settings its documents give, rendered by `chalk8s render cluster` | rebuilt |
 | Node preparation, containerd and the CNI, the agent, bring-up, status and operations, the rollout, renewals and revocation, rotations, the cluster registry, BGP, storage and GPU features | still in `frozen/` |
 
 `frozen/` holds the flavor as it was inside chalkos, at trevex/chalkos `c6cc34db`. It has a
@@ -26,7 +27,7 @@ last port deletes what is left.
 ```text
 nix build .#k8s-1-37-kvm       # the image of Kubernetes 1.37 for KVM
 nix build .#kubelet-1-37       # the kubelet of Kubernetes 1.37, built from source
-nix flake check                # the image's tests and the lint
+nix flake check                # the image's tests, the Go tests and the lint
 nix run .#update-pins          # after a change of releases.nix: the hashes of the releases' sources
 ```
 

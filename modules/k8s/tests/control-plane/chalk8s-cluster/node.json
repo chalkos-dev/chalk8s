@@ -1,0 +1,13 @@
+{
+  "nodeName": "r1",
+  "hostname": "r1",
+  "nodeIPs": [
+    "10.0.0.11"
+  ],
+  "validSubnets": null,
+  "addresses": [
+    "10.0.0.11"
+  ],
+  "labels": {},
+  "taints": []
+}

@@ -21,9 +21,15 @@ let
     version = "v1alpha1";
   };
   refusalTests = import ./refusal-tests.nix { inherit lib pkgs; };
+  # chalk8s's programs, built from the image's own nixpkgs, so an image of another architecture
+  # gets binaries of its own.
+  chalk8s = pkgs.callPackage ../../nix/packages/chalk8s.nix { };
 in
 {
-  imports = [ ./kinds.nix ];
+  imports = [
+    ./kinds.nix
+    ./cluster.nix
+  ];
 
   options.chalk8s = {
     version = lib.mkOption {
@@ -49,7 +55,7 @@ in
   };
 
   config = {
-    _module.args = { inherit k8sTypes; };
+    _module.args = { inherit k8sTypes chalk8s; };
 
     chalkos.flavor = "k8s";
     chalkos.forwarding.enable = true;
@@ -64,7 +70,24 @@ in
     # The examples' configs are accepted on the node r1; the refusal cases of tests/refusals.json
     # are refused.
     chalkos.tests =
-      lib.mapAttrs (_: t: t // { node = "r1"; }) (chalkosLib.exampleTests "k8s" ../../examples)
+      lib.mapAttrs (
+        name: t:
+        let
+          dir = ./tests + "/${lib.removePrefix "k8s-" name}";
+        in
+        t
+        // {
+          node = "r1";
+          # The outputs' golden files, tests/<example>/<output>.
+          outputs = lib.genAttrs [ "chalk8s-cluster" ] (
+            output:
+            let
+              golden = dir + "/${output}";
+            in
+            if builtins.pathExists golden then golden else pkgs.emptyDirectory
+          );
+        }
+      ) (chalkosLib.exampleTests "k8s" ../../examples)
       // refusalTests "k8s" ./tests/refusals.json;
   };
 }
