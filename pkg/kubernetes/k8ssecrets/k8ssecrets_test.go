@@ -44,6 +44,35 @@ func TestOf(t *testing.T) {
 	}
 }
 
+// A view read during the accept phase of a rotation accepts the next value; written back and read
+// again, it accepts it once.
+func TestSetKubernetesAcceptPhase(t *testing.T) {
+	s := k8ssecretstest.Kubernetes(t, "lab", now)
+	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}, k8ssecretstest.KubernetesDeclarations(), now); err != nil {
+		t.Fatal(err)
+	}
+	k, err := k8ssecrets.Of(s, "lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(k.Accepted.EncryptionKeys) != 1 {
+		t.Fatalf("the accept phase accepts %d encryption keys, want the next one", len(k.Accepted.EncryptionKeys))
+	}
+	if err := k8ssecretstest.SetKubernetes(&s, "lab", k); err != nil {
+		t.Fatal(err)
+	}
+	again, err := k8ssecrets.Of(s, "lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(again.Accepted.EncryptionKeys) != 1 {
+		t.Errorf("written back, the view accepts %d encryption keys, want 1", len(again.Accepted.EncryptionKeys))
+	}
+	if err := again.ValidateAccepted(); err != nil {
+		t.Error(err)
+	}
+}
+
 // A cluster without the materials, and one the file does not hold, have no view.
 func TestOfWithoutMaterials(t *testing.T) {
 	s, err := clustersecrets.Generate(now)

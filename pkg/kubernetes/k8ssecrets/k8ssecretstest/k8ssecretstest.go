@@ -4,6 +4,7 @@ package k8ssecretstest
 
 import (
 	"encoding/base64"
+	"slices"
 	"testing"
 	"time"
 
@@ -118,9 +119,9 @@ func NodeCA(t testing.TB, s clustersecrets.Secrets) pki.CertKey {
 }
 
 // SetKubernetes writes the Kubernetes view k back into the cluster's materials of s, keeping each
-// material's declaration digest and next value: a view read during a rotation's accept phase
-// accepts the next values, which it writes back as accepted. It changes the cluster s holds in
-// place.
+// material's declaration digest and next value. A view read during a rotation's accept phase
+// accepts the next value; that projection is not written back as accepted, since the next value
+// still holds it. It changes the cluster s holds in place.
 func SetKubernetes(s *clustersecrets.Secrets, cluster string, k k8ssecrets.KubernetesSecrets) error {
 	c, err := s.ClusterOf(cluster)
 	if err != nil {
@@ -134,6 +135,14 @@ func SetKubernetes(s *clustersecrets.Secrets, cluster string, k k8ssecrets.Kuber
 		if m == nil {
 			m = &clustersecrets.Material{Type: t}
 			c.Materials[name] = m
+		}
+		if m.Next != nil {
+			if eff, err := c.Effective(name); err == nil && len(eff.Accepted) > 0 {
+				next := eff.Accepted[len(eff.Accepted)-1]
+				accepted = slices.DeleteFunc(accepted, func(v clustersecrets.Value) bool {
+					return v.Certificate == next.Certificate && v.PublicKey == next.PublicKey && v.Name == next.Name && v.Key == next.Key
+				})
+			}
 		}
 		m.Current, m.Accepted = current, accepted
 	}

@@ -99,7 +99,12 @@ in
       "network-online.target"
     ];
     unitConfig = {
-      ConditionPathExists = "${run}/kubelet/kubeconfig";
+      # A node that left its cluster keeps the prepared files; without the cluster output it runs no
+      # kubelet, also when the kubelet restarts.
+      ConditionPathExists = [
+        "/run/chalkos/outputs/chalk8s-cluster/cluster.json"
+        "${run}/kubelet/kubeconfig"
+      ];
       RequiresMountsFor = [
         "/var/lib/etcd"
         "/var/lib/kubelet"
