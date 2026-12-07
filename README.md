@@ -23,7 +23,8 @@ The flavor is being rebuilt, one feature per pull request. This is what the repo
 | Bring-up: `chalkctl config apply` bootstraps the first control plane and joins the other nodes through the descriptor's `bootstrap` and `join` | rebuilt |
 | Status and etcd operations: the `status` hook's section of `chalkctl status`, and `chalkctl k8s etcd-members`, `etcd-leave` and `etcd-remove-member` | rebuilt |
 | The `kubeconfig` operation: `chalkctl k8s kubeconfig` writes an admin kubeconfig, issued from the cluster's Kubernetes CA in the secrets file | rebuilt |
-| The rollout, renewals and revocation, rotations, the cluster registry, BGP | still in `frozen/` |
+| The rollout: upgrades, reboots and deliveries through the descriptor, control planes first behind etcd's quorum, drain and uncordon, the plan of an API server change under the version skew policy, with `--set k8s.allowDowngrade=true` to undo an upgrade some control planes have not reached, and the cluster's health | rebuilt |
+| Renewals and revocation, rotations, the cluster registry, BGP | still in `frozen/` |
 
 `frozen/` holds the flavor as it was inside chalkos, at trevex/chalkos `c6cc34db`. It has a
 `go.mod` of its own, so the root module leaves it out, and it does not build. Each port moves the

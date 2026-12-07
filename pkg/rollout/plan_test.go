@@ -106,24 +106,32 @@ func TestPlan(t *testing.T) {
 	all := []string{"cp1", "cp2", "cp3", "w1"}
 	twoStages := []string{"control-plane", "nodes"}
 	for name, tc := range map[string]struct {
-		nodes  []runs
-		named  []string
-		tag    string
-		images map[string]string
-		stages []string
-		reason string
-		want   string
+		nodes     []runs
+		named     []string
+		tag       string
+		images    map[string]string
+		downgrade bool
+		stages    []string
+		reason    string
+		want      string
 	}{
 		"one minor newer":  {nodes: threeAndOne("1.37.1", "1.37.1"), named: all, tag: "v1.38.0", stages: twoStages},
 		"two minors newer": {nodes: threeAndOne("1.37.1", "1.37.1"), named: all, tag: "v1.39.0", reason: MinorSkipped, want: "images.apiServer: v1.39.0 is 2 minors newer than the API server 1.37 that cp1 runs; a cluster's API servers may be at most one minor apart, so upgrade one minor at a time"},
-		"one minor older":  {nodes: threeAndOne("1.38.0", "1.37.1"), named: all, tag: "v1.37.5", reason: DowngradeUnsupported, want: "images.apiServer: v1.37.5 is older than the API server 1.38 that cp1 runs, a minor downgrade, which etcd and the API server's storage versions do not support"},
-		// A minor downgrade is refused also while some control planes run the older minor yet.
-		"one older, some behind": {nodes: with(threeAndOne("1.38.0", "1.37.1"), func(n *runs) {
+		"one minor older":  {nodes: threeAndOne("1.38.0", "1.37.1"), named: all, tag: "v1.37.5", reason: DowngradeUnsupported, want: "images.apiServer: v1.37.5 is older than the API server 1.38 that cp1 runs, a minor downgrade, which etcd and the API server's storage versions do not support; pass --set k8s.allowDowngrade=true only to undo an upgrade that some control planes have not reached"},
+		// allowDowngrade finishes a rollback that some control planes have not reached alone.
+		"one older, allowed, none behind": {nodes: threeAndOne("1.38.0", "1.37.1"), named: all, tag: "v1.37.5", downgrade: true, reason: DowngradeUnsupported, want: "that every control plane runs"},
+		"one older, allowed": {nodes: with(threeAndOne("1.38.0", "1.37.1"), func(n *runs) {
+			if n.name == "cp3" {
+				n.api = "1.37.5"
+			}
+		}), named: all, tag: "v1.37.5", downgrade: true, stages: twoStages},
+		"one older, some behind, not allowed": {nodes: with(threeAndOne("1.38.0", "1.37.1"), func(n *runs) {
 			if n.name == "cp3" {
 				n.api = "1.37.5"
 			}
 		}), named: all, tag: "v1.37.5", reason: DowngradeUnsupported, want: "that cp1 runs, a minor downgrade"},
 		"two minors older":    {nodes: threeAndOne("1.39.0", "1.37.1"), named: all, tag: "v1.37.5", reason: MinorSkipped, want: "images.apiServer: v1.37.5 is 2 minors older than the API server 1.39 that cp1 runs; a cluster's API servers may be at most one minor apart"},
+		"two older, allowed":  {nodes: threeAndOne("1.39.0", "1.37.1"), named: all, tag: "v1.37.5", downgrade: true, reason: MinorSkipped, want: "is 2 minors older than the API server 1.39 that cp1 runs"},
 		"a patch older":       {nodes: threeAndOne("1.37.5", "1.37.1"), named: all, tag: "v1.37.1", stages: twoStages},
 		"a kubelet newer":     {nodes: with(threeAndOne("1.37.1", "1.37.1"), onKubelet("w1", "1.38.0")), named: all, tag: "v1.37.9", reason: KubeletNewer, want: "images.apiServer: v1.37.9 is older than the kubelet 1.38 that w1 runs; a kubelet must not be newer than the API server"},
 		"kubelet three older": {nodes: with(threeAndOne("1.39.0", "1.38.0"), onKubelet("w1", "1.37.0")), named: all, tag: "v1.40.0", stages: twoStages},
@@ -165,6 +173,7 @@ func TestPlan(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := planOf(tc.nodes, tc.named, tc.tag, tc.images)
+			a.Flags.AllowDowngrade = tc.downgrade
 			resp := answer(t, Plan(a))
 			if tc.reason != "" {
 				got := resp.GetReason().GetReason()
