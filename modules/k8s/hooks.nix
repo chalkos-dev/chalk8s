@@ -29,6 +29,28 @@
 let
   chalkos-k8s-hooks = pkgs.callPackage ../../nix/packages/chalkos-k8s-hooks.nix { };
   program = [ (lib.getExe chalkos-k8s-hooks) ];
+  # With BGP, the status asks FRR for the node's sessions through vtysh, as a member of frrvty, the
+  # group of FRR's sockets, while the output k8s-frr holds its speaker marker; the output's
+  # directory, below the hidden /run/chalkos, is bound back, and may be missing, as in maintenance
+  # mode.
+  bgp = config.chalkos.k8s.bgp.enable;
+  status = chalkosLib.hook {
+    program =
+      program
+      ++ lib.optionals bgp [
+        "-vtysh"
+        "${config.chalkos.router.frr.package}/bin/vtysh"
+        "-speaker"
+        config.chalkos.router.frr.marker
+      ];
+    role = "reader";
+    sandbox =
+      chalkosLib.sandbox.hardened
+      // lib.optionalAttrs bgp {
+        SupplementaryGroups = [ "frrvty" ];
+        BindReadOnlyPaths = [ "-${config.chalkos.outputs.k8s-frr.dir}" ];
+      };
+  };
 in
 {
   chalkos.hooks = {
@@ -46,10 +68,7 @@ in
       inherit program;
       role = "admin";
     };
-    status = chalkosLib.hook {
-      inherit program;
-      role = "reader";
-    };
+    inherit status;
     etcd-members = chalkosLib.hook {
       inherit program;
       role = "reader";

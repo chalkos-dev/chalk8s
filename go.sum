@@ -33,6 +33,8 @@ github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UF
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/chalkos-dev/chalkos v0.19.2-0.20261207113752-6261d3285da6 h1:AZjRUR2VpGoeQK+LyK6kRLq74OtxZfgCShEMLKIw5FQ=
 github.com/chalkos-dev/chalkos v0.19.2-0.20261207113752-6261d3285da6/go.mod h1:OHP5mRe0exNqPbWl9f4imorEpYfaR9T9g52ypKKTTWM=
+github.com/chalkos-dev/chalkos-router v0.6.0 h1:Uk1pMfJzHQu5r1g61t0UCqWx0Fmz7FHRl7vuKOFn3Yg=
+github.com/chalkos-dev/chalkos-router v0.6.0/go.mod h1:WLKzPcnyYZMwcg1s9kcnIRIIh9nk9Z6gLDIpajhFlmc=
 github.com/cockroachdb/datadriven v1.0.2 h1:H9MtNqVoVhvd9nCBwOyDjUEdZCREqbIdCJD93PBm/jA=
 github.com/cockroachdb/datadriven v1.0.2/go.mod h1:a9RdTaap04u637JoCzcUoIcDmvwSUtcUFtT/C3kJlTU=
 github.com/coreos/go-semver v0.3.1 h1:yi21YpKnrx1gt5R+la8n5WgS0kCrsPp33dmEyHReZr4=
