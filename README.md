@@ -15,7 +15,7 @@ The flavor is being rebuilt, one feature per pull request. This is what the repo
 | The Kubernetes releases 1.35, 1.36 and 1.37 and their kubelet builds | rebuilt |
 | The images `k8s-<minor>-kvm` and `k8s-<minor>-metal` of each release, and their tests | rebuilt |
 | The cluster model: the output `chalk8s-cluster`, the cluster and the node's settings its documents give, rendered by `chalk8s render cluster` | rebuilt |
-| Storage and GPU features: `chalk8s.ceph`, `kubevirt` and `longhorn`, `chalk8s.nvidia` without containerd's `nvidia` handler, which comes with containerd, the kernel module groups `kubernetes`, `kubevirt` and `gpu`, and `chalk8s.hostTools` | rebuilt |
+| Storage and GPU features: `chalk8s.ceph`, `kubevirt` and `longhorn`, `chalk8s.nvidia` with containerd's `nvidia` handler, the kernel module groups `kubernetes`, `kubevirt` and `gpu`, and `chalk8s.hostTools` | rebuilt |
 | Node preparation: `chalk8s prepare` in `chalk8s-prepare.service` from the cluster output and the granted materials, the kubelet, the materials' declarations and shares | rebuilt |
 | containerd and the CNI (flannel or none), the control plane's ports and the VXLAN rule, the registry mirrors, and the kubelet's registry credentials and credential provider | rebuilt |
 | The agent, bring-up, status and operations, the rollout, renewals and revocation, rotations, the cluster registry, BGP | still in `frozen/` |
