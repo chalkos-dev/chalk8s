@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log"
 	"net"
 	"os"
 	"os/signal"
@@ -31,7 +32,13 @@ func runAgent(vip bool) error {
 			}
 		}
 	}()
-	return agent.New(agent.Options{NoVIP: true}).Run(ctx, reload, ready)
+	a := agent.New(agent.Options{NoVIP: true})
+	go func() {
+		if err := a.Serve(ctx, agent.Socket); err != nil {
+			log.Printf("chalk8s agent: the hooks' socket: %v", err)
+		}
+	}()
+	return a.Run(ctx, reload, ready)
 }
 
 // notify sends state to systemd's notification socket, as sd_notify does; outside a notify

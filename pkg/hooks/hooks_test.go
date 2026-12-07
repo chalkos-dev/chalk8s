@@ -1,0 +1,147 @@
+package hooks
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"encoding/pem"
+	"math/big"
+	"net"
+	"net/http"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/structpb"
+
+	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+)
+
+// kubeletCert is a PEM certificate for the kubelet of node.
+func kubeletCert(t *testing.T, node string) string {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "system:node:" + node, Organization: []string{"system:nodes"}},
+		NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}
+
+// config is a delivered config whose Node document gives the node the type.
+func config(nodeType string) *hook.DeliveryConfig {
+	return &hook.DeliveryConfig{Documents: []map[string]any{{
+		"apiVersion": "k8s.chalkos.dev/v1alpha1", "kind": "Node", "metadata": map[string]any{"name": "default"},
+		"spec": map[string]any{"type": nodeType},
+	}}}
+}
+
+// serveBusy answers GET /busy on a socket with busy, as the agent does, and returns the socket.
+func serveBusy(t *testing.T, busy string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "agent.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"busy": busy})
+	}), ReadHeaderTimeout: time.Second}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { srv.Close() })
+	return path
+}
+
+// check runs check-delivery on d on the node w1 with the agent at socket, as chalkd runs the
+// program.
+func check(t *testing.T, socket string, d hook.Delivery) *hookv1.RunResponse {
+	t.Helper()
+	d.APIVersion = hook.DeliveryAPIVersion
+	data, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var args map[string]any
+	if err := json.Unmarshal(data, &args); err != nil {
+		t.Fatal(err)
+	}
+	a, err := structpb.NewStruct(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := protojson.Marshal(&hookv1.ProgramRequest{ApiVersion: hook.APIVersion, Method: hookv1.ProgramRequest_METHOD_RUN, Self: "w1",
+		Run: &hookv1.RunRequest{Hook: "check-delivery", Args: a, Attempt: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if status := hook.ServeIO(context.Background(), bytes.NewReader(req), &out, &errOut, New(Options{Socket: socket}).Handlers()...); status != 0 {
+		t.Fatalf("check-delivery exited %d: %s", status, errOut.String())
+	}
+	var resp hookv1.ProgramResponse
+	if err := protojson.Unmarshal(out.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	return resp.GetRun()
+}
+
+// ok is whether r answers OK, and denied whether it answers DENIED with the reason.
+func ok(r *hookv1.RunResponse) bool { return r.GetResult() == hookv1.RunResponse_RESULT_OK }
+
+func denied(r *hookv1.RunResponse, reason string) bool {
+	return r.GetResult() == hookv1.RunResponse_RESULT_DENIED && r.GetReason().GetReason() == reason
+}
+
+// The check refuses materials of another kind than the Node document gives the node, and a
+// worker's kubelet certificate for another node, outside an install; it lets the rest through.
+func TestCheckDeliveryMaterials(t *testing.T) {
+	none := filepath.Join(t.TempDir(), "none.sock")
+	worker := func(node string) *hook.DeliveryMaterials {
+		return &hook.DeliveryMaterials{Cluster: "lab", Items: map[string]hook.DeliveryMaterial{
+			"ca":            {Type: "x509-ca"},
+			"kubeletClient": {Type: "leaf", WithKey: true, Certificate: kubeletCert(t, node)},
+		}}
+	}
+	controlPlane := &hook.DeliveryMaterials{Cluster: "lab", Items: map[string]hook.DeliveryMaterial{"ca": {Type: "x509-ca", WithKey: true}}}
+	for name, tc := range map[string]struct {
+		d      hook.Delivery
+		reason string
+	}{
+		"worker's materials":                 {hook.Delivery{Phase: hook.PhaseApply, Config: config("worker"), Materials: worker("w1")}, ""},
+		"control plane's materials":          {hook.Delivery{Phase: hook.PhaseApply, Config: config("controlplane"), Materials: controlPlane}, ""},
+		"worker's for a control plane":       {hook.Delivery{Phase: hook.PhaseApply, Config: config("controlplane"), Materials: worker("w1")}, ReasonMaterialsKind},
+		"control plane's for a worker":       {hook.Delivery{Phase: hook.PhaseApply, Config: config("worker"), Materials: controlPlane}, ReasonMaterialsKind},
+		"another node's kubelet certificate": {hook.Delivery{Phase: hook.PhaseApply, Config: config("worker"), Materials: worker("w2")}, ReasonMaterialsNode},
+		"materials alone, by the running":    {hook.Delivery{Phase: hook.PhaseApply, Running: config("controlplane"), Materials: worker("w1")}, ReasonMaterialsKind},
+		"an install":                         {hook.Delivery{Phase: hook.PhaseInstall, Config: config("controlplane"), Materials: worker("w1")}, ""},
+		"config alone":                       {hook.Delivery{Phase: hook.PhaseApply, Config: config("controlplane")}, ""},
+	} {
+		got := check(t, none, tc.d)
+		if tc.reason == "" && !ok(got) || tc.reason != "" && !denied(got, tc.reason) {
+			t.Errorf("%s: %v, want reason %q", name, got, tc.reason)
+		}
+	}
+}
+
+// The check answers RETRY while the agent says the node is busy, and OK once it is not.
+func TestCheckDeliveryWaitsForTheAgent(t *testing.T) {
+	d := hook.Delivery{Phase: hook.PhaseApply, Config: config("controlplane")}
+	if got := check(t, serveBusy(t, "the node is joining the cluster's etcd: promote the learner"), d); got.GetResult() != hookv1.RunResponse_RESULT_RETRY {
+		t.Errorf("busy: %v, want RETRY", got)
+	}
+	if got := check(t, serveBusy(t, ""), d); !ok(got) {
+		t.Errorf("idle: %v, want OK", got)
+	}
+}

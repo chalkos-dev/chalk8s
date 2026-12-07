@@ -32,6 +32,7 @@ in
     ./features.nix
     ./node.nix
     ./agent.nix
+    ./hooks.nix
     ./containerd.nix
     ./cni.nix
     ./firewall.nix

@@ -1,0 +1,32 @@
+package main
+
+import (
+	"os"
+	"testing"
+
+	"github.com/chalkos-dev/chalkos/pkg/hook/hooktest"
+)
+
+// TestMain runs the test binary as the hook program when the conformance check runs it.
+func TestMain(m *testing.M) {
+	if os.Getenv("CHALK8S_HOOKS_PROGRAM") == "1" {
+		main()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+// The program keeps the hook protocol: its description, its answers, and its handling of bad
+// requests and deadlines. Without an agent at its socket, as on a node in no cluster, a delivery
+// goes on.
+func TestConform(t *testing.T) {
+	hooktest.Conform(t, hooktest.Program{
+		Path: os.Args[0],
+		Env:  []string{"CHALK8S_HOOKS_PROGRAM=1"},
+		Calls: []hooktest.Call{
+			{Hook: "check-delivery", Args: map[string]any{"apiVersion": "delivery.chalkos.dev/v1", "phase": "apply", "dryRun": false,
+				"config": nil, "running": nil, "materials": nil, "trust": map[string]any{"cluster": "", "replaced": false, "osCA": ""}, "nodeCertificate": false},
+				Want: "RESULT_OK"},
+		},
+	})
+}

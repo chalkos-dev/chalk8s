@@ -21,6 +21,7 @@
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system}.extend chalkos.overlays.default;
       chalk8s = pkgs.callPackage ./nix/packages/chalk8s.nix { };
+      chalk8s-hooks = pkgs.callPackage ./nix/packages/chalk8s-hooks.nix { };
       inherit (pkgs) lib;
       releases = import ./modules/k8s/releases.nix;
       minors = lib.attrNames releases;
@@ -63,7 +64,7 @@
         images
         // kubelets
         // {
-          inherit chalk8s;
+          inherit chalk8s chalk8s-hooks;
           # Every release's kubelet: nix build .#kubelet-releases.
           kubelet-releases = pkgs.linkFarm "kubelet-releases" (
             lib.mapAttrsToList (name: path: { inherit name path; }) kubelets
