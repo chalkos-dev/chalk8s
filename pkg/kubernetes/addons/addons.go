@@ -21,10 +21,10 @@ import (
 	metav1ac "k8s.io/client-go/applyconfigurations/meta/v1"
 	rbacv1ac "k8s.io/client-go/applyconfigurations/rbac/v1"
 
-	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/strs"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // Render returns the objects in the order the control plane applies them: RBAC, kube-proxy, the

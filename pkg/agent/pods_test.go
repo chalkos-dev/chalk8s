@@ -1,4 +1,4 @@
-package kubernetes
+package agent
 
 import (
 	"context"
@@ -6,16 +6,14 @@ import (
 	"fmt"
 	"testing"
 
-	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/manifests"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/manifests"
 )
 
 // mirrorPod is the mirror pod of a component's static pod on the node, running the image.
@@ -104,7 +102,7 @@ func TestControlPlanePodsOneByOne(t *testing.T) {
 		mirrorPod("kube-scheduler", "cp1", "registry.k8s.io/kube-scheduler:v1.37.1", false),
 		mirrorPod("etcd", "cp1", c.Images.Etcd, true),
 	), c, "cp1")
-	want := []*kubernetesv1.ControlPlanePod{
+	want := []*ControlPlanePod{
 		{Name: "kube-apiserver", Image: c.Images.KubeAPIServer, Ready: true},
 		{Name: "kube-controller-manager", Message: "kube-controller-manager has no mirror pod yet"},
 		{Name: "kube-scheduler", Image: "registry.k8s.io/kube-scheduler:v1.37.1",
@@ -115,7 +113,7 @@ func TestControlPlanePodsOneByOne(t *testing.T) {
 		t.Fatalf("pods %v, want %v", pods, want)
 	}
 	for i := range want {
-		if !proto.Equal(pods[i], want[i]) {
+		if *pods[i] != *want[i] {
 			t.Errorf("pod %d = %v, want %v", i, pods[i], want[i])
 		}
 	}
@@ -129,7 +127,7 @@ func TestControlPlanePodsOneByOne(t *testing.T) {
 		mirrorPod("kube-scheduler", "cp1", c.Images.KubeScheduler, true),
 		mirrorPod("etcd", "cp1", c.Images.Etcd, false),
 	), c, "cp1")
-	if summary != "current" || pods[3].GetMessage() != "etcd is not Ready" {
+	if summary != "current" || pods[3].Message != "etcd is not Ready" {
 		t.Errorf("summary %q, etcd %v; want current and etcd not Ready", summary, pods[3])
 	}
 

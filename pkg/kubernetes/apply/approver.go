@@ -20,9 +20,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/kubernetes/revoked"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/revoked"
 )
 
 // Approvable returns nil when a kubelet serving certificate request may be approved: a node

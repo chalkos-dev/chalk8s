@@ -26,9 +26,9 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/revoked"
-	"github.com/trevex/chalkos/pkg/testwait"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/revoked"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // request is a certificate request; fields left empty take the values of node w1.

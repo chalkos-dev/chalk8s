@@ -1,4 +1,4 @@
-package kubernetes
+package agent
 
 import (
 	"context"
@@ -15,8 +15,8 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/util/connrotation"
 
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/pki"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // credentialValidity is how long chalkd's client certificates for the API server and etcd live.

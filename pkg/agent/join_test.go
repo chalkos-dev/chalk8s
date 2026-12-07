@@ -1,4 +1,4 @@
-package kubernetes
+package agent
 
 import (
 	"context"
@@ -18,18 +18,14 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect/v2"
-
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
-	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	"github.com/trevex/chalkos/pkg/client"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/etcd"
-	"github.com/trevex/chalkos/pkg/kubernetes/etcd/etcdtest"
-	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/testwait"
+	kubernetestest "github.com/chalkos-dev/chalk8s/pkg/agent/agenttest"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/etcd"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/etcd/etcdtest"
+	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // joinPeerURL is where the joining node's etcd listens for its peers: the node's address in
@@ -38,9 +34,9 @@ const joinPeerURL = "https://127.0.0.2:2380"
 
 // joiningNode is a control-plane node at 127.0.0.2 that is not bootstrapped, and the running
 // member cp0 of the cluster it finds at its endpoint.
-func joiningNode(t *testing.T) (*Plugin, *etcdtest.Member, *etcd.Client) {
+func joiningNode(t *testing.T) (*testNode, *etcdtest.Member, *etcd.Client) {
 	t.Helper()
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
 	if err := k.state.Prepare(time.Now(), kubernetestest.NodeIP("127.0.0.2"), nil); err != nil {
 		t.Fatal(err)
@@ -91,7 +87,7 @@ func TestJoin(t *testing.T) {
 	}
 	k.startLoops()
 	testwait.Eventually(t, "etcd's static pod", func() bool { return exists(filepath.Join(p.Manifests(), "etcd.json")) })
-	testwait.Eventually(t, "the learner's state", func() bool { return strings.Contains(kubernetestest.Status(t, s).State, "catches up") })
+	testwait.Eventually(t, "the learner's state", func() bool { return strings.Contains(s.Status(t).State, "catches up") })
 	if pods, _ := os.ReadDir(p.Manifests()); len(pods) != 1 {
 		t.Errorf("static pods %v, want etcd alone while it is a learner", pods)
 	}
@@ -129,14 +125,13 @@ func TestJoin(t *testing.T) {
 	if len(list) != 2 || list[1].Name != "n1" || list[1].Learner {
 		t.Errorf("members %+v, want the voter n1", list)
 	}
-	if got := kubernetestest.Status(t, s).State; got != "bootstrapped" {
+	if got := s.Status(t).State; got != "bootstrapped" {
 		t.Errorf("state %q after the join", got)
 	}
 	// The node is a member now; it is never bootstrapped.
-	_, err = kubernetestest.Bootstrap(context.Background(), s)
-	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "bootstrapped already") ||
-		!client.IsReason(err, k8s.ReasonBootstrappedAlready) {
-		t.Errorf("bootstrap after the join: %v, want FailedPrecondition with the reason BOOTSTRAPPED_ALREADY", err)
+	_, err = s.Bootstrap(context.Background())
+	if !errors.Is(err, ErrBootstrappedAlready) {
+		t.Errorf("bootstrap after the join: %v, want ErrBootstrappedAlready", err)
 	}
 }
 
@@ -151,14 +146,14 @@ func TestJoinStopsAtStaleMember(t *testing.T) {
 	}
 	k.startLoops()
 	want := "joining the cluster at https://192.168.100.11:6443: etcd has a member " + fmt.Sprintf("%x", stale.ID) + " (not started, " + joinPeerURL + ") already; remove it with chalkctl etcd remove-member " + fmt.Sprintf("%x", stale.ID)
-	testwait.Eventually(t, "the stale member's state", func() bool { return kubernetestest.Status(t, s).State == want })
+	testwait.Eventually(t, "the stale member's state", func() bool { return s.Status(t).State == want })
 	if exists(k.state.Pin()) || exists(k.state.EtcdInitialCluster()) {
 		t.Error("a node that found a stale member pinned itself or prepared etcd")
 	}
 	if err := cli.Remove(context.Background(), stale.ID, false, ""); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Eventually(t, "the join to go on", func() bool { return strings.Contains(kubernetestest.Status(t, s).State, "catches up") })
+	testwait.Eventually(t, "the join to go on", func() bool { return strings.Contains(s.Status(t).State, "catches up") })
 	list := members(t, cli)
 	if len(list) != 2 || list[1].ID == stale.ID {
 		t.Errorf("members %+v, want cp0 and a new learner", list)
@@ -184,7 +179,7 @@ func TestJoinResumes(t *testing.T) {
 		t.Fatal(err)
 	}
 	k.startLoops()
-	testwait.Eventually(t, "the learner's state", func() bool { return strings.Contains(kubernetestest.Status(t, s).State, "catches up") })
+	testwait.Eventually(t, "the learner's state", func() bool { return strings.Contains(s.Status(t).State, "catches up") })
 	if list := members(t, cli); len(list) != 2 || !slices.ContainsFunc(list, func(m etcd.Member) bool { return m.ID == added.ID }) {
 		t.Errorf("members %+v, want cp0 and the learner added before", list)
 	}
@@ -195,7 +190,7 @@ func TestJoinResumes(t *testing.T) {
 
 // Without a cluster at the endpoint the node waits, for a bootstrap or the cluster.
 func TestJoinWaitsForCluster(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
 	k.timing.JoinRetry = 10 * time.Millisecond
 	var asked atomic.Int32
@@ -205,14 +200,14 @@ func TestJoinWaitsForCluster(t *testing.T) {
 	}
 	k.startLoops()
 	testwait.Eventually(t, "the join to ask for the cluster", func() bool { return asked.Load() > 1 })
-	if got := kubernetestest.Status(t, s).State; got != "waiting for the cluster at https://192.168.100.11:6443; bootstrap only the first control plane of a new cluster" {
+	if got := s.Status(t).State; got != "waiting for the cluster at https://192.168.100.11:6443; bootstrap only the first control plane of a new cluster" {
 		t.Errorf("state %q", got)
 	}
 	if exists(k.state.Pin()) {
 		t.Error("a node waiting for the cluster pinned itself")
 	}
 	// A bootstrap ends the join.
-	if _, err := kubernetestest.Bootstrap(context.Background(), s); err != nil {
+	if _, err := s.Bootstrap(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	testwait.Eventually(t, "the join to stop", func() bool {
@@ -223,11 +218,11 @@ func TestJoinWaitsForCluster(t *testing.T) {
 }
 
 func TestBootstrapRefusedWhileClusterAnswers(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
 	k.hooks.ClusterAnswers = func(context.Context, k8s.Cluster, kpki.Secrets) (bool, error) { return true, nil }
-	_, err := kubernetestest.Bootstrap(context.Background(), s)
-	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "the cluster's API server answers at https://192.168.100.11:6443") {
+	_, err := s.Bootstrap(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "the cluster's API server answers at https://192.168.100.11:6443") {
 		t.Errorf("bootstrap: %v", err)
 	}
 	if exists(k.state.Pin()) || exists(k.state.BootstrappedMarker()) {
@@ -238,12 +233,12 @@ func TestBootstrapRefusedWhileClusterAnswers(t *testing.T) {
 // TestBootstrapFailsWhenClusterUnknown checks that a bootstrap stops when it cannot tell whether
 // the cluster's API server answers.
 func TestBootstrapFailsWhenClusterUnknown(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
 	k.hooks.ClusterAnswers = func(context.Context, k8s.Cluster, kpki.Secrets) (bool, error) {
 		return false, errors.New("the share's CA: no PEM certificate")
 	}
-	_, err := kubernetestest.Bootstrap(context.Background(), s)
+	_, err := s.Bootstrap(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "no PEM certificate") {
 		t.Errorf("bootstrap: %v", err)
 	}
@@ -253,27 +248,27 @@ func TestBootstrapFailsWhenClusterUnknown(t *testing.T) {
 }
 
 func TestBootstrapRefusedWhileJoining(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
 	write(t, k.state.EtcdInitialCluster(), "cp0=https://192.168.100.10:2380,n1=https://192.168.100.11:2380\n")
-	_, err := kubernetestest.Bootstrap(context.Background(), s)
-	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "joining the cluster") {
+	_, err := s.Bootstrap(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "joining the cluster") {
 		t.Errorf("bootstrap of a joining node: %v", err)
 	}
 	if err := os.Remove(k.state.EtcdInitialCluster()); err != nil {
 		t.Fatal(err)
 	}
 	k.membership.Lock()
-	_, err = kubernetestest.Bootstrap(context.Background(), s)
+	_, err = s.Bootstrap(context.Background())
 	k.membership.Unlock()
-	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "joining the cluster") {
+	if err == nil || !strings.Contains(err.Error(), "joining the cluster") {
 		t.Errorf("bootstrap during a join: %v", err)
 	}
 }
 
 // stallJoin starts a join that cannot add its learner, as etcd takes one learner at a time and
 // the cluster has another, and waits until it tried.
-func stallJoin(t *testing.T, s *Plugin, cli *etcd.Client) etcd.Member {
+func stallJoin(t *testing.T, s *testNode, cli *etcd.Client) etcd.Member {
 	t.Helper()
 	k := s.k
 	other, _, err := cli.AddLearner(context.Background(), "other", etcdtest.PeerURL(t))
@@ -282,7 +277,7 @@ func stallJoin(t *testing.T, s *Plugin, cli *etcd.Client) etcd.Member {
 	}
 	k.startLoops()
 	testwait.Eventually(t, "the join to fail adding its learner", func() bool {
-		return strings.Contains(kubernetestest.Status(t, s).State, "add this node to etcd as a learner")
+		return strings.Contains(s.Status(t).State, "add this node to etcd as a learner")
 	})
 	return other
 }
@@ -313,9 +308,9 @@ func TestBootstrapRefusedAfterJoinStarted(t *testing.T) {
 		t.Fatal(err)
 	}
 	k.hooks.ClusterAnswers = func(context.Context, k8s.Cluster, kpki.Secrets) (bool, error) { return false, nil }
-	_, err := kubernetestest.Bootstrap(context.Background(), s)
+	_, err := s.Bootstrap(context.Background())
 	want := "the node started joining the cluster at https://192.168.100.11:6443; finish the join or remove its member and reinstall"
-	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), want) {
+	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("bootstrap: %v, want %q", err, want)
 	}
 	if exists(p.BootstrappedMarker()) || exists(p.EtcdInitialCluster()) || exists(p.EtcdInitialisedMarker()) {
@@ -343,11 +338,11 @@ func TestJoinStatusAfterStall(t *testing.T) {
 	// Each attempt starts by checking etcd's members, so the state shows the failure only
 	// between attempts.
 	testwait.Eventually(t, "the stall's state", func() bool {
-		got := kubernetestest.Status(t, s).State
+		got := s.Status(t).State
 		return strings.HasPrefix(got, prefix+"add this node to etcd as a learner") && strings.HasSuffix(got, "; trying again")
 	})
 	unreachable.Store(true)
-	testwait.Eventually(t, "the unreachable cluster's state", func() bool { return kubernetestest.Status(t, s).State == prefix+"connection refused" })
+	testwait.Eventually(t, "the unreachable cluster's state", func() bool { return s.Status(t).State == prefix+"connection refused" })
 	// chalkd started again remembers the join.
 	fresh := newSide(Options{Paths: k.state.Paths})
 	st, err := fresh.status(context.Background())
@@ -367,7 +362,7 @@ func exists(path string) bool {
 // Requests to etcd end after the timeout, so a cluster that does not answer never holds up the
 // join, which tries again.
 func TestJoinBoundsEtcdRequests(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
 	k.timing.JoinRetry = 10 * time.Millisecond
 	k.timing.EtcdTimeout = 100 * time.Millisecond
@@ -380,7 +375,7 @@ func TestJoinBoundsEtcdRequests(t *testing.T) {
 	k.startLoops()
 	testwait.Eventually(t, "the join to try again", func() bool { return asked.Load() > 2 })
 	testwait.Eventually(t, "the unanswered request's state", func() bool {
-		return strings.Contains(kubernetestest.Status(t, s).State, "no etcd endpoint answered")
+		return strings.Contains(s.Status(t).State, "no etcd endpoint answered")
 	})
 	if exists(k.state.JoiningMarker()) || exists(k.state.Pin()) {
 		t.Error("a join that reached no etcd member marked or pinned the node")
@@ -405,7 +400,7 @@ func TestJoinRefusesSplitClusters(t *testing.T) {
 	// Each attempt starts by checking etcd's members, so the state shows the split only between
 	// attempts.
 	testwait.Eventually(t, "the split's state", func() bool {
-		got := kubernetestest.Status(t, s).State
+		got := s.Status(t).State
 		return strings.Contains(got, "the endpoints belong to different etcd clusters (") && strings.Contains(got, "two nodes were bootstrapped separately")
 	})
 	stopJoin(t, k)
@@ -428,7 +423,7 @@ func TestJoinRefusesSplitClusters(t *testing.T) {
 // A bootstrapped control plane whose etcd belongs to another cluster than the other control
 // planes' reports the split and changes nothing.
 func TestControlPlaneReportsSplit(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
 	write(t, k.state.BootstrappedMarker(), "")
 	write(t, k.state.Pin(), "192.168.100.11\n")
@@ -445,7 +440,7 @@ func TestControlPlaneReportsSplit(t *testing.T) {
 	}
 	k.startLoops()
 	testwait.Eventually(t, "the split's state", func() bool {
-		return strings.HasPrefix(kubernetestest.Status(t, s).State, "bootstrapped: the endpoints belong to different etcd clusters (")
+		return strings.HasPrefix(s.Status(t).State, "bootstrapped: the endpoints belong to different etcd clusters (")
 	})
 	for _, m := range []*etcdtest.Member{local, other} {
 		cli, err := etcd.Dial([]string{m.ClientURL}, etcdtest.ClientTLS(t, *share.EtcdCA))
@@ -468,7 +463,7 @@ func TestJoinRefusesEarlierEtcdData(t *testing.T) {
 	write(t, db, "")
 	k.startLoops()
 	want := "joining the cluster at https://192.168.100.11:6443: etcd data from an earlier membership is present on VAR; run chalkctl etcd leave and reinstall the node"
-	testwait.Eventually(t, "the refusal's state", func() bool { return kubernetestest.Status(t, s).State == want })
+	testwait.Eventually(t, "the refusal's state", func() bool { return s.Status(t).State == want })
 	stopJoin(t, k)
 	if list := members(t, cli); len(list) != 1 {
 		t.Errorf("members %+v, want cp0 alone", list)
@@ -486,7 +481,7 @@ func TestJoinStopsWhenLearnerRemoved(t *testing.T) {
 	s, _, cli := joiningNode(t)
 	k := s.k
 	k.startLoops()
-	testwait.Eventually(t, "the learner's state", func() bool { return strings.Contains(kubernetestest.Status(t, s).State, "catches up") })
+	testwait.Eventually(t, "the learner's state", func() bool { return strings.Contains(s.Status(t).State, "catches up") })
 	learner := slices.IndexFunc(members(t, cli), func(m etcd.Member) bool { return m.Learner })
 	if learner < 0 {
 		t.Fatal("no learner")
@@ -500,7 +495,7 @@ func TestJoinStopsWhenLearnerRemoved(t *testing.T) {
 		defer k.mu.Unlock()
 		return !k.joining
 	})
-	if got := kubernetestest.Status(t, s).State; got != want {
+	if got := s.Status(t).State; got != want {
 		t.Errorf("state %q, want %q", got, want)
 	}
 	if list := members(t, cli); len(list) != 1 {
@@ -519,7 +514,7 @@ func TestJoinStopsWhenLearnerRemoved(t *testing.T) {
 		k.mu.Lock()
 		joining := k.joining
 		k.mu.Unlock()
-		return !joining && kubernetestest.Status(t, s).State == want
+		return !joining && s.Status(t).State == want
 	})
 	if list := members(t, cli); len(list) != 1 {
 		t.Errorf("members %+v after resuming, want cp0 alone", list)
@@ -533,7 +528,7 @@ func TestJoinReportsPromoteTimeout(t *testing.T) {
 	k.timing.PromoteTimeout = 300 * time.Millisecond
 	k.startLoops()
 	testwait.Eventually(t, "the timeout's state", func() bool {
-		return strings.Contains(kubernetestest.Status(t, s).State, "did not catch up with the leader within 300ms; trying again")
+		return strings.Contains(s.Status(t).State, "did not catch up with the leader within 300ms; trying again")
 	})
 }
 
@@ -569,13 +564,13 @@ func TestClusterAnswers(t *testing.T) {
 
 // A bootstrap refuses while an API server of another CA answers at the endpoint.
 func TestBootstrapRefusedWhileAnotherCAAnswers(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
 	k.hooks.ClusterAnswers = func(_ context.Context, c k8s.Cluster, _ kpki.Secrets) (bool, error) {
 		return false, foreignCAError{endpoint: c.Endpoint, err: errors.New("x509: certificate signed by unknown authority")}
 	}
-	_, err := kubernetestest.Bootstrap(context.Background(), s)
-	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "an API server of another CA answers at https://192.168.100.11:6443") {
+	_, err := s.Bootstrap(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "an API server of another CA answers at https://192.168.100.11:6443") {
 		t.Errorf("bootstrap: %v", err)
 	}
 	if exists(k.state.Pin()) || exists(k.state.BootstrappedMarker()) {

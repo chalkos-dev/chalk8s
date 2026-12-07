@@ -9,6 +9,8 @@
 //	chalk8s registry-mirrors
 //	chalk8s registry-credentials
 //	chalk8s credential-provider
+//	chalk8s agent
+//	chalk8s vip
 //
 // render cluster renders the output chalk8s-cluster from the documents on standard input into the
 // directory $OUT: the cluster they give on the image whose flavor facts are IMAGEFACTS, and the
@@ -24,7 +26,10 @@
 // Registry and ClusterRegistry documents name. registry-credentials writes the kubelet's
 // credential provider files from the Registry documents and the passwords in
 // $CREDENTIALS_DIRECTORY, and credential-provider is the provider the kubelet runs: it reads a
-// CredentialProviderRequest on standard input and writes the response on standard output.
+// CredentialProviderRequest on standard input and writes the response on standard output. agent
+// runs the node's agent, which on a control plane runs the control plane's loop and its
+// certificates' renewal or joins the node to the cluster; SIGHUP reloads the control plane's loop.
+// vip runs the VIP election of a control plane.
 package main
 
 import (
@@ -52,7 +57,9 @@ const usage = `usage:
   chalk8s containerd-config FILE
   chalk8s registry-mirrors
   chalk8s registry-credentials
-  chalk8s credential-provider`
+  chalk8s credential-provider
+  chalk8s agent
+  chalk8s vip`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -103,6 +110,8 @@ func run(args []string) error {
 		return units.RegistryMirrors(units.RunDir, units.CertsDir)
 	case len(args) == 1 && args[0] == "registry-credentials":
 		return units.RegistryCredentials(units.RunDir, os.Getenv("CREDENTIALS_DIRECTORY"), kubernetes.CredentialProviderDir)
+	case len(args) == 1 && (args[0] == "agent" || args[0] == "vip"):
+		return runAgent(args[0] == "vip")
 	case len(args) == 1 && args[0] == "credential-provider":
 		return credprovider.Provide(kubernetes.CredentialProviderDir, os.Stdin, os.Stdout)
 	}

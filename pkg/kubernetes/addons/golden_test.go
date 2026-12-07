@@ -4,8 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/internal/golden"
-	"github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos/pkg/golden"
 )
 
 // TestRenderGolden renders the addons of clusters that differ in their families and their pod

@@ -1,4 +1,4 @@
-package kubernetes
+package agent
 
 import (
 	"context"
@@ -9,11 +9,11 @@ import (
 	"sync"
 	"time"
 
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/kubernetes/vip"
-	"github.com/trevex/chalkos/pkg/pki"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/vip"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // superviseVIP takes part in the VIP election until ctx ends. An election that stops starts again

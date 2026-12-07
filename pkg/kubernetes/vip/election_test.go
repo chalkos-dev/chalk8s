@@ -11,11 +11,11 @@ import (
 
 	clientv3 "go.etcd.io/etcd/client/v3"
 
-	"github.com/trevex/chalkos/pkg/kubernetes/etcd"
-	"github.com/trevex/chalkos/pkg/kubernetes/etcd/etcdtest"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/poll"
-	"github.com/trevex/chalkos/pkg/testwait"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/etcd"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/etcd/etcdtest"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/poll"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // fakeAddresses stands for a node's VIPs; holders counts the nodes that hold them.

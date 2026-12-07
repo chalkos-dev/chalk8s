@@ -1,4 +1,4 @@
-package kubernetes
+package agent
 
 import (
 	"context"
@@ -15,11 +15,11 @@ import (
 
 	"k8s.io/client-go/kubernetes"
 
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/etcd"
-	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/pki"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/etcd"
+	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // errBootstrapped ends the join: the node was bootstrapped, or joined, meanwhile.

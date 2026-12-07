@@ -1,4 +1,4 @@
-package kubernetes
+package agent
 
 import (
 	"bytes"
@@ -21,39 +21,34 @@ import (
 	"testing/synctest"
 	"time"
 
-	"connectrpc.com/connect/v2"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/rest"
 
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
-	"github.com/trevex/chalkos/pkg/chalkd/renewal"
-	"github.com/trevex/chalkos/pkg/chalkd/renewal/renewaltest"
-	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/config/slot"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/manifests"
-	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/testwait"
+	kubernetestest "github.com/chalkos-dev/chalk8s/pkg/agent/agenttest"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/manifests"
+	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/renewal"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/renewal/renewaltest"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 func TestBootstrap(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
-	if kubernetestest.Status(t, s).AddonsApplied {
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
+	if s.Status(t).AddonsApplied {
 		t.Error("the add-ons are applied before the bootstrap")
 	}
-	resp, err := kubernetestest.Bootstrap(context.Background(), s)
+	resp, err := s.Bootstrap(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if resp.Applied != 19 {
 		t.Errorf("applied %d objects", resp.Applied)
 	}
-	if !kubernetestest.Status(t, s).AddonsApplied {
+	if !s.Status(t).AddonsApplied {
 		t.Error("the add-ons are not applied after the bootstrap")
 	}
 	p := s.k.state
@@ -67,38 +62,37 @@ func TestBootstrap(t *testing.T) {
 	if pin, err := p.ReadPin(); err != nil || len(pin) != 1 || pin[0].String() != "192.168.100.11" {
 		t.Errorf("pin = %v, %v, want the node's address", pin, err)
 	}
-	_, err = kubernetestest.Bootstrap(context.Background(), s)
-	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "bootstrapped already") ||
-		!client.IsReason(err, k8s.ReasonBootstrappedAlready) {
-		t.Errorf("second bootstrap: %v, want FailedPrecondition with the reason BOOTSTRAPPED_ALREADY", err)
+	_, err = s.Bootstrap(context.Background())
+	if !errors.Is(err, ErrBootstrappedAlready) {
+		t.Errorf("second bootstrap: %v, want ErrBootstrappedAlready", err)
 	}
 }
 
 func TestBootstrapRefusals(t *testing.T) {
-	worker, _ := kubernetesNode(t, k8s.KindWorker, true)
-	noShare, _ := kubernetesNode(t, k8s.KindControlPlane, false)
-	etcdData, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	worker := kubernetesNode(t, k8s.KindWorker, true)
+	noShare := kubernetesNode(t, k8s.KindControlPlane, false)
+	etcdData := kubernetesNode(t, k8s.KindControlPlane, true)
 	write(t, filepath.Join(etcdData.k.state.EtcdData, "member", "snap", "db"), "")
-	noAddress, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	noAddress := kubernetesNode(t, k8s.KindControlPlane, true)
 	kubernetestest.WithoutAddress(t, noAddress.k.state.Paths, "no node address matches validSubnets 192.168.100.0/24 (the node has 10.0.2.15 on eth0)")
 	// A preparation that picked the address and still writes the certificates.
-	preparing, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	preparing := kubernetesNode(t, k8s.KindControlPlane, true)
 	if err := os.Remove(preparing.k.state.PreparedMarker()); err != nil {
 		t.Fatal(err)
 	}
-	otherKind, _ := kubernetesNode(t, k8s.KindControlPlane, false)
+	otherKind := kubernetesNode(t, k8s.KindControlPlane, false)
 	kubernetestest.OtherKindsMaterials(t, otherKind.k.state.Paths)
-	noFirewall, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	noFirewall := kubernetesNode(t, k8s.KindControlPlane, true)
 	kubernetestest.WithoutFirewall(t, noFirewall.k.state.Paths)
 	for name, tc := range map[string]struct {
-		s    *Plugin
+		s    *testNode
 		want string
 	}{
 		"worker":                {worker, "is a worker"},
 		"no materials":          {noShare, "no Kubernetes materials"},
 		"etcd with data":        {etcdData, "holds etcd data"},
 		"no address":            {noAddress, "no node address matches validSubnets 192.168.100.0/24"},
-		"preparing":             {preparing, "the node's Kubernetes files are not prepared yet; see chalkctl logs n1 --unit chalkos-kubernetes"},
+		"preparing":             {preparing, "the node's Kubernetes files are not prepared yet; see the journal of chalk8s-prepare.service"},
 		"share of another kind": {otherKind, "preparation failed: the node's materials are a worker's, but its config gives it the type controlplane"},
 		"firewall":              {noFirewall, "preparation failed: accept VXLAN to the node's address: exit status 1"},
 	} {
@@ -106,8 +100,8 @@ func TestBootstrapRefusals(t *testing.T) {
 		if k := tc.s.k; k != nil {
 			before = files(t, k.state.StateDir, k.state.RunDir, k.state.EtcdData)
 		}
-		_, err := kubernetestest.Bootstrap(context.Background(), tc.s)
-		if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), tc.want) {
+		_, err := tc.s.Bootstrap(context.Background())
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want %q", name, err, tc.want)
 		}
 		if k := tc.s.k; k != nil {
@@ -143,12 +137,12 @@ func files(t *testing.T, dirs ...string) map[string]string {
 
 func TestBootstrapReturnsBeforeManifestsApplied(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+		s := kubernetesNode(t, k8s.KindControlPlane, true)
 		s.k.hooks.ControlPlane = func(ctx context.Context, _ kpki.Secrets, _ func(int)) error { <-ctx.Done(); return ctx.Err() }
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
-		_, err := kubernetestest.Bootstrap(ctx, s)
-		if rpc.CodeOf(err) != connect.CodeDeadlineExceeded {
+		_, err := s.Bootstrap(ctx)
+		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("err = %v, want deadline exceeded", err)
 		}
 		// The node stays committed: it never initialises a second cluster.
@@ -163,7 +157,7 @@ func TestBootstrapReturnsBeforeManifestsApplied(t *testing.T) {
 // them.
 func TestRestartDuringBootstrap(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+		s := kubernetesNode(t, k8s.KindControlPlane, true)
 		apply := make(chan struct{})
 		s.k.hooks.ControlPlane = func(ctx context.Context, _ kpki.Secrets, applied func(int)) error {
 			select {
@@ -177,18 +171,16 @@ func TestRestartDuringBootstrap(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 		defer cancel()
 		type result struct {
-			applied uint32
+			applied int
 			err     error
 		}
 		bootstrapped := make(chan result, 1)
 		go func() {
-			resp, err := kubernetestest.Bootstrap(ctx, s)
-			bootstrapped <- result{resp.GetApplied(), err}
+			resp, err := s.Bootstrap(ctx)
+			bootstrapped <- result{resp.Applied, err}
 		}()
 		synctest.Wait()
-		if err := s.Actions()["restart"](context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		s.k.restart(context.Background())
 		close(apply)
 		start := time.Now()
 		r := <-bootstrapped
@@ -206,7 +198,7 @@ func TestRestartDuringBootstrap(t *testing.T) {
 // reload of the loop keeps them applied.
 func TestAddonsAppliedByTheRunningLoop(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+		s := kubernetesNode(t, k8s.KindControlPlane, true)
 		apply := make(chan struct{})
 		controlPlane := func(ctx context.Context, _ kpki.Secrets, applied func(int)) error {
 			select {
@@ -222,67 +214,63 @@ func TestAddonsAppliedByTheRunningLoop(t *testing.T) {
 		defer cancel()
 		bootstrapped := make(chan error, 1)
 		go func() {
-			_, err := kubernetestest.Bootstrap(ctx, s)
+			_, err := s.Bootstrap(ctx)
 			bootstrapped <- err
 		}()
 		synctest.Wait()
-		if st := kubernetestest.Status(t, s); st.Phase != kubernetesv1.Phase_PHASE_BOOTSTRAPPED || st.AddonsApplied {
+		if st := s.Status(t); st.Phase != PhaseBootstrapped || st.AddonsApplied {
 			t.Errorf("before the loop applied them: phase %v, add-ons applied %v", st.Phase, st.AddonsApplied)
 		}
 		apply <- struct{}{}
 		if err := <-bootstrapped; err != nil {
 			t.Fatal(err)
 		}
-		if !kubernetestest.Status(t, s).AddonsApplied {
+		if !s.Status(t).AddonsApplied {
 			t.Error("the add-ons are not applied after the bootstrap")
 		}
 
-		if err := s.Actions()["reload"](context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		s.k.reloadControlPlane()
 		synctest.Wait()
-		if !kubernetestest.Status(t, s).AddonsApplied {
+		if !s.Status(t).AddonsApplied {
 			t.Error("the add-ons are not applied after a reload")
 		}
 		apply <- struct{}{}
 
-		if err := s.Actions()["restart"](context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		s.k.restart(context.Background())
 		synctest.Wait()
-		if kubernetestest.Status(t, s).AddonsApplied {
+		if s.Status(t).AddonsApplied {
 			t.Error("the add-ons are applied after a restart before the loop applied them again")
 		}
 		apply <- struct{}{}
 		synctest.Wait()
-		if !kubernetestest.Status(t, s).AddonsApplied {
+		if !s.Status(t).AddonsApplied {
 			t.Error("the add-ons are not applied once the loop applied them again")
 		}
 
-		// chalkd starts again: a new flavor over the same files. It gets the hooks the test set
-		// alone, one by one: New fills the others with methods of the flavor it makes, and those of
-		// s.k would reach the stopped flavor's state.
+		// the agent starts again: a new one over the same files. It gets the hooks the test set
+		// alone, one by one: newSide fills the others with methods of the side it makes, and those of
+		// s.k would reach the stopped side's state.
 		s.Stop()
 		h := s.k.hooks
-		again := New(s.node, Options{
+		again := &testNode{k: newSide(Options{
 			Paths:       s.k.state.Paths,
 			ImageFile:   s.k.o.ImageFile,
 			ClusterFile: s.k.o.ClusterFile,
 			Hooks: Hooks{
-				Slot: h.Slot, Objects: h.Objects, ControlPlane: controlPlane, Node: h.Node, Pods: h.Pods,
+				Addons: h.Addons, Objects: h.Objects, ControlPlane: controlPlane, Node: h.Node, Pods: h.Pods,
 				EtcdEndpoints: h.EtcdEndpoints, ClusterAnswers: h.ClusterAnswers,
 				CheckControlPlane: h.CheckControlPlane, APIClient: h.APIClient,
 			},
-		})
+		})}
 		t.Cleanup(again.Stop)
 		again.k.startLoops()
 		synctest.Wait()
-		if st := kubernetestest.Status(t, again); st.Phase != kubernetesv1.Phase_PHASE_BOOTSTRAPPED || st.AddonsApplied {
+		if st := again.Status(t); st.Phase != PhaseBootstrapped || st.AddonsApplied {
 			t.Errorf("after chalkd started again: phase %v, add-ons applied %v", st.Phase, st.AddonsApplied)
 		}
 		apply <- struct{}{}
 		synctest.Wait()
-		if !kubernetestest.Status(t, again).AddonsApplied {
+		if !again.Status(t).AddonsApplied {
 			t.Error("the add-ons are not applied once the loop of the chalkd started again applied them")
 		}
 	})
@@ -304,7 +292,7 @@ func readyServer(t *testing.T, ready *atomic.Bool) *rest.Config {
 }
 
 func TestEtcdInitialisedAfterReadiness(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
 	var ready atomic.Bool
 	cfg := readyServer(t, &ready)
@@ -333,11 +321,11 @@ func TestEtcdInitialisedAfterReadiness(t *testing.T) {
 }
 
 func TestStatusEtcdDataMissing(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	p := s.k.state
 	write(t, p.BootstrappedMarker(), "")
 	write(t, p.EtcdInitialisedMarker(), "")
-	if got := kubernetestest.Status(t, s).State; got != "etcd data missing: restore etcd or reinstall the node" {
+	if got := s.Status(t).State; got != "etcd data missing: restore etcd or reinstall the node" {
 		t.Errorf("state %q", got)
 	}
 }
@@ -345,7 +333,7 @@ func TestStatusEtcdDataMissing(t *testing.T) {
 // The control plane's loop starts again after an error, with the share as STATE holds it then.
 func TestControlPlaneLoopRestarts(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+		s := kubernetesNode(t, k8s.KindControlPlane, true)
 		k := s.k
 		replaced := kubernetestest.Materials(t, k8s.KindControlPlane, "n1")
 		want, err := kpki.ReadSecrets(materials.Reader(replaced))
@@ -356,9 +344,7 @@ func TestControlPlaneLoopRestarts(t *testing.T) {
 		var second kpki.Secrets
 		k.hooks.ControlPlane = func(_ context.Context, share kpki.Secrets, applied func(int)) error {
 			if runs.Add(1) == 1 {
-				if err := materials.Write(k.state.Materials(), replaced); err != nil {
-					return err
-				}
+				kubernetestest.WriteMaterials(t, k.state.Paths, replaced)
 				return errors.New("the API server went away")
 			}
 			second = share
@@ -367,7 +353,7 @@ func TestControlPlaneLoopRestarts(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		resp, err := kubernetestest.Bootstrap(ctx, s)
+		resp, err := s.Bootstrap(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -383,7 +369,7 @@ func TestControlPlaneLoopRestarts(t *testing.T) {
 // chalkd starts before the preparation at boot; the control plane's loop waits for it.
 func TestControlPlaneLoopWaitsForPreparation(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+		s := kubernetesNode(t, k8s.KindControlPlane, true)
 		k := s.k
 		p := k.state
 		write(t, p.BootstrappedMarker(), "")
@@ -455,7 +441,7 @@ func TestCredentialIsShortLived(t *testing.T) {
 // Once chalkd stops, a startLoops or reloadControlPlane that arrives meanwhile, as from
 // ApplyConfig, starts no loop again.
 func TestStartAfterStopDoesNothing(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
 	p := k.state
 	k.stop()
@@ -478,7 +464,7 @@ func TestStartAfterStopDoesNothing(t *testing.T) {
 // A reload starts the control plane's loop again once the one before ended.
 func TestReloadWaitsForTheLoopToEnd(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+		s := kubernetesNode(t, k8s.KindControlPlane, true)
 		k := s.k
 		write(t, k.state.BootstrappedMarker(), "")
 		write(t, k.state.Pin(), "192.168.100.11\n")
@@ -508,8 +494,8 @@ func TestReloadWaitsForTheLoopToEnd(t *testing.T) {
 }
 
 func TestControlPlaneRenewsItsCertificates(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
-	if _, err := kubernetestest.Bootstrap(context.Background(), s); err != nil {
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
+	if _, err := s.Bootstrap(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	k := s.k
@@ -566,8 +552,8 @@ func staleStaticPod(t *testing.T, p knode.State) string {
 }
 
 func TestControlPlaneRendersStaleStaticPods(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
-	if _, err := kubernetestest.Bootstrap(context.Background(), s); err != nil {
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
+	if _, err := s.Bootstrap(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	k := s.k
@@ -607,7 +593,7 @@ func TestControlPlaneRendersStaleStaticPods(t *testing.T) {
 // certificates that runs, which would render static pods.
 func TestStopLoopsWaitsForTheCertificateRenewal(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+		s := kubernetesNode(t, k8s.KindControlPlane, true)
 		k := s.k
 		entered, release := make(chan struct{}), make(chan struct{})
 		k.leaves = renewal.New("test", func(time.Time) (bool, time.Time, error) {
@@ -647,13 +633,13 @@ func TestStopLoopsWaitsForTheCertificateRenewal(t *testing.T) {
 // TestObjectsAreTheAddOnsThenTheAddonDocuments: chalkd applies the add-ons it renders for the
 // cluster, then the objects of the stored Addon documents.
 func TestObjectsAreTheAddOnsThenTheAddonDocuments(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, false)
-	k := newSide(Options{Hooks: Hooks{Slot: s.node.Slot}})
+	s := kubernetesNode(t, k8s.KindControlPlane, false)
+	k := newSide(Options{Hooks: Hooks{Addons: func() ([]config.Document, error) { return s.addons, nil }}})
 	c, err := k8s.ReadCluster(s.k.state.Cluster)
 	if err != nil {
 		t.Fatal(err)
 	}
-	docs, err := config.Parse(strings.NewReader(`apiVersion: kubernetes.chalkos.dev/v1alpha1
+	docs, err := config.Parse(strings.NewReader(`apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Addon
 metadata: {name: apps}
 spec: {objects: [{apiVersion: v1, kind: Namespace, metadata: {name: apps}}]}
@@ -661,9 +647,7 @@ spec: {objects: [{apiVersion: v1, kind: Namespace, metadata: {name: apps}}]}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := slot.Write(slotOf(t, s), slot.Stored{Delivered: docs, Documents: docs, Version: "v1"}); err != nil {
-		t.Fatal(err)
-	}
+	s.addons = docs
 	objects, err := k.hooks.Objects(c)
 	if err != nil {
 		t.Fatal(err)
@@ -676,7 +660,7 @@ spec: {objects: [{apiVersion: v1, kind: Namespace, metadata: {name: apps}}]}
 // Objects that fail to apply, such as a bad Addon document's, leave the approver of kubelet
 // serving certificates running while the apply retries.
 func TestApproverRunsWhileObjectsFail(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
 	var ready atomic.Bool
 	ready.Store(true)
@@ -711,7 +695,7 @@ func TestApproverRunsWhileObjectsFail(t *testing.T) {
 // approver applies the policy and reports its failures apart, so an API server that refuses the
 // policy, here by answering nothing but its readiness, still gets the add-ons.
 func TestApplyOnceLeavesTheRevokedNodesToTheApprover(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
 	var ready atomic.Bool
 	ready.Store(true)
@@ -730,7 +714,7 @@ func TestApplyOnceLeavesTheRevokedNodesToTheApprover(t *testing.T) {
 // certificates: the renewal waits for them and issues none of its own.
 func TestControlPlaneRenewalWaitsForThePreparation(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+		s := kubernetesNode(t, k8s.KindControlPlane, true)
 		p := s.k.state
 		// RUN is empty after a reboot.
 		if err := os.RemoveAll(p.RunDir); err != nil {
@@ -749,12 +733,6 @@ func TestControlPlaneRenewalWaitsForThePreparation(t *testing.T) {
 			next()
 			if r.Problem() != "" {
 				t.Errorf("problem before the preparation = %q", r.Problem())
-			}
-			certificates, _ := s.Certificates(context.Background(), time.Now())
-			for _, c := range certificates {
-				if strings.Contains(c.Problem, "renewal failing") {
-					t.Errorf("status %s: %s", c.Name, c.Problem)
-				}
 			}
 		}
 		if exists(p.PKI) {

@@ -1,4 +1,4 @@
-package kubernetes
+package agent
 
 import (
 	"cmp"
@@ -12,19 +12,11 @@ import (
 	"slices"
 	"time"
 
-	"connectrpc.com/connect/v2"
-	"connectrpc.com/connect/v2/connectproto"
-	"go.etcd.io/etcd/api/v3/v3rpc/rpctypes"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/etcd"
-	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/poll"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/etcd"
+	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalkos/pkg/poll"
 )
 
 // controlPlaneNode is what a request to a control-plane node reads of it.
@@ -42,15 +34,15 @@ func (k *side) controlPlane() (controlPlaneNode, error) {
 		return controlPlaneNode{}, err
 	}
 	if c.Kind != k8s.KindControlPlane {
-		return controlPlaneNode{}, rpc.Errorf(connect.CodeFailedPrecondition, "the node is a worker; ask a control-plane node")
+		return controlPlaneNode{}, fmt.Errorf("the node is a worker; ask a control-plane node")
 	}
 	n, err := k8s.ReadNode(k.state.NodeFile)
 	if err != nil {
-		return controlPlaneNode{}, rpc.Errorf(connect.CodeInternal, "%w", err)
+		return controlPlaneNode{}, fmt.Errorf("%w", err)
 	}
 	share, err := k.state.ReadSecrets()
 	if err != nil {
-		return controlPlaneNode{}, rpc.Errorf(connect.CodeFailedPrecondition, "%w", err)
+		return controlPlaneNode{}, fmt.Errorf("%w", err)
 	}
 	return controlPlaneNode{cluster: c, name: n.Name, share: share}, nil
 }
@@ -63,7 +55,7 @@ func (k *side) etcdMember() (controlPlaneNode, error) {
 	}
 	switch m, _, err := k.state.ReadMembership(); {
 	case err != nil:
-		return controlPlaneNode{}, rpc.Errorf(connect.CodeInternal, "%w", err)
+		return controlPlaneNode{}, fmt.Errorf("%w", err)
 	case m != knode.MembershipBootstrapped:
 		return controlPlaneNode{}, notEtcdMemberError{}
 	}
@@ -78,16 +70,6 @@ type notEtcdMemberError struct{ message string }
 
 func (e notEtcdMemberError) Error() string {
 	return cmp.Or(e.message, "the node is not an etcd member; ask another control-plane node")
-}
-
-func (notEtcdMemberError) Code() connect.Code { return connect.CodeFailedPrecondition }
-
-func (notEtcdMemberError) Details() []*connect.ErrorDetail {
-	detail, err := connectproto.NewErrorDetail(&kubernetesv1.NotEtcdMember{})
-	if err != nil {
-		return nil
-	}
-	return []*connect.ErrorDetail{detail}
 }
 
 // mayBeMember reports whether the node is, or may be, an etcd member: it was bootstrapped, or it
@@ -123,98 +105,6 @@ func (k *side) dialEtcd(c k8s.Cluster, share kpki.Secrets, endpoints ...string) 
 	return cli, nil
 }
 
-func memberMessage(m etcd.Member, unhealthy error) *kubernetesv1.EtcdMember {
-	msg := &kubernetesv1.EtcdMember{Id: m.ID, Name: m.Name, PeerUrls: m.PeerURLs, Learner: m.Learner}
-	if unhealthy != nil {
-		msg.Unhealthy = unhealthy.Error()
-	}
-	return msg
-}
-
-func (p *Plugin) EtcdMembers(ctx context.Context, _ *kubernetesv1.EtcdMembersRequest) (*kubernetesv1.EtcdMembersResponse, error) {
-	k := p.k
-	cp, err := k.etcdMember()
-	if err != nil {
-		return nil, err
-	}
-	cli, err := k.dialEtcd(cp.cluster, cp.share)
-	if err != nil {
-		return nil, err
-	}
-	defer cli.Close()
-	ctx, cancel := k.etcdRequest(ctx)
-	defer cancel()
-	members, err := cli.Members(ctx)
-	if err != nil {
-		return nil, rpc.Errorf(connect.CodeUnavailable, "%w", err)
-	}
-	unhealthy := cli.Health(ctx, members)
-	resp := &kubernetesv1.EtcdMembersResponse{}
-	for _, m := range members {
-		resp.Members = append(resp.Members, memberMessage(m, unhealthy[m.ID]))
-	}
-	return resp, nil
-}
-
-func (p *Plugin) EtcdRemoveMember(ctx context.Context, req *kubernetesv1.EtcdRemoveMemberRequest) (*kubernetesv1.EtcdRemoveMemberResponse, error) {
-	p.node.Changes().Lock()
-	defer p.node.Changes().Unlock()
-	if err := rpc.FenceStill(ctx); err != nil {
-		return nil, err
-	}
-	k := p.k
-	cp, err := k.etcdMember()
-	if err != nil {
-		return nil, err
-	}
-	name := cp.name
-	cli, err := k.dialEtcd(cp.cluster, cp.share)
-	if err != nil {
-		return nil, err
-	}
-	defer cli.Close()
-	rctx, cancel := k.etcdRequest(ctx)
-	members, err := cli.Members(rctx)
-	cancel()
-	if err != nil {
-		return nil, rpc.Errorf(connect.CodeUnavailable, "%w", err)
-	}
-	m, err := etcd.Find(members, req.Member)
-	if err != nil {
-		return nil, rpc.Errorf(connect.CodeNotFound, "%w", err)
-	}
-	if self, ok, err := k.ownMember(members, name); err != nil {
-		return nil, err
-	} else if ok && self.ID == m.ID {
-		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "%s is this node's own member; chalkctl etcd leave %s takes the node out of etcd", name, name)
-	}
-	rctx, cancel = k.etcdRequest(ctx)
-	err = cli.Remove(rctx, m.ID, req.Force, req.Leader)
-	cancel()
-	if _, ok := errors.AsType[*etcd.QuorumError](err); ok {
-		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "%w; pass --ignore-quorum to remove it anyway", err)
-	}
-	if err != nil {
-		return nil, removeError(err)
-	}
-	log.Printf("kubernetes: removed the etcd member %s", m)
-	return &kubernetesv1.EtcdRemoveMemberResponse{Removed: memberMessage(m, nil)}, nil
-}
-
-// removeError gives a failed removal of a member its code: etcd that does not answer, or not in
-// time, is UNAVAILABLE, so chalkctl asks another member; etcd that refuses is FAILED_PRECONDITION.
-func removeError(err error) error {
-	code := status.Code(err)
-	if e, ok := errors.AsType[rpctypes.EtcdError](err); ok {
-		code = e.Code()
-	}
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
-		code == codes.Unavailable || code == codes.DeadlineExceeded {
-		return rpc.Errorf(connect.CodeUnavailable, "%w", err)
-	}
-	return rpc.Errorf(connect.CodeFailedPrecondition, "%w", err)
-}
-
 // ownMember finds the node's member among the members with etcd.Self, at the peer URL of the
 // node's pinned address.
 func (k *side) ownMember(members []etcd.Member, name string) (etcd.Member, bool, error) {
@@ -244,39 +134,6 @@ func (k *side) leaveEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Sec
 		return endpoints
 	}
 	return append(endpoints, others...)
-}
-
-func (p *Plugin) EtcdLeave(ctx context.Context, req *kubernetesv1.EtcdLeaveRequest) (*kubernetesv1.EtcdLeaveResponse, error) {
-	p.node.Changes().Lock()
-	defer p.node.Changes().Unlock()
-	if err := rpc.FenceStill(ctx); err != nil {
-		return nil, err
-	}
-	k := p.k
-	cp, err := k.controlPlane()
-	if err != nil {
-		return nil, err
-	}
-	m, leftovers, err := k.state.ReadMembership()
-	switch {
-	case err != nil:
-		return nil, err
-	case m == knode.MembershipLeft && holdsMembership(leftovers):
-		// etcd removed the member already: what is left is local, and the cluster need not answer.
-		k.membership.Lock()
-		defer k.membership.Unlock()
-		err = k.finishLeave(ctx, cp.cluster)
-	case m == knode.MembershipLeft:
-		return nil, notEtcdMemberError{message: "the node left etcd already; reinstall it to join the cluster again"}
-	case mayBeMember(m, leftovers):
-		err = k.leaveEtcd(ctx, cp, m == knode.MembershipBootstrapped, req.Force, req.Leader)
-	default:
-		return nil, notEtcdMemberError{message: "the node is not an etcd member"}
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &kubernetesv1.EtcdLeaveResponse{}, nil
 }
 
 // leaveEtcd removes the node's member through the other members, then finishes the leave.
@@ -313,17 +170,17 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 	answered, err := cli.OneCluster(rctx, endpoints)
 	cancel()
 	if _, ok := errors.AsType[*etcd.SplitError](err); ok {
-		return rpc.Errorf(connect.CodeFailedPrecondition, "%w", err)
+		return fmt.Errorf("%w", err)
 	}
 	if err != nil {
-		return rpc.Errorf(connect.CodeUnavailable, "%w", err)
+		return fmt.Errorf("%w", err)
 	}
 	cli.SetEndpoints(answered...)
 	rctx, cancel = k.etcdRequest(ctx)
 	members, err := cli.Members(rctx)
 	cancel()
 	if err != nil {
-		return rpc.Errorf(connect.CodeUnavailable, "%w", err)
+		return fmt.Errorf("%w", err)
 	}
 	self, ok, err := k.ownMember(members, name)
 	if err != nil {
@@ -333,13 +190,13 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 		// A bootstrapped node leaves through the other members alone only when forced: its own
 		// member may be healthy but cut off, or unable to run, as without its pinned address.
 		if bootstrapped && !force && !slices.Contains(answered, k.localEtcd(c)) {
-			return rpc.Errorf(connect.CodeFailedPrecondition, "this node's etcd member %s does not answer at %s; pass --through-others to remove it through the other members, as when the node lost its pinned address", self, k.localEtcd(c))
+			return fmt.Errorf("this node's etcd member %s does not answer at %s; pass --through-others to remove it through the other members, as when the node lost its pinned address", self, k.localEtcd(c))
 		}
 		rctx, cancel := k.etcdRequest(ctx)
 		err := etcd.CheckQuorum(members, cli.Health(rctx, members), self.ID)
 		cancel()
 		if err != nil {
-			return rpc.Errorf(connect.CodeFailedPrecondition, "%w", err)
+			return fmt.Errorf("%w", err)
 		}
 		// The other voters remove the member: this one stops once it is removed.
 		var others []string
@@ -349,7 +206,7 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 			}
 		}
 		if len(others) == 0 {
-			return rpc.Errorf(connect.CodeFailedPrecondition, "etcd has no other voter to remove %s through", self)
+			return fmt.Errorf("etcd has no other voter to remove %s through", self)
 		}
 		remover, err := k.dialEtcd(c, share, others...)
 		if err != nil {
@@ -362,7 +219,7 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 		err = remover.Remove(rctx, self.ID, false, leader)
 		cancel()
 		if err != nil {
-			return removeError(err)
+			return err
 		}
 		log.Printf("kubernetes: removed this node's etcd member %s", self)
 	} else {
@@ -429,7 +286,7 @@ func etcdStopped(ctx context.Context, c k8s.Cluster) error {
 
 // errNoCluster refuses a request on a node whose config gives no Kubernetes cluster for its image:
 // WriteConfig removes the cluster file then.
-var errNoCluster = rpc.Errorf(connect.CodeFailedPrecondition, "the node's config gives no Kubernetes cluster for this image")
+var errNoCluster = errors.New("the node's config gives no Kubernetes cluster for this image")
 
 // cluster reads the node's cluster file: errNoCluster without one, and an internal error for one
 // that cannot be read.
@@ -439,7 +296,7 @@ func (k *side) cluster() (k8s.Cluster, error) {
 	case errors.Is(err, fs.ErrNotExist):
 		return k8s.Cluster{}, errNoCluster
 	case err != nil:
-		return k8s.Cluster{}, rpc.Errorf(connect.CodeInternal, "%w", err)
+		return k8s.Cluster{}, fmt.Errorf("%w", err)
 	}
 	return c, nil
 }

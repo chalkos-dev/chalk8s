@@ -1,4 +1,4 @@
-package kubernetes
+package agent
 
 import (
 	"context"
@@ -14,19 +14,16 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect/v2"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
-	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/pki"
+	kubernetestest "github.com/chalkos-dev/chalk8s/pkg/agent/agenttest"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/kubetest"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 func TestServesFile(t *testing.T) {
@@ -54,7 +51,7 @@ func TestServesFile(t *testing.T) {
 
 // withKubelet rewrites the node's cluster file to name the image's kubelet of the version, so a
 // status tells it apart from the API server's 1.37.1.
-func withKubelet(t *testing.T, p *Plugin, version string) {
+func withKubelet(t *testing.T, p *testNode, version string) {
 	t.Helper()
 	c, err := k8s.ReadCluster(p.k.state.Cluster)
 	if err != nil {
@@ -77,11 +74,11 @@ func TestStatusReportsTheVersions(t *testing.T) {
 		"preparing control plane": {k8s.KindControlPlane, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s, _ := kubernetesNode(t, tc.kind, tc.share)
+			s := kubernetesNode(t, tc.kind, tc.share)
 			withKubelet(t, s, "1.36.4")
-			st := kubernetestest.Status(t, s)
-			if st.ApiServerVersion != "1.37.1" || st.KubeletVersion != "1.36.4" {
-				t.Errorf("API server %q, kubelet %q; want 1.37.1 and 1.36.4", st.ApiServerVersion, st.KubeletVersion)
+			st := s.Status(t)
+			if st.APIServerVersion != "1.37.1" || st.KubeletVersion != "1.36.4" {
+				t.Errorf("API server %q, kubelet %q; want 1.37.1 and 1.36.4", st.APIServerVersion, st.KubeletVersion)
 			}
 			if st.ControlPlanePods != "" || st.ControlPlanePodsCurrent || len(st.ControlPlaneStaticPods) != 0 {
 				t.Errorf("control-plane pods %q, %v; want none", st.ControlPlanePods, st.ControlPlanePodsCurrent)
@@ -117,7 +114,7 @@ func TestStatusReportsTheStaticPods(t *testing.T) {
 		}, "its static pods are unknown: no share", false, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+			s := kubernetesNode(t, k8s.KindControlPlane, true)
 			if err := s.k.state.MarkBootstrapped(time.Now()); err != nil {
 				t.Fatal(err)
 			}
@@ -128,7 +125,7 @@ func TestStatusReportsTheStaticPods(t *testing.T) {
 			}
 			s.k.hooks.CheckControlPlane = func(context.Context, k8s.Cluster, kpki.Secrets) error { return nil }
 			s.k.hooks.APIClient = tc.client
-			st := kubernetestest.Status(t, s)
+			st := s.Status(t)
 			if st.ControlPlane != "current" {
 				t.Errorf("control plane %q", st.ControlPlane)
 			}
@@ -144,8 +141,8 @@ func TestStatusReportsTheStaticPods(t *testing.T) {
 					t.Errorf("static pod %v, want Ready and current", p)
 				}
 			}
-			if st.ApiServerVersion != "1.37.1" || st.KubeletVersion != "1.37.1" {
-				t.Errorf("API server %q, kubelet %q", st.ApiServerVersion, st.KubeletVersion)
+			if st.APIServerVersion != "1.37.1" || st.KubeletVersion != "1.37.1" {
+				t.Errorf("API server %q, kubelet %q", st.APIServerVersion, st.KubeletVersion)
 			}
 		})
 	}
@@ -154,14 +151,14 @@ func TestStatusReportsTheStaticPods(t *testing.T) {
 // TestStatusReportsWhyTheNodeIsNotReady checks that the status carries the reason and the message
 // of the Node's Ready condition, as the kubelet gives them on a cluster without a CNI.
 func TestStatusReportsWhyTheNodeIsNotReady(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindWorker, true)
+	s := kubernetesNode(t, k8s.KindWorker, true)
 	const message = "container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized"
 	s.k.hooks.Node = func(context.Context) (*corev1.Node, error) {
 		n := kubernetestest.ReadyNode()
 		n.Status.Conditions = []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionFalse, Reason: "KubeletNotReady", Message: message}}
 		return n, nil
 	}
-	st := kubernetestest.Status(t, s)
+	st := s.Status(t)
 	if st.NodeReady != "False" || st.NodeReadyReason != "KubeletNotReady" || st.NodeReadyMessage != message {
 		t.Errorf("node ready %q, reason %q, message %q", st.NodeReady, st.NodeReadyReason, st.NodeReadyMessage)
 	}
@@ -171,7 +168,7 @@ func TestStatusReportsWhyTheNodeIsNotReady(t *testing.T) {
 // credentials: those neither running nor succeeded, other than a Job's failed ones, and running
 // ones with a waiting container, pending ones first.
 func TestStatusReportsPodsNotRunning(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindWorker, true)
+	s := kubernetesNode(t, k8s.KindWorker, true)
 	waiting := func(reason string) []corev1.ContainerStatus {
 		return []corev1.ContainerStatus{{State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: reason}}}}
 	}
@@ -203,7 +200,7 @@ func TestStatusReportsPodsNotRunning(t *testing.T) {
 			}},
 		}, nil
 	}
-	st := kubernetestest.Status(t, s)
+	st := s.Status(t)
 	var got []string
 	for _, p := range st.PodsNotRunning {
 		got = append(got, p.Namespace+"/"+p.Name+" "+p.Phase+" "+p.Reason)
@@ -218,7 +215,7 @@ func TestStatusReportsPodsNotRunning(t *testing.T) {
 	}
 
 	s.k.hooks.Pods = func(context.Context, string) ([]corev1.Pod, error) { return nil, errors.New("forbidden") }
-	if st := kubernetestest.Status(t, s); st.PodsError != "forbidden" || len(st.PodsNotRunning) != 0 {
+	if st := s.Status(t); st.PodsError != "forbidden" || len(st.PodsNotRunning) != 0 {
 		t.Errorf("pods error %q, pods %v", st.PodsError, st.PodsNotRunning)
 	}
 }
@@ -226,7 +223,7 @@ func TestStatusReportsPodsNotRunning(t *testing.T) {
 // TestStatusListsTwentyPodsNotRunning lists the first 20 of the pods that do not run, and counts
 // them all.
 func TestStatusListsTwentyPodsNotRunning(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindWorker, true)
+	s := kubernetesNode(t, k8s.KindWorker, true)
 	s.k.hooks.Pods = func(context.Context, string) ([]corev1.Pod, error) {
 		var pods []corev1.Pod
 		for i := range 25 {
@@ -234,7 +231,7 @@ func TestStatusListsTwentyPodsNotRunning(t *testing.T) {
 		}
 		return pods, nil
 	}
-	st := kubernetestest.Status(t, s)
+	st := s.Status(t)
 	if len(st.PodsNotRunning) != 20 || st.PodsNotRunningTotal != 25 || st.PodsNotRunning[19].Name != "pod-19" {
 		t.Errorf("%d pods listed of %d", len(st.PodsNotRunning), st.PodsNotRunningTotal)
 	}
@@ -243,15 +240,15 @@ func TestStatusListsTwentyPodsNotRunning(t *testing.T) {
 // TestStatusWithoutACluster reports a node whose config gives no cluster for its image as a state,
 // and refuses a request that needs the cluster as a failed precondition, not an internal error.
 func TestStatusWithoutACluster(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	if err := os.Remove(s.k.state.Cluster); err != nil {
 		t.Fatal(err)
 	}
-	st := kubernetestest.Status(t, s)
-	if st.Phase != kubernetesv1.Phase_PHASE_NO_CLUSTER || st.State != "no cluster: the node's config gives none for this image" {
+	st := s.Status(t)
+	if st.Phase != PhaseNoCluster || st.State != "no cluster: the node's config gives none for this image" {
 		t.Errorf("status = %v", st)
 	}
-	if _, err := s.k.controlPlane(); rpc.CodeOf(err) != connect.CodeFailedPrecondition || err.Error() != "the node's config gives no Kubernetes cluster for this image" {
+	if _, err := s.k.controlPlane(); err == nil || err.Error() != "the node's config gives no Kubernetes cluster for this image" {
 		t.Errorf("controlPlane = %v", err)
 	}
 }

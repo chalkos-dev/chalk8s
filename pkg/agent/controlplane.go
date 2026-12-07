@@ -1,4 +1,4 @@
-package kubernetes
+package agent
 
 import (
 	"context"
@@ -12,15 +12,14 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
-	"github.com/trevex/chalkos/pkg/chalkd/renewal"
-	"github.com/trevex/chalkos/pkg/config/slot"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/addons"
-	kapply "github.com/trevex/chalkos/pkg/kubernetes/apply"
-	"github.com/trevex/chalkos/pkg/kubernetes/etcd"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/kubernetes/translate"
-	"github.com/trevex/chalkos/pkg/strs"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/addons"
+	kapply "github.com/chalkos-dev/chalk8s/pkg/kubernetes/apply"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/etcd"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/translate"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/renewal"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // controlPlaneRenewal renews the control plane's certificates.
@@ -228,15 +227,11 @@ func (k *side) objects(c k8s.Cluster) ([]map[string]any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("render chalkos's add-ons: %w", err)
 	}
-	dir, err := k.hooks.Slot()
+	docs, err := k.hooks.Addons()
 	if err != nil {
-		return nil, fmt.Errorf("find the running image's config slot: %w", err)
+		return nil, fmt.Errorf("read the Addon documents: %w", err)
 	}
-	stored, _, err := slot.Read(dir)
-	if err != nil {
-		return nil, fmt.Errorf("read the stored config: %w", err)
-	}
-	extra, err := translate.AddonObjects(stored.Documents)
+	extra, err := translate.AddonObjects(docs)
 	if err != nil {
 		return nil, err
 	}

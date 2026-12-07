@@ -8,7 +8,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/trevex/chalkos/pkg/kubernetes/revoked"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/revoked"
 )
 
 // enforceAttempts bounds how often EnforceRevoked applies the policy while the list keeps

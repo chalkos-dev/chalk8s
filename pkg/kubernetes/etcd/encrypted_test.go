@@ -7,7 +7,7 @@ import (
 
 	clientv3 "go.etcd.io/etcd/client/v3"
 
-	"github.com/trevex/chalkos/pkg/kubernetes/etcd/etcdtest"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/etcd/etcdtest"
 )
 
 func TestEncryptionKeyOf(t *testing.T) {

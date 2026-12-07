@@ -1,15 +1,14 @@
-package kubernetes
+package agent
 
 import (
+	"fmt"
 	"time"
 
-	"connectrpc.com/connect/v2"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
-	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
 )
 
 // apiConn is chalkd's client for the node's own API server with its own credential, kept until
@@ -36,7 +35,7 @@ func (k *side) apiClient(need func() (controlPlaneNode, error)) (kubernetes.Inte
 	}
 	client, err := k.hooks.APIClient(cp.cluster, cp.share)
 	if err != nil {
-		return nil, controlPlaneNode{}, rpc.Errorf(connect.CodeInternal, "reach the API server: %w", err)
+		return nil, controlPlaneNode{}, fmt.Errorf("reach the API server: %w", err)
 	}
 	return client, cp, nil
 }

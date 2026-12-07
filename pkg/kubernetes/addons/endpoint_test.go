@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
 )
 
 // kube-proxy's kubeconfig names the cluster's endpoint as its URL gives it: the Endpoint's host

@@ -13,8 +13,8 @@ import (
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
-	"github.com/trevex/chalkos/pkg/internal/netnstest"
-	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
+	"github.com/chalkos-dev/chalk8s/pkg/netnstest"
 )
 
 // capture receives the frames that reach the interface.

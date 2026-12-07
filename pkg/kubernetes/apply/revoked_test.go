@@ -12,7 +12,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
-	"github.com/trevex/chalkos/pkg/kubernetes/revoked"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/revoked"
 )
 
 // policyList is the list of retired names the applied policy names.

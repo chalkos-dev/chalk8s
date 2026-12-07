@@ -1,26 +1,26 @@
-package kubernetes
+package agent
 
 import (
 	"context"
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
+	kubernetestest "github.com/chalkos-dev/chalk8s/pkg/agent/agenttest"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
 )
 
 // apiClientLab is a bootstrapped control plane that reaches its API server with chalkd's own
 // client; no API server answers.
 func apiClientLab(t *testing.T) *side {
 	t.Helper()
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
 	write(t, k.state.BootstrappedMarker(), "")
 	k.hooks.APIClient = k.ownAPIClient
 	return k
 }
 
-// TestStatusReusesTheAPIClient reads a control plane's status, and with it the retired names,
+// TestStatusReusesTheAPIClient reads a control plane's status, and with it its static pods,
 // with one client and one certificate for its API server, and builds another for a new share.
 func TestStatusReusesTheAPIClient(t *testing.T) {
 	k := apiClientLab(t)
@@ -30,8 +30,8 @@ func TestStatusReusesTheAPIClient(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if st.RevokedNodesError == "" {
-			t.Fatal("the retired names were read without an API server")
+		if st.ControlPlanePods == "" {
+			t.Fatal("the static pods were read without an API server")
 		}
 		return k.api
 	}

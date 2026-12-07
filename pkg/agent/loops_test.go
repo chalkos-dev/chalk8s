@@ -1,4 +1,4 @@
-package kubernetes
+package agent
 
 import (
 	"context"
@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/testwait"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // TestLoopGroupStop ends the group's context, waits for the loops that end and gives up on those
@@ -56,7 +56,7 @@ func TestLoopGroupStopEndsWithItsContext(t *testing.T) {
 
 // A join of loops that stopped leaves the join of the loops started since alone as it ends.
 func TestLeftoverJoinLeavesTheNextGeneration(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
 	// The join ends at once: the node is bootstrapped.
 	write(t, k.state.BootstrappedMarker(), "")

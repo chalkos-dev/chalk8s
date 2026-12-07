@@ -1,4 +1,4 @@
-package kubernetes
+package agent
 
 import (
 	"cmp"
@@ -12,10 +12,18 @@ import (
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/client-go/kubernetes"
 
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/manifests"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/manifests"
 )
+
+// ControlPlanePod is a static pod of the control plane as its mirror pod shows it: its component,
+// the image it runs, whether it is Ready, and what is not so of it, empty when nothing.
+type ControlPlanePod struct {
+	Name    string `json:"name"`
+	Image   string `json:"image"`
+	Ready   bool   `json:"ready"`
+	Message string `json:"message,omitempty"`
+}
 
 // controlPlanePods reads the mirror pods of the node's apiserver, controller-manager, scheduler
 // and etcd, and returns each with what is not so of it, in that order, and a summary of the first
@@ -24,7 +32,7 @@ import (
 // with its static pod. etcd is left out of the summary: its image is no version the rollout
 // compares, and the API server answers only while etcd serves. When the pods cannot be listed,
 // there are none and the summary says why.
-func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluster, node string) ([]*kubernetesv1.ControlPlanePod, string) {
+func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluster, node string) ([]*ControlPlanePod, string) {
 	pods, err := cs.CoreV1().Pods(metav1.NamespaceSystem).List(ctx, metav1.ListOptions{
 		LabelSelector: manifests.Selector(""),
 		FieldSelector: fields.OneTermEqualSelector("spec.nodeName", node).String(),
@@ -44,7 +52,7 @@ func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluste
 			byComponent[p.Labels[manifests.LabelComponent]] = p
 		}
 	}
-	var list []*kubernetesv1.ControlPlanePod
+	var list []*ControlPlanePod
 	summary := controlPlaneCurrent
 	for _, want := range []struct {
 		component, image string
@@ -55,7 +63,7 @@ func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluste
 		{"kube-scheduler", c.Images.KubeScheduler, true},
 		{"etcd", c.Images.Etcd, false},
 	} {
-		cp := &kubernetesv1.ControlPlanePod{Name: want.component}
+		cp := &ControlPlanePod{Name: want.component}
 		p := byComponent[want.component]
 		if p != nil {
 			cp.Ready = podReady(p)
@@ -128,16 +136,24 @@ func podReady(p *corev1.Pod) bool {
 // maxPodsNotRunning is how many of the pods that do not run the status lists.
 const maxPodsNotRunning = 20
 
+// NodePod is a pod bound to the node that does not run: its namespace, name, phase and why.
+type NodePod struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Phase     string `json:"phase"`
+	Reason    string `json:"reason,omitempty"`
+}
+
 // podsNotRunning are the pods that do not run, as notRunning tells: the first maxPodsNotRunning
 // in phaseOrder, then namespace and name order, and how many there are.
-func podsNotRunning(pods []corev1.Pod) ([]*kubernetesv1.NodePod, int) {
-	var list []*kubernetesv1.NodePod
+func podsNotRunning(pods []corev1.Pod) ([]*NodePod, int) {
+	var list []*NodePod
 	for _, p := range pods {
 		if reason, ok := notRunning(p); ok {
-			list = append(list, &kubernetesv1.NodePod{Namespace: p.Namespace, Name: p.Name, Phase: string(p.Status.Phase), Reason: reason})
+			list = append(list, &NodePod{Namespace: p.Namespace, Name: p.Name, Phase: string(p.Status.Phase), Reason: reason})
 		}
 	}
-	slices.SortFunc(list, func(a, b *kubernetesv1.NodePod) int {
+	slices.SortFunc(list, func(a, b *NodePod) int {
 		return cmp.Or(cmp.Compare(phaseOrder(a.Phase), phaseOrder(b.Phase)), cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
 	})
 	return list[:min(len(list), maxPodsNotRunning)], len(list)

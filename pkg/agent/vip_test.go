@@ -1,4 +1,4 @@
-package kubernetes
+package agent
 
 import (
 	"context"
@@ -8,15 +8,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/chalkd/flavors/kubernetes/kubernetestest"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
-	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/kubernetes/vip"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/testwait"
+	kubernetestest "github.com/chalkos-dev/chalk8s/pkg/agent/agenttest"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/kubetest"
+	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/vip"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // fakeAddresses stands for a node's VIPs; it counts how often they were released and how often
@@ -50,15 +50,15 @@ func (f *fakeAddresses) Release() error {
 }
 
 func TestStatusVIP(t *testing.T) {
-	s, _ := kubernetesNode(t, k8s.KindControlPlane, true)
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
 	write(t, k.state.BootstrappedMarker(), "")
 	withVIP(t, k.state.Cluster)
-	if st, err := k.status(context.Background()); err != nil || st.Vip != "standby" {
+	if st, err := k.status(context.Background()); err != nil || st.VIP != "standby" {
 		t.Errorf("status %v, %v, want a standby", st, err)
 	}
 	k.vipHolder.Store(true)
-	if st, err := k.status(context.Background()); err != nil || st.Vip != "holder" {
+	if st, err := k.status(context.Background()); err != nil || st.VIP != "holder" {
 		t.Errorf("status %v, %v, want the holder", st, err)
 	}
 }
@@ -118,7 +118,7 @@ func TestVIPRestartsWhenEtcdTrustChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	changeShare(t, k.state, func(s *kpki.Secrets) {
-		s.Accepted = &clustersecrets.KubernetesAccepted{EtcdCA: []string{etcdCA.Certificate}}
+		s.Accepted = &k8ssecrets.KubernetesAccepted{EtcdCA: []string{etcdCA.Certificate}}
 	})
 	testwait.Eventually(t, "the VIPs released and held again", func() bool { return addrs.released.Load() > released && held() })
 	addrs.mu.Lock()
@@ -141,9 +141,9 @@ func TestEtcdTrust(t *testing.T) {
 		change  func(s *kpki.Secrets)
 		changes bool
 	}{
-		"accepted Kubernetes CA": {func(s *kpki.Secrets) { s.Accepted = &clustersecrets.KubernetesAccepted{CA: []string{ca.Certificate}} }, false},
+		"accepted Kubernetes CA": {func(s *kpki.Secrets) { s.Accepted = &k8ssecrets.KubernetesAccepted{CA: []string{ca.Certificate}} }, false},
 		"accepted etcd CA": {func(s *kpki.Secrets) {
-			s.Accepted = &clustersecrets.KubernetesAccepted{EtcdCA: []string{ca.Certificate}}
+			s.Accepted = &k8ssecrets.KubernetesAccepted{EtcdCA: []string{ca.Certificate}}
 		}, true},
 		"issuing etcd CA": {func(s *kpki.Secrets) { s.EtcdCA = &ca }, true},
 	} {

@@ -20,7 +20,7 @@ import (
 	clientv3 "go.etcd.io/etcd/client/v3"
 	"go.uber.org/zap"
 
-	"github.com/trevex/chalkos/pkg/poll"
+	"github.com/chalkos-dev/chalkos/pkg/poll"
 )
 
 // Member is an etcd member.

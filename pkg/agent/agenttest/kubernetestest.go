@@ -1,7 +1,7 @@
 // Package kubernetestest holds the fixtures of the tests of chalkd's Kubernetes flavor, and of
 // chalkd's own tests that run it: a node's Kubernetes files, its materials and CAs, and the stand-ins
 // for the preparation, the API server's Node and chalkd.
-package kubernetestest
+package agenttest
 
 import (
 	"context"
@@ -23,18 +23,16 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
-	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
-	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/pki"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets/k8ssecretstest"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/kubetest"
+	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // OSCA is the OS CA every test node trusts.
@@ -88,7 +86,7 @@ func Trust(t *testing.T) *nodev1.TrustBundle {
 // OS CA.
 func Materials(t *testing.T, kind, nodeName string) *nodev1.Materials {
 	t.Helper()
-	return secretstest.KubernetesMaterials(t, *secretstest.KubernetesSecrets(t, time.Now()), NodeCA(t), kind, nodeName, time.Now())
+	return k8ssecretstest.KubernetesMaterials(t, *k8ssecretstest.KubernetesSecrets(t, time.Now()), NodeCA(t), kind, nodeName, time.Now())
 }
 
 // Secrets are the materials of Materials as the node reads them.
@@ -104,7 +102,7 @@ func Secrets(t *testing.T, kind, nodeName string) kpki.Secrets {
 // MaterialsOf are materials that hold s, as a cut gives them, of the cluster lab.
 func MaterialsOf(s kpki.Secrets) *nodev1.Materials {
 	ms := &nodev1.Materials{Cluster: "lab", StoreVersion: 1}
-	var a clustersecrets.KubernetesAccepted
+	var a k8ssecrets.KubernetesAccepted
 	if s.Accepted != nil {
 		a = *s.Accepted
 	}
@@ -124,7 +122,6 @@ func MaterialsOf(s kpki.Secrets) *nodev1.Materials {
 	ca(kpki.MaterialKubeletServingCA, s.KubeletServingCA, a.KubeletServingCA)
 	ca(kpki.MaterialFrontProxyCA, s.FrontProxyCA, a.FrontProxyCA)
 	ca(kpki.MaterialEtcdCA, s.EtcdCA, a.EtcdCA)
-	ca(materials.NodeCA, s.NodeCA, nil)
 	if s.Kubelet != nil {
 		ms.Materials = append(ms.Materials, &nodev1.Material{Name: kpki.MaterialKubeletClient, Type: "leaf", Leaf: []byte(s.Kubelet.Certificate + s.Kubelet.Key)})
 	}
@@ -143,38 +140,52 @@ func MaterialsOf(s kpki.Secrets) *nodev1.Materials {
 	return ms
 }
 
-// WriteMaterials gives the node the materials, as an install or a delivery leaves them on STATE:
-// the materials and the Kubernetes fact.
+// WriteMaterials gives the node the materials, as chalkd grants them to the flavor's units: the
+// files of the credentials directory p.Credentials, each material_<name>.<file>, replacing those it
+// held.
 func WriteMaterials(t *testing.T, p knode.Paths, ms *nodev1.Materials) {
 	t.Helper()
-	if err := materials.Write(p.Materials(), ms); err != nil {
+	root := t.TempDir()
+	state, run := filepath.Join(root, "materials"), filepath.Join(root, "run")
+	if err := materials.Write(state, ms); err != nil {
 		t.Fatal(err)
 	}
-	kind, digests := k8s.KindWorker, map[string]string{}
+	var names []string
 	for _, m := range ms.GetMaterials() {
-		if m.GetName() == materials.NodeCA {
-			kind = k8s.KindControlPlane
-		}
-		digests[m.GetName()] = materials.Digest(m)
+		names = append(names, m.GetName())
 	}
-	data, err := json.Marshal(map[string]any{"kind": kind, "materials": digests})
+	if _, err := materials.Grant(run, map[string][]string{"unit": names}, state, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(p.Credentials); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(p.Credentials, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(materials.GrantDir(run, "unit"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, p.MaterialsFact(), string(data))
+	for _, e := range entries {
+		if err := os.Rename(filepath.Join(materials.GrantDir(run, "unit"), e.Name()), filepath.Join(p.Credentials, "material_"+e.Name())); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // Paths are the Kubernetes files of a test node: its STATE's below stateDir, the others below
 // root.
 func Paths(root, stateDir string) knode.Paths {
 	return knode.Paths{
-		StateDir:   filepath.Join(stateDir, "kubernetes"),
-		Cluster:    filepath.Join(root, "etc", "cluster.json"),
-		NodeFile:   filepath.Join(root, "run", "node.json"),
-		RunDir:     filepath.Join(root, "run", "kubernetes"),
-		PKI:        filepath.Join(root, "run", "kubernetes", "pki"),
-		KubeletPKI: filepath.Join(root, "var", "lib", "kubelet", "pki"),
-		EtcdData:   filepath.Join(root, "var", "lib", "etcd"),
+		StateDir:    filepath.Join(stateDir, "chalk8s"),
+		Credentials: filepath.Join(root, "credentials"),
+		Cluster:     filepath.Join(root, "etc", "cluster.json"),
+		NodeFile:    filepath.Join(root, "run", "node.json"),
+		RunDir:      filepath.Join(root, "run", "kubernetes"),
+		PKI:         filepath.Join(root, "run", "kubernetes", "pki"),
+		KubeletPKI:  filepath.Join(root, "var", "lib", "kubelet", "pki"),
+		EtcdData:    filepath.Join(root, "var", "lib", "etcd"),
 	}
 }
 
@@ -195,7 +206,7 @@ func WriteNode(t *testing.T, p knode.Paths, kind string, withMaterials bool) {
 		c.EndpointAddresses = []netip.Addr{netip.MustParseAddr("192.168.100.11")}
 		c.ExtraArgs = map[string]map[string]string{}
 	})))
-	write(t, p.NodeFile, `{"hostname": "n1", "layers": {"kubernetes": {"nodeName": "n1", "nodeIPs": ["192.168.100.11"]}}}`)
+	write(t, p.NodeFile, `{"nodeName": "n1", "hostname": "n1", "nodeIPs": ["192.168.100.11"]}`)
 	if withMaterials {
 		WriteMaterials(t, p, Materials(t, kind, "n1"))
 		if err := prepare(p, nil); err != nil {
@@ -254,35 +265,6 @@ func OtherKindsMaterials(t *testing.T, p knode.Paths) {
 	if err := prepare(p, nil); err == nil {
 		t.Fatal("prepared materials of another kind")
 	}
-}
-
-// WithoutFirewall runs the preparation of the node, which has materials, with a firewall that cannot
-// accept VXLAN.
-func WithoutFirewall(t *testing.T, p knode.Paths) {
-	t.Helper()
-	fail := func(knode.Paths) error { return errors.New("accept VXLAN to the node's address: exit status 1") }
-	if err := prepare(p, fail); err == nil {
-		t.Fatal("prepared without the firewall's VXLAN rule")
-	}
-}
-
-// Bootstrap asks the Kubernetes flavor k to bootstrap the cluster.
-func Bootstrap(ctx context.Context, k kubernetesv1connect.KubernetesServiceHandler) (*kubernetesv1.BootstrapResponse, error) {
-	resp, err := k.Bootstrap(ctx, &kubernetesv1.BootstrapRequest{})
-	if err != nil {
-		return nil, err
-	}
-	return resp, nil
-}
-
-// Status is the state of the node's Kubernetes as the flavor k serves it.
-func Status(t *testing.T, k kubernetesv1connect.KubernetesServiceHandler) *kubernetesv1.StatusResponse {
-	t.Helper()
-	resp, err := k.Status(context.Background(), &kubernetesv1.StatusRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return resp
 }
 
 // ChalkdServing stands for chalkd: a TLS server that completes handshakes with the node's
@@ -349,4 +331,14 @@ func ControlPlaneCurrent(context.Context, k8s.Cluster, kpki.Secrets) error { ret
 // EmptyAPIServer is an API server that keeps no objects.
 func EmptyAPIServer(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) {
 	return fake.NewClientset(), nil
+}
+
+// WithoutFirewall runs the preparation of the node, which has materials, with a firewall that cannot
+// accept VXLAN.
+func WithoutFirewall(t *testing.T, p knode.Paths) {
+	t.Helper()
+	fail := func(knode.Paths) error { return errors.New("accept VXLAN to the node's address: exit status 1") }
+	if err := prepare(p, fail); err == nil {
+		t.Fatal("prepared without the firewall's VXLAN rule")
+	}
 }

@@ -1,10 +1,11 @@
-package kubernetes
+package agent
 
 import (
 	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"net"
 	"net/netip"
 	"net/url"
@@ -19,12 +20,10 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
 
-	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/flavor"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
-	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
 )
 
 // preparation is how far the preparation of the node's Kubernetes files got.
@@ -60,17 +59,55 @@ func (p preparation) problem() string {
 // Node apart.
 const statusTimeout = 5 * time.Second
 
+// The phases of a node's Kubernetes side in its Status.
+const (
+	PhaseNoCluster         = "no-cluster"
+	PhasePreparing         = "preparing"
+	PhasePreparationFailed = "preparation-failed"
+	PhaseWaiting           = "waiting"
+	PhaseJoining           = "joining"
+	PhaseJoined            = "joined"
+	PhaseBootstrapped      = "bootstrapped"
+	PhaseLeft              = "left"
+	PhaseEtcdDataMissing   = "etcd-data-missing"
+)
+
+// Status is the node's Kubernetes side as the agent sees it: the node's kind, phase and state in
+// words, the versions of its API server and kubelet, whether the control plane applied the add-ons,
+// whether it holds the VIPs, whether its control plane runs on the current certificates and images,
+// its Node's Ready condition and the pods bound to it that do not run.
+type Status struct {
+	Kind                    string             `json:"kind,omitempty"`
+	Phase                   string             `json:"phase"`
+	State                   string             `json:"state"`
+	APIServerVersion        string             `json:"apiServerVersion,omitempty"`
+	KubeletVersion          string             `json:"kubeletVersion,omitempty"`
+	AddonsApplied           bool               `json:"addonsApplied"`
+	VIP                     string             `json:"vip,omitempty"`
+	ControlPlane            string             `json:"controlPlane,omitempty"`
+	ControlPlaneCurrent     bool               `json:"controlPlaneCurrent"`
+	ControlPlanePods        string             `json:"controlPlanePods,omitempty"`
+	ControlPlanePodsCurrent bool               `json:"controlPlanePodsCurrent"`
+	ControlPlaneStaticPods  []*ControlPlanePod `json:"controlPlaneStaticPods,omitempty"`
+	NodeReady               string             `json:"nodeReady,omitempty"`
+	NodeReadyReason         string             `json:"nodeReadyReason,omitempty"`
+	NodeReadyMessage        string             `json:"nodeReadyMessage,omitempty"`
+	PodsError               string             `json:"podsError,omitempty"`
+	PodsNotRunning          []*NodePod         `json:"podsNotRunning,omitempty"`
+	PodsNotRunningTotal     int                `json:"podsNotRunningTotal"`
+}
+
 // status describes the node's Kubernetes state.
-func (k *side) status(ctx context.Context) (*kubernetesv1.StatusResponse, error) {
+func (k *side) status(ctx context.Context) (*Status, error) {
 	c, err := k.cluster()
 	switch {
 	case errors.Is(err, errNoCluster):
-		return &kubernetesv1.StatusResponse{Phase: kubernetesv1.Phase_PHASE_NO_CLUSTER, State: "no cluster: the node's config gives none for this image"}, nil
+		return &Status{Phase: PhaseNoCluster, State: "no cluster: the node's config gives none for this image"}, nil
 	case err != nil:
 		return nil, err
 	}
-	st := &kubernetesv1.StatusResponse{Kind: c.Kind, Phase: kubernetesv1.Phase_PHASE_PREPARING, ApiServerVersion: c.APIServerVersion, KubeletVersion: c.Version}
-	if _, err := os.Stat(k.state.MaterialsFact()); errors.Is(err, os.ErrNotExist) {
+	st := &Status{Kind: c.Kind, Phase: PhasePreparing, APIServerVersion: c.APIServerVersion, KubeletVersion: c.Version}
+	if _, err := k.state.ReadSecrets(); errors.Is(err, knode.ErrNoMaterials) {
 		st.State = "no materials"
 		return st, nil
 	}
@@ -79,7 +116,7 @@ func (k *side) status(ctx context.Context) (*kubernetesv1.StatusResponse, error)
 	} else if problem := prep.problem(); problem != "" {
 		st.State = problem
 		if prep.failure != "" {
-			st.Phase = kubernetesv1.Phase_PHASE_PREPARATION_FAILED
+			st.Phase = PhasePreparationFailed
 		}
 		return st, nil
 	}
@@ -91,15 +128,15 @@ func (k *side) status(ctx context.Context) (*kubernetesv1.StatusResponse, error)
 	var share *kpki.Secrets
 	switch {
 	case c.Kind == k8s.KindWorker:
-		st.State, st.Phase = "joined", kubernetesv1.Phase_PHASE_JOINED
+		st.State, st.Phase = "joined", PhaseJoined
 	case m == knode.MembershipLeft:
-		st.State, st.Phase = "left etcd; reinstall the node to join the cluster again", kubernetesv1.Phase_PHASE_LEFT
+		st.State, st.Phase = "left etcd; reinstall the node to join the cluster again", PhaseLeft
 		return st, nil
 	case m == knode.MembershipBootstrapped && leftovers.EtcdDataMissing:
-		st.State, st.Phase = "etcd data missing: restore etcd or reinstall the node", kubernetesv1.Phase_PHASE_ETCD_DATA_MISSING
+		st.State, st.Phase = "etcd data missing: restore etcd or reinstall the node", PhaseEtcdDataMissing
 		return st, nil
 	case m == knode.MembershipBootstrapped:
-		st.State, st.Phase = "bootstrapped", kubernetesv1.Phase_PHASE_BOOTSTRAPPED
+		st.State, st.Phase = "bootstrapped", PhaseBootstrapped
 		k.mu.Lock()
 		if k.split != "" {
 			st.State += ": " + k.split
@@ -107,9 +144,9 @@ func (k *side) status(ctx context.Context) (*kubernetesv1.StatusResponse, error)
 		st.AddonsApplied = k.appliedLocked()
 		k.mu.Unlock()
 		if len(c.VIP.Addresses) > 0 {
-			st.Vip = "standby"
+			st.VIP = "standby"
 			if k.vipHolder.Load() {
-				st.Vip = "holder"
+				st.VIP = "holder"
 			}
 		}
 		if s, err := k.state.ReadSecrets(); err == nil {
@@ -121,16 +158,11 @@ func (k *side) status(ctx context.Context) (*kubernetesv1.StatusResponse, error)
 		}
 	default:
 		st.State = k.joinStatus(c, m == knode.MembershipJoining)
-		st.Phase = kubernetesv1.Phase_PHASE_WAITING
+		st.Phase = PhaseWaiting
 		if m == knode.MembershipJoining {
-			st.Phase = kubernetesv1.Phase_PHASE_JOINING
+			st.Phase = PhaseJoining
 		}
 		return st, nil
-	}
-	if c.Kind == k8s.KindControlPlane {
-		rctx, cancel := context.WithTimeout(ctx, statusTimeout)
-		k.revokedStatus(rctx, st)
-		cancel()
 	}
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
@@ -144,7 +176,7 @@ func (k *side) status(ctx context.Context) (*kubernetesv1.StatusResponse, error)
 		st.PodsError = err.Error()
 	} else {
 		list, total := podsNotRunning(pods)
-		st.PodsNotRunning, st.PodsNotRunningTotal = list, uint32(total)
+		st.PodsNotRunning, st.PodsNotRunningTotal = list, total
 	}
 	if share != nil {
 		if cs, err := k.hooks.APIClient(c, *share); err != nil {
@@ -213,7 +245,11 @@ func (k *side) checkControlPlane(ctx context.Context, c k8s.Cluster, share kpki.
 // servesFile checks that the TLS server at addr presents the certificate the file holds. The
 // server is not verified: its certificate is only compared with the file, and nothing is sent.
 func servesFile(ctx context.Context, addr, file string) error {
-	want, err := flavor.ReadPEMCertificate(file)
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return fmt.Errorf("has no certificate: %v", err)
+	}
+	want, err := pki.ParseCertificate(data)
 	if err != nil {
 		return fmt.Errorf("has no certificate: %v", err)
 	}

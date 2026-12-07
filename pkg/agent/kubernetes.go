@@ -1,4 +1,4 @@
-package kubernetes
+package agent
 
 import (
 	"cmp"
@@ -13,12 +13,12 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
-	"github.com/trevex/chalkos/pkg/chalkd/renewal"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/kubernetes/vip"
-	"github.com/trevex/chalkos/pkg/nodeconfig"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/vip"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/renewal"
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
 // side is the node's Kubernetes side: its loops and what they hold.
@@ -65,9 +65,9 @@ type side struct {
 // Hooks are the functions through which the Kubernetes side reaches the cluster, the
 // node and STATE. New fills each nil one with chalkd's own; tests replace them.
 type Hooks struct {
-	// Slot returns the running image's config slot on STATE. The control plane applies the slot's
-	// Addon documents after chalkos's add-ons.
-	Slot func() (string, error)
+	// Addons returns the node's Addon documents, which the control plane applies after chalkos's
+	// add-ons: the unit is granted the withheld kind, so they are among its credentials.
+	Addons func() ([]config.Document, error)
 	// Objects returns the objects the control plane applies for the cluster: chalkos's add-ons,
 	// then those of the Addon documents.
 	Objects func(c k8s.Cluster) ([]map[string]any, error)
@@ -158,6 +158,9 @@ type Options struct {
 	// ClusterFile is where the cluster the config gives is written; empty is k8s.ClusterFile.
 	// Tests replace it.
 	ClusterFile string
+	// NoVIP leaves the VIP election to another process, chalk8s vip, which holds the
+	// capability to add the VIPs.
+	NoVIP bool
 }
 
 // leavesProblem says why renewing the control plane's certificates failed last; "" while it
@@ -183,8 +186,8 @@ func newSide(o Options) *side {
 		k.state.Paths = knode.DefaultPaths()
 	}
 	h := &k.hooks
-	if h.Slot == nil {
-		h.Slot = nodeconfig.Default().Slot
+	if h.Addons == nil {
+		h.Addons = func() ([]config.Document, error) { return GrantedDocuments(k.state.Credentials, "Addon") }
 	}
 	if h.Objects == nil {
 		h.Objects = k.objects
@@ -323,7 +326,7 @@ func (k *side) startLocked() chan struct{} {
 	g := k.loops()
 	if c, err := k.cluster(); err != nil {
 		log.Printf("kubernetes: %v", err)
-	} else if len(c.VIP.Addresses) > 0 {
+	} else if len(c.VIP.Addresses) > 0 && !k.o.NoVIP {
 		g.Go("the VIP election", k.superviseVIP)
 	}
 	if k.leaves == nil {
