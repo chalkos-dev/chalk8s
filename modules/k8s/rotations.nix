@@ -1,8 +1,9 @@
 # The rotations of the flavor's materials, chalkctl rotate lab/<target>, in the phases accept,
 # switch, refresh and finish, which deliver every holder its materials:
 #   - cas, the group of the cluster's four CAs: the control planes take each phase one at a time,
-#     each counting once its components run on the new files; in its turn each renews its
-#     kubelet's serving certificate and restarts the add-ons, whose pods read the CAs at start.
+#     each counting once its components run on the new files and restarting the add-ons in its
+#     turn, whose pods read the CAs at start; once every node applied the refresh, every node's
+#     kubelet, workers' included, gets a serving certificate of the new kubelet serving CA.
 #     It pauses after the accept and the refresh, with a note on kubeconfigs.
 #   - serviceAccountKey: the control planes in turn; once every one applied the refresh, the
 #     add-ons restart, so their pods get tokens of the new key. It pauses after the refresh,
@@ -24,10 +25,11 @@ in
 {
   chalkos.orchestration.rotations = {
     cas = inTurn // {
-      hooks = [
-        hooks.renew-kubelet-serving
-        hooks.restart-addons
-      ];
+      hooks = [ hooks.restart-addons ];
+      # Once every node applied the refresh, the new kubelet serving CA issues: every kubelet,
+      # workers' too, gets a serving certificate of it, which the finish leaves the only one the
+      # API server trusts for exec, logs and port forwards.
+      refresh = hooks.renew-kubelet-serving.on (on.each (cel "true")) { };
       pauseAfter = [
         "accept"
         "refresh"

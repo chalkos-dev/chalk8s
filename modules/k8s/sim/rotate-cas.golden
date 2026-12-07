@@ -1,10 +1,8 @@
 lab/cas: the accept phase
-  cp-1: hooks[0] renew-kubelet-serving on cp-1: OK ""
-  cp-1: hooks[1] restart-addons on cp-1: OK ""
+  cp-1: hooks[0] restart-addons on cp-1: OK ""
   cp-1: gate components-current on cp-1: OK ""
   cp-1 applied the accept phase
-  cp-2: hooks[0] renew-kubelet-serving on cp-2: OK ""
-  cp-2: hooks[1] restart-addons on cp-2: OK ""
+  cp-2: hooks[0] restart-addons on cp-2: OK ""
   cp-2: gate components-current on cp-2: RETRY "its control plane: kube-apiserver is not Ready"
   cp-2: gate components-current on cp-2: OK "its components are current"
   cp-2 applied the accept phase
@@ -13,12 +11,10 @@ lab/cas: every node applied the accept phase
 paused after the accept phase
   note: Kubeconfigs issued during the rotation trust the old Kubernetes CA besides the new one; issue them again after the finish.
 lab/cas: the switch phase
-  cp-1: hooks[0] renew-kubelet-serving on cp-1: OK ""
-  cp-1: hooks[1] restart-addons on cp-1: OK ""
+  cp-1: hooks[0] restart-addons on cp-1: OK ""
   cp-1: gate components-current on cp-1: OK ""
   cp-1 applied the switch phase
-  cp-2: hooks[0] renew-kubelet-serving on cp-2: OK ""
-  cp-2: hooks[1] restart-addons on cp-2: OK ""
+  cp-2: hooks[0] restart-addons on cp-2: OK ""
   cp-2: gate components-current on cp-2: OK "its components are current"
   cp-2 applied the switch phase
   w-1 holds its materials as the secrets have them
@@ -29,16 +25,17 @@ lab/cas: the refresh phase
   cp-2: gate components-current on cp-2: OK "its components are current"
   cp-2 applied the refresh phase
   w-1 holds its materials as the secrets have them
+  refresh renew-kubelet-serving on cp-1: OK ""
+  refresh renew-kubelet-serving on cp-2: OK ""
+  refresh renew-kubelet-serving on w-1: OK ""
 lab/cas: every node applied the refresh phase
 paused after the refresh phase
   note: Kubeconfigs issued during the rotation trust the old Kubernetes CA besides the new one; issue them again after the finish.
 lab/cas: the finish phase
-  cp-1: hooks[0] renew-kubelet-serving on cp-1: OK ""
-  cp-1: hooks[1] restart-addons on cp-1: OK ""
+  cp-1: hooks[0] restart-addons on cp-1: OK ""
   cp-1: gate components-current on cp-1: OK ""
   cp-1 applied the finish phase
-  cp-2: hooks[0] renew-kubelet-serving on cp-2: OK ""
-  cp-2: hooks[1] restart-addons on cp-2: OK ""
+  cp-2: hooks[0] restart-addons on cp-2: OK ""
   cp-2: gate components-current on cp-2: OK "its components are current"
   cp-2 applied the finish phase
   w-1 holds its materials as the secrets have them
