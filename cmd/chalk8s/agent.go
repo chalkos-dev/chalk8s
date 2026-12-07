@@ -1,0 +1,50 @@
+package main
+
+import (
+	"context"
+	"net"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/chalkos-dev/chalk8s/pkg/agent"
+)
+
+// runAgent runs chalk8s agent, or chalk8s vip with vip, until SIGTERM or SIGINT; SIGHUP reloads
+// the agent's control-plane loop, as ExecReload= asks. It tells systemd it is ready once its loops
+// started.
+func runAgent(vip bool) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	ready := func() { notify("READY=1") }
+	if vip {
+		return agent.New(agent.Options{}).RunVIP(ctx, ready)
+	}
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	reload := make(chan struct{}, 1)
+	go func() {
+		for range hup {
+			select {
+			case reload <- struct{}{}:
+			default:
+			}
+		}
+	}()
+	return agent.New(agent.Options{NoVIP: true}).Run(ctx, reload, ready)
+}
+
+// notify sends state to systemd's notification socket, as sd_notify does; outside a notify
+// service it does nothing.
+func notify(state string) {
+	addr := os.Getenv("NOTIFY_SOCKET")
+	if addr == "" {
+		return
+	}
+	conn, err := net.Dial("unixgram", addr)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	_, _ = conn.Write([]byte(state))
+}

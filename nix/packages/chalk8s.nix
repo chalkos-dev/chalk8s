@@ -21,7 +21,7 @@
       ../../test/nodecheck
     ];
   };
-  vendorHash = "sha256-V6XjOIia+hGA9gUCwyTF7OBe9W+eHRXxvCP5a3M/Tdc=";
+  vendorHash = "sha256-ZJ+GxuD0Uf6boOZkJTJwGXCbC43oxXiBHzsuF5o4HrE=";
   subPackages = [ "cmd/chalk8s" ];
   doCheck = false;
   env.CGO_ENABLED = 0;

@@ -31,6 +31,7 @@ in
     ./cluster.nix
     ./features.nix
     ./node.nix
+    ./agent.nix
     ./containerd.nix
     ./cni.nix
     ./firewall.nix
