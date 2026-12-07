@@ -178,10 +178,10 @@ in
 
     # The directory of the specifications units write at boot, which the operator's device plugin
     # writes to as well.
-    systemd.tmpfiles.settings.chalkos-cdi."/run/cdi".d.mode = "0755";
+    systemd.tmpfiles.settings.chalk8s-cdi."/run/cdi".d.mode = "0755";
 
     # The control devices first; NVML, which runs as root, makes each GPU's /dev/nvidia<N>.
-    systemd.services.chalkos-nvidia-cdi = {
+    systemd.services.chalk8s-nvidia-cdi = {
       description = "Write the CDI specification of the node's NVIDIA GPUs";
       wantedBy = [ "multi-user.target" ];
       after = [

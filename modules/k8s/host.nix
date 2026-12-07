@@ -28,7 +28,7 @@
     }) (lib.attrNames config.chalk8s.hostTools);
 
     # The root is a tmpfs, so the link is made at each boot.
-    systemd.tmpfiles.settings.chalkos-lib-modules = {
+    systemd.tmpfiles.settings.chalk8s-lib-modules = {
       "/lib".d.mode = "0755";
       "/lib/modules"."L+".argument = "${config.system.build.chalkosKernelModules}/lib/modules";
     };

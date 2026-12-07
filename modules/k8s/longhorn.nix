@@ -89,7 +89,7 @@ in
     }
     // lib.listToAttrs (map (d: lib.nameValuePair "iscsi/${d}" { source = "${db}/${d}"; }) dbDirs);
 
-    systemd.tmpfiles.settings.chalkos-iscsi = {
+    systemd.tmpfiles.settings.chalk8s-iscsi = {
       ${db}.d.mode = "0700";
       # Written once: %m is the machine ID of the boot that writes it.
       ${initiatorName}.f = {
