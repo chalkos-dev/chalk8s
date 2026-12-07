@@ -33,3 +33,16 @@ nix run .#update-pins          # after a change of releases.nix: the hashes of t
 `flake.nix` pins chalkos to a commit of its main branch and chalknos, the router flavor, to a
 release, whose FRR module chalk8s's BGP uses. `go.mod` requires the same versions once a package
 of chalk8s imports them, and the `lint` check fails when they differ.
+
+## Licence
+
+chalk8s is licensed under the [Apache License 2.0](LICENSE). Its images also contain third-party
+software, each component under its own licence; [NOTICE](NOTICE) says where to get their source.
+
+## Releases
+
+release-please cuts the releases from the Conventional Commits on main. On each push to main, the
+`release` workflow opens or updates a draft release pull request with the next version and its
+changelog. A maintainer marks it ready for review and merges it, and release-please then tags the
+release, `vX.Y.Z`, and creates its GitHub release. `version.nix` holds the version, which
+release-please sets. Publishing images and assets with a release is not set up yet.

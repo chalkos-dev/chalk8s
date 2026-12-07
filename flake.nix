@@ -84,6 +84,7 @@
       # release's source.
       apps.${system}.update-pins = {
         type = "app";
+        meta.description = "Set the hashes of the Kubernetes releases' sources after a change of releases.nix";
         program = lib.getExe (
           pkgs.writeShellApplication {
             name = "update-pins";
