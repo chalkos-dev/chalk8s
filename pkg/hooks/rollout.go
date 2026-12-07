@@ -14,9 +14,21 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
 )
 
-// drainTimeout bounds a drain hook's call: the longest wait for pods a drain takes, and a minute
-// for its cordon and evictions.
-const drainTimeout = agent.MaxDrainTimeout + time.Minute
+// The budgets of the rollout's hooks that ask the agent, each the hook's timeout, which its
+// request to the agent ends before (askWithin):
+//   - etcdStateTimeout: etcd's members, health and leader, then the cluster's ID, two requests
+//     to etcd;
+//   - apiTimeout: one round of requests to the API server, or to etcd for a hand-off of its
+//     leadership;
+//   - drainTimeout: the longest wait for pods a drain takes, and a minute for its cordon and
+//     evictions.
+//
+// node-ready and components-current read the node's status, within statusTimeout.
+const (
+	etcdStateTimeout = 2*agent.DefaultEtcdTimeout + 15*time.Second
+	apiTimeout       = agent.DefaultEtcdTimeout + 15*time.Second
+	drainTimeout     = agent.MaxDrainTimeout + time.Minute
+)
 
 // plan splits a change of the cluster into stages when it changes the API server.
 func (h *Hooks) plan(_ context.Context, _ hook.Call, a rollout.PlanArgs) hook.Result[rollout.PlanFacts] {
@@ -27,7 +39,7 @@ func (h *Hooks) plan(_ context.Context, _ hook.Call, a rollout.PlanArgs) hook.Re
 // restarts its API server.
 func (h *Hooks) etcdQuorum(ctx context.Context, _ hook.Call, a rollout.QuorumArgs) hook.Result[hook.None] {
 	var st agent.EtcdState
-	if err := agent.Ask(ctx, h.o.Socket, http.MethodGet, "/etcd/state", nil, &st); err != nil {
+	if err := askWithin(ctx, etcdStateTimeout, h.o.Socket, http.MethodGet, "/etcd/state", nil, &st); err != nil {
 		return failed[hook.None](err)
 	}
 	return rollout.Quorum(st.Members, a)
@@ -39,7 +51,7 @@ func (h *Hooks) etcdQuorum(ctx context.Context, _ hook.Call, a rollout.QuorumArg
 // matches it.
 func (h *Hooks) etcdHealth(ctx context.Context, c hook.Call, _ hook.None) hook.Result[rollout.EtcdHealth] {
 	var st agent.EtcdState
-	if err := agent.Ask(ctx, h.o.Socket, http.MethodGet, "/etcd/state", nil, &st); err != nil {
+	if err := askWithin(ctx, etcdStateTimeout, h.o.Socket, http.MethodGet, "/etcd/state", nil, &st); err != nil {
 		if _, refused := errors.AsType[*agent.Refusal](err); refused {
 			return failed[rollout.EtcdHealth](err)
 		}
@@ -60,7 +72,7 @@ func (h *Hooks) etcdHealth(ctx context.Context, c hook.Call, _ hook.None) hook.R
 // not answer, it answers that one alone, not ready.
 func (h *Hooks) apiServers(ctx context.Context, c hook.Call, _ hook.None) hook.Result[rollout.APIServers] {
 	var f rollout.APIServers
-	if err := agent.Ask(ctx, h.o.Socket, http.MethodGet, "/api-servers", nil, &f); err != nil {
+	if err := askWithin(ctx, apiTimeout, h.o.Socket, http.MethodGet, "/api-servers", nil, &f); err != nil {
 		if _, refused := errors.AsType[*agent.Refusal](err); refused {
 			return failed[rollout.APIServers](err)
 		}
@@ -83,7 +95,7 @@ func (h *Hooks) apiServers(ctx context.Context, c hook.Call, _ hook.None) hook.R
 // drain cordons a Node and evicts its pods, as before its reboot.
 func (h *Hooks) drain(ctx context.Context, _ hook.Call, a rollout.DrainArgs) hook.Result[rollout.Drained] {
 	var d rollout.Drained
-	if err := agent.Ask(ctx, h.o.Socket, http.MethodPost, "/drain", a, &d); err != nil {
+	if err := askWithin(ctx, drainTimeout, h.o.Socket, http.MethodPost, "/drain", a, &d); err != nil {
 		return failed[rollout.Drained](err)
 	}
 	return hook.OK(d, "%s", rollout.DrainMessage(d))
@@ -92,7 +104,7 @@ func (h *Hooks) drain(ctx context.Context, _ hook.Call, a rollout.DrainArgs) hoo
 // uncordon makes a Node a drain cordoned schedulable again.
 func (h *Hooks) uncordon(ctx context.Context, _ hook.Call, a rollout.NodeArgs) hook.Result[rollout.Uncordoned] {
 	var u rollout.Uncordoned
-	if err := agent.Ask(ctx, h.o.Socket, http.MethodPost, "/uncordon", a, &u); err != nil {
+	if err := askWithin(ctx, apiTimeout, h.o.Socket, http.MethodPost, "/uncordon", a, &u); err != nil {
 		return failed[rollout.Uncordoned](err)
 	}
 	if !u.Uncordoned {
@@ -104,7 +116,7 @@ func (h *Hooks) uncordon(ctx context.Context, _ hook.Call, a rollout.NodeArgs) h
 // etcdMoveLeader moves etcd's leadership away from a member, as before its reboot.
 func (h *Hooks) etcdMoveLeader(ctx context.Context, _ hook.Call, a rollout.MoveLeaderArgs) hook.Result[rollout.Moved] {
 	var m rollout.Moved
-	if err := agent.Ask(ctx, h.o.Socket, http.MethodPost, "/etcd/move-leader", a, &m); err != nil {
+	if err := askWithin(ctx, apiTimeout, h.o.Socket, http.MethodPost, "/etcd/move-leader", a, &m); err != nil {
 		return failed[rollout.Moved](err)
 	}
 	return hook.OK(m, "%s leads", m.Leader)
@@ -113,7 +125,7 @@ func (h *Hooks) etcdMoveLeader(ctx context.Context, _ hook.Call, a rollout.MoveL
 // nodeReady checks that the node's Node is Ready.
 func (h *Hooks) nodeReady(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
 	var s agent.StatusAnswer
-	if err := agent.Ask(ctx, h.o.Socket, http.MethodGet, "/status", nil, &s); err != nil {
+	if err := askWithin(ctx, statusTimeout, h.o.Socket, http.MethodGet, "/status", nil, &s); err != nil {
 		return hook.Retry[hook.None](agentRetry, "the agent does not answer: %v", err)
 	}
 	if s.NodeReady != "True" {
@@ -126,7 +138,7 @@ func (h *Hooks) nodeReady(ctx context.Context, _ hook.Call, _ hook.None) hook.Re
 // config names.
 func (h *Hooks) componentsCurrent(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
 	var s agent.StatusAnswer
-	if err := agent.Ask(ctx, h.o.Socket, http.MethodGet, "/status", nil, &s); err != nil {
+	if err := askWithin(ctx, statusTimeout, h.o.Socket, http.MethodGet, "/status", nil, &s); err != nil {
 		return hook.Retry[hook.None](agentRetry, "the agent does not answer: %v", err)
 	}
 	err := rollout.ComponentsCurrent(rollout.Components{
