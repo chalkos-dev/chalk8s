@@ -1,0 +1,49 @@
+package node
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+)
+
+// credentialPrefix starts the name of each file of a granted material in a unit's credentials:
+// chalkd grants a unit its materials with LoadCredential=material:DIR, which names each file of DIR
+// material_<file>.
+const credentialPrefix = "material_"
+
+// ReadGranted reads the material name from the credentials directory dir, where its files are
+// material_<name>.<file> as chalkd grants them; an error wrapping fs.ErrNotExist when the unit is
+// granted none of it, or dir is empty, as outside a unit.
+func ReadGranted(dir, name string) (materials.Files, error) {
+	if dir == "" {
+		return materials.Files{}, fmt.Errorf("material %s: no credentials directory: %w", name, fs.ErrNotExist)
+	}
+	var f materials.Files
+	found := false
+	for file, field := range map[string]*[]byte{
+		"cert.pem": &f.Cert, "key.pem": &f.Key, "pub.pem": &f.Public, "value": &f.Value, "key": &f.KeyBytes,
+		"accepted.pem": &f.Accepted, "accepted.json": &f.Accepted,
+	} {
+		data, err := os.ReadFile(filepath.Join(dir, credentialPrefix+name+"."+file))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return materials.Files{}, err
+		}
+		*field, found = data, true
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, credentialPrefix+name+".name")); err == nil {
+		f.Name, found = string(data), true
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return materials.Files{}, err
+	}
+	if !found {
+		return materials.Files{}, fmt.Errorf("material %s: %w", name, fs.ErrNotExist)
+	}
+	return f, nil
+}
