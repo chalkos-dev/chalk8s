@@ -22,7 +22,7 @@ var logins = []Login{
 // both; without a user, no flags and no credentials.
 func TestWrite(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "kubernetes", "credential-provider")
-	if err := Write(dir, "/nix/store/x-chalkd/bin", logins); err != nil {
+	if err := Write(dir, "/nix/store/x-chalk8s/bin", logins); err != nil {
 		t.Fatal(err)
 	}
 	var cfg map[string]any
@@ -33,7 +33,7 @@ func TestWrite(t *testing.T) {
 	want := map[string]any{
 		"apiVersion": "kubelet.config.k8s.io/v1", "kind": "CredentialProviderConfig",
 		"providers": []any{map[string]any{
-			"name": "chalkd", "args": []any{"kubernetes", "credential-provider"}, "apiVersion": "credentialprovider.kubelet.k8s.io/v1",
+			"name": "chalk8s", "args": []any{"credential-provider"}, "apiVersion": "credentialprovider.kubelet.k8s.io/v1",
 			"defaultCacheDuration": "5m", "matchImages": []any{"[fd00::1]:5000", "docker.io", "quay.io"},
 		}},
 	}
@@ -53,7 +53,7 @@ func TestWrite(t *testing.T) {
 		t.Errorf("credentials.json: %v, %v", fi, err)
 	}
 	flags, _ := os.ReadFile(filepath.Join(dir, "flags"))
-	if want := "KUBELET_CREDENTIAL_PROVIDER_ARGS=--image-credential-provider-config=" + filepath.Join(dir, "config.json") + " --image-credential-provider-bin-dir=/nix/store/x-chalkd/bin\n"; string(flags) != want {
+	if want := "KUBELET_CREDENTIAL_PROVIDER_ARGS=--image-credential-provider-config=" + filepath.Join(dir, "config.json") + " --image-credential-provider-bin-dir=/nix/store/x-chalk8s/bin\n"; string(flags) != want {
 		t.Errorf("flags = %q, want %q", flags, want)
 	}
 	if err := Write(dir, "/bin", logins[1:2]); err != nil {
@@ -127,7 +127,7 @@ func TestProvide(t *testing.T) {
 	}
 }
 
-// TestProvideWithoutCredentials answers with none before chalkd wrote any.
+// TestProvideWithoutCredentials answers with none before chalk8s registry-credentials wrote any.
 func TestProvideWithoutCredentials(t *testing.T) {
 	got, err := provide(t, filepath.Join(t.TempDir(), "missing"), "docker.io/library/busybox:1.37.0")
 	if want := `{"apiVersion":"credentialprovider.kubelet.k8s.io/v1","kind":"CredentialProviderResponse","cacheKeyType":"Registry"}`; err != nil || got != want {

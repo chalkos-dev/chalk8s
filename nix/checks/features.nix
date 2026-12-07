@@ -62,7 +62,8 @@ let
         has "nvidia"
         && lib.elem "gpu" config.chalkos.kernel.moduleGroups
         && config.chalkos.usr.links ? "local/nvidia"
-        && config.systemd.services ? chalk8s-nvidia-cdi;
+        && config.systemd.services ? chalk8s-nvidia-cdi
+        && config.chalk8s.containerd.runtimes ? nvidia;
       kubernetesGroup = lib.elem "kubernetes" config.chalkos.kernel.moduleGroups;
     };
   want = {
