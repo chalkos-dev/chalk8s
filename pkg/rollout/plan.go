@@ -237,6 +237,13 @@ func extreme(nodes []planNode, kind string, pick func(planNode) imageref.Version
 
 func apiServer(n planNode) imageref.Version { return n.api }
 
+// runsMinor reports whether a node of kind runs an API server of v's minor release.
+func runsMinor(nodes []planNode, kind string, v imageref.Version) bool {
+	return slices.ContainsFunc(nodes, func(n planNode) bool {
+		return n.kind == kind && n.api != (imageref.Version{}) && n.api.Major == v.Major && n.api.Minor == v.Minor
+	})
+}
+
 // kubeletAfter is the kubelet the node runs once the run gave it its image.
 func kubeletAfter(n planNode) imageref.Version {
 	if n.newKubelet != nil {
@@ -283,14 +290,13 @@ func checkAPIServer(nodes []planNode, next imageref.Version, allowDowngrade bool
 		}
 	}
 	if newest := extreme(nodes, ControlPlane, apiServer, true); newest != nil {
-		oldest := extreme(nodes, ControlPlane, apiServer, false)
 		switch d := newest.api.Minors(next); {
 		case d > 1:
 			return deny(MinorSkipped, "images.apiServer: %s is %d minors older than the API server %s that %s runs; a cluster's API servers may be at most one minor apart", next, d, newest.api.MinorString(), newest.name)
 		case d > 0 && !allowDowngrade:
 			return deny(DowngradeUnsupported, "images.apiServer: %s is older than the API server %s that %s runs, a minor downgrade, which etcd and the API server's storage versions do not support; pass --set k8s.allowDowngrade=true only to undo an upgrade that some control planes have not reached", next, newest.api.MinorString(), newest.name)
-		case d > 0 && oldest.api.Minors(next) > 0:
-			return deny(DowngradeUnsupported, "images.apiServer: %s is older than the API server %s that every control plane runs, a minor downgrade, which etcd and the API server's storage versions do not support; --set k8s.allowDowngrade=true only undoes an upgrade that some control planes have not reached", next, oldest.api.MinorString())
+		case d > 0 && !runsMinor(nodes, ControlPlane, next):
+			return deny(DowngradeUnsupported, "images.apiServer: %s is older than the API server %s that %s runs, a minor downgrade, which etcd and the API server's storage versions do not support, and no control plane runs %s; --set k8s.allowDowngrade=true only undoes an upgrade that some control planes have not reached", next, newest.api.MinorString(), newest.name, next.MinorString())
 		}
 	}
 	if newest := extreme(nodes, "", kubeletAfter, true); newest != nil && kubeletAfter(*newest).Minors(next) > 0 {

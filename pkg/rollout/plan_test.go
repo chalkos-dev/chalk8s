@@ -119,7 +119,13 @@ func TestPlan(t *testing.T) {
 		"two minors newer": {nodes: threeAndOne("1.37.1", "1.37.1"), named: all, tag: "v1.39.0", reason: MinorSkipped, want: "images.apiServer: v1.39.0 is 2 minors newer than the API server 1.37 that cp1 runs; a cluster's API servers may be at most one minor apart, so upgrade one minor at a time"},
 		"one minor older":  {nodes: threeAndOne("1.38.0", "1.37.1"), named: all, tag: "v1.37.5", reason: DowngradeUnsupported, want: "images.apiServer: v1.37.5 is older than the API server 1.38 that cp1 runs, a minor downgrade, which etcd and the API server's storage versions do not support; pass --set k8s.allowDowngrade=true only to undo an upgrade that some control planes have not reached"},
 		// allowDowngrade finishes a rollback that some control planes have not reached alone.
-		"one older, allowed, none behind": {nodes: threeAndOne("1.38.0", "1.37.1"), named: all, tag: "v1.37.5", downgrade: true, reason: DowngradeUnsupported, want: "that every control plane runs"},
+		"one older, allowed, none behind": {nodes: threeAndOne("1.38.0", "1.37.1"), named: all, tag: "v1.37.5", downgrade: true, reason: DowngradeUnsupported, want: "and no control plane runs 1.37"},
+		// Control planes on either side of the target, none at its minor: nothing to undo.
+		"one older, allowed, none at the target": {nodes: with(threeAndOne("1.38.0", "1.37.1"), func(n *runs) {
+			if n.name == "cp3" {
+				n.api = "1.36.4"
+			}
+		}), named: all, tag: "v1.37.5", downgrade: true, reason: DowngradeUnsupported, want: "and no control plane runs 1.37"},
 		"one older, allowed": {nodes: with(threeAndOne("1.38.0", "1.37.1"), func(n *runs) {
 			if n.name == "cp3" {
 				n.api = "1.37.5"
