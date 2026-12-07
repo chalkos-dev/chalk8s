@@ -1,4 +1,8 @@
-package kubernetes
+// Package units holds the commands of the k8s flavor's units besides the preparation: the
+// control plane's ports and etcd's directory, containerd's settings and registry hosts, and the
+// kubelet's registry credentials, each read from the node's documents below chalkos's runtime
+// directory.
+package units
 
 import (
 	"context"
@@ -11,29 +15,33 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/config/slot"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/clusterregistry"
-	"github.com/trevex/chalkos/pkg/kubernetes/translate"
-	"github.com/trevex/chalkos/pkg/tool"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/clusterregistry"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/credprovider"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/translate"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
-// Paths of the running node the units' commands write.
+// Paths of the running node the units' commands read and write.
 const (
-	// etcdDir holds etcd's data on a control plane.
-	etcdDir = "/var/lib/etcd"
-	// certsDir is containerd's config_path, which holds a directory with a hosts.toml per
+	// RunDir is chalkos's runtime directory, which holds the node's documents for its services.
+	RunDir = "/run/chalkos"
+	// EtcdDir holds etcd's data on a control plane.
+	EtcdDir = "/var/lib/etcd"
+	// CertsDir is containerd's config_path, which holds a directory with a hosts.toml per
 	// registry.
-	certsDir = "/run/containerd/certs.d"
+	CertsDir = "/run/containerd/certs.d"
 )
 
-// controlPlaneTable is the nftables table, of the inet family, that marks the control plane's
+// ControlPlaneTable is the nftables table, of the inet family, that marks the control plane's
 // ports on a control plane.
-const controlPlaneTable = "chalkos-controlplane"
+const ControlPlaneTable = "chalk8s-controlplane"
 
-// parseMark reads a packet mark bit as nft takes it, such as 0x02000000.
-func parseMark(s string) (string, error) {
+// ParseMark reads a packet mark bit as nft takes it, such as 0x02000000.
+func ParseMark(s string) (string, error) {
 	n, err := strconv.ParseUint(s, 0, 32)
 	if err != nil || n == 0 || n&(n-1) != 0 {
 		return "", fmt.Errorf("takes a packet mark bit such as 0x02000000, not %q", s)
@@ -60,16 +68,16 @@ table inet %[1]s {
     %[2]s
   }
 }
-`, controlPlaneTable, clear, mark)
+`, ControlPlaneTable, clear, mark)
 }
 
-// controlPlane makes etcdDir, readable by root alone, when the node's Node document below runDir
+// ControlPlane makes etcdDir, readable by root alone, when the node's Node document below runDir
 // makes it a control plane. With a mark, the firewall's, it also loads the table that marks the
 // control plane's ports on a control plane, and deletes the table on any other node. The NixOS
 // firewall drops what its own input chain does not accept, whatever other tables do, so the
 // table only marks the ports and the firewall accepts what carries the mark (see
-// modules/node/kubernetes/firewall.nix). Reloading the firewall leaves the table alone.
-func controlPlane(ctx context.Context, r tool.Runner, runDir, etcdDir, mark string) error {
+// modules/k8s/firewall.nix). Reloading the firewall leaves the table alone.
+func ControlPlane(ctx context.Context, r tool.Runner, runDir, etcdDir, mark string) error {
 	docs, err := slot.ReadRuntime(runDir)
 	if err != nil {
 		return err
@@ -94,10 +102,10 @@ func controlPlane(ctx context.Context, r tool.Runner, runDir, etcdDir, mark stri
 		return err
 	}
 	// A node that has no table keeps none.
-	if _, err := r.Exec(ctx, tool.Cmd{Name: "nft", Args: []string{"list", "table", "inet", controlPlaneTable}, Quiet: true}); err != nil {
+	if _, err := r.Exec(ctx, tool.Cmd{Name: "nft", Args: []string{"list", "table", "inet", ControlPlaneTable}, Quiet: true}); err != nil {
 		return nil
 	}
-	_, err = tool.Run(ctx, r, "nft", "delete", "table", "inet", controlPlaneTable)
+	_, err = tool.Run(ctx, r, "nft", "delete", "table", "inet", ControlPlaneTable)
 	return err
 }
 
@@ -138,11 +146,11 @@ func registryHosts(runDir string) (map[string]string, error) {
 	return r.HostsTOML(first), nil
 }
 
-// registryMirrors writes containerd's hosts.toml files from the node's documents below runDir to
+// RegistryMirrors writes containerd's hosts.toml files from the node's documents below runDir to
 // dir. The files go to a new directory next to dir that is swapped in for dir in one rename, so
 // containerd never reads a mix of two configs nor finds none; a document that cannot be read
 // leaves dir as it was.
-func registryMirrors(runDir, dir string) error {
+func RegistryMirrors(runDir, dir string) error {
 	parent := filepath.Dir(dir)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
@@ -176,4 +184,52 @@ func registryMirrors(runDir, dir string) error {
 		return &os.LinkError{Op: "exchange", Old: tmp, New: dir, Err: err}
 	}
 	return nil
+}
+
+// ContainerdConfig writes the containerd settings that come from the node's Cluster document
+// below runDir to file, which containerd's config imports: the pod sandbox's image. Without a
+// Cluster document the file sets nothing, and containerd keeps its own sandbox image.
+func ContainerdConfig(runDir, file string) error {
+	docs, err := slot.ReadRuntime(runDir)
+	if err != nil {
+		return err
+	}
+	pause, err := translate.SandboxImage(docs)
+	if err != nil {
+		return err
+	}
+	// containerd refuses an imported file of a newer version than its own config's, which
+	// containerd.nix sets to 4.
+	text := "version = 4\n"
+	if pause != "" {
+		text += fmt.Sprintf("\n[plugins.\"io.containerd.cri.v1.images\".pinned_images]\n  sandbox = %q\n", pause)
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	return atomicfile.WriteFile(file, []byte(text), 0o644)
+}
+
+// RegistryCredentials writes the kubelet's credential provider files into dir from the node's
+// Registry documents below runDir, with the passwords among the unit's credentials, which systemd
+// loads into the directory credentials: the unit is granted the Registry kind. The provider is
+// this program, chalk8s credential-provider.
+func RegistryCredentials(runDir, credentials, dir string) error {
+	docs, err := slot.ReadRuntime(runDir)
+	if err != nil {
+		return err
+	}
+	r, err := config.RegistriesOf(docs, slot.CredentialSecrets(credentials))
+	if err != nil {
+		return err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	logins := make([]credprovider.Login, len(r.Logins))
+	for i, l := range r.Logins {
+		logins[i] = credprovider.Login{Host: l.Host, Username: l.Username, Password: l.Password}
+	}
+	return credprovider.Write(dir, filepath.Dir(exe), logins)
 }

@@ -84,6 +84,8 @@ in
   };
 
   chalkos.storage.execPaths."/var/lib/kubelet".dev = true;
+  # The flavor's runtime files, which the preparation and the registry credentials write.
+  systemd.tmpfiles.rules = [ "d ${run} 0755 root root -" ];
 
   systemd.services.kubelet = {
     description = "Kubernetes kubelet";
@@ -91,11 +93,13 @@ in
     wants = [
       "containerd.service"
       "network-online.target"
+      "chalk8s-registry-credentials.service"
     ];
     requires = [ "chalk8s-prepare.service" ];
     after = [
       "containerd.service"
       "chalk8s-prepare.service"
+      "chalk8s-registry-credentials.service"
       "network-online.target"
     ];
     unitConfig = {
@@ -149,6 +153,8 @@ in
     {
       k8s-node = effect // {
         outputs = [ "chalk8s-cluster" ];
+        # The control plane's ports and etcd's directory are ready before the kubelet starts.
+        after = [ "controlplane-ports" ];
       };
       k8s-materials = effect // {
         when = "facts.materials != oldFacts.materials";

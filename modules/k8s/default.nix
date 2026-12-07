@@ -31,6 +31,10 @@ in
     ./cluster.nix
     ./features.nix
     ./node.nix
+    ./containerd.nix
+    ./cni.nix
+    ./firewall.nix
+    ./registries.nix
     ./secrets.nix
     ./orchestration.nix
   ];

@@ -1,5 +1,5 @@
 # The pod network the image ships. flannel connects pods across nodes with VXLAN; none leaves the
-# choice to the cluster's Addon documents. chalkd renders flannel's objects from the node's config.
+# choice to the cluster's Addon documents. chalk8s renders flannel's objects from the node's config.
 {
   config,
   lib,
@@ -7,7 +7,7 @@
   ...
 }:
 let
-  cfg = config.chalkos.cni;
+  cfg = config.chalk8s.cni;
   # The reference plugins nixpkgs builds, such as bridge and portmap.
   referencePlugins = map baseNameOf pkgs.cni-plugins.subPackages;
   # What flannel's network runs: flannel delegates to bridge with host-local addresses, portmap
@@ -20,20 +20,7 @@ let
   ];
 in
 {
-  options.chalkos.cni = {
-    provider = lib.mkOption {
-      type = lib.types.enum [
-        "flannel"
-        "none"
-      ];
-      default = "flannel";
-      description = ''
-        Pod network of an image with Kubernetes. `flannel` connects pods across nodes with
-        VXLAN, configured by the node's Flannel document; `none` installs no network, for
-        clusters whose Addon documents bring their own, and ships every CNI reference plugin
-        (see `chalkos.cni.plugins`).
-      '';
-    };
+  options.chalk8s.cni = {
     plugins = lib.mkOption {
       type = lib.types.listOf (lib.types.enum referencePlugins);
       example = [ "bandwidth" ];
@@ -49,5 +36,5 @@ in
   };
 
   # A definition rather than the option's default, so an image's definitions add to it.
-  config.chalkos.cni.plugins = if cfg.provider == "flannel" then flannelPlugins else referencePlugins;
+  config.chalk8s.cni.plugins = if cfg.provider == "flannel" then flannelPlugins else referencePlugins;
 }

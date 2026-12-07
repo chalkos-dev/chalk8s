@@ -4,6 +4,11 @@
 //	chalk8s check cluster DIR
 //	chalk8s prepare [--vxlan-rule]
 //	chalk8s vxlan-rule [FILE]
+//	chalk8s controlplane [--firewall-mark MARK]
+//	chalk8s containerd-config FILE
+//	chalk8s registry-mirrors
+//	chalk8s registry-credentials
+//	chalk8s credential-provider
 //
 // render cluster renders the output chalk8s-cluster from the documents on standard input into the
 // directory $OUT: the cluster they give on the image whose flavor facts are IMAGEFACTS, and the
@@ -12,24 +17,42 @@
 // certificates and static pods, from the cluster, the node's settings and the materials in
 // $CREDENTIALS_DIRECTORY; with --vxlan-rule it then fills the firewall's VXLAN table from them.
 // vxlan-rule fills that table from FILE, as prepare writes it, or empties it without FILE.
+// controlplane makes etcd's directory on a control plane and, with --firewall-mark, loads the
+// table that marks TCP to 6443, 2379 and 2380 with MARK there, and deletes it on a worker.
+// containerd-config writes the pod sandbox's image of the Cluster document to FILE, which
+// containerd imports. registry-mirrors writes containerd's hosts.toml of each registry the Mirror,
+// Registry and ClusterRegistry documents name. registry-credentials writes the kubelet's
+// credential provider files from the Registry documents and the passwords in
+// $CREDENTIALS_DIRECTORY, and credential-provider is the provider the kubelet runs: it reads a
+// CredentialProviderRequest on standard input and writes the response on standard output.
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"time"
 
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/credprovider"
 	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
 	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/render"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/units"
 	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/vxlan"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
 const usage = `usage:
   chalk8s render cluster IMAGEFACTS
   chalk8s check cluster DIR
   chalk8s prepare [--vxlan-rule]
-  chalk8s vxlan-rule [FILE]`
+  chalk8s vxlan-rule [FILE]
+  chalk8s controlplane [--firewall-mark MARK]
+  chalk8s containerd-config FILE
+  chalk8s registry-mirrors
+  chalk8s registry-credentials
+  chalk8s credential-provider`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -64,6 +87,24 @@ func run(args []string) error {
 			file = args[1]
 		}
 		return vxlan.Default().Apply(file)
+	case len(args) >= 1 && args[0] == "controlplane" && (len(args) == 1 || len(args) == 3 && args[1] == "--firewall-mark"):
+		var mark string
+		if len(args) == 3 {
+			m, err := units.ParseMark(args[2])
+			if err != nil {
+				return fmt.Errorf("--firewall-mark %w", err)
+			}
+			mark = m
+		}
+		return units.ControlPlane(context.Background(), tool.ExecRunner{}, units.RunDir, units.EtcdDir, mark)
+	case len(args) == 2 && args[0] == "containerd-config":
+		return units.ContainerdConfig(units.RunDir, args[1])
+	case len(args) == 1 && args[0] == "registry-mirrors":
+		return units.RegistryMirrors(units.RunDir, units.CertsDir)
+	case len(args) == 1 && args[0] == "registry-credentials":
+		return units.RegistryCredentials(units.RunDir, os.Getenv("CREDENTIALS_DIRECTORY"), kubernetes.CredentialProviderDir)
+	case len(args) == 1 && args[0] == "credential-provider":
+		return credprovider.Provide(kubernetes.CredentialProviderDir, os.Stdin, os.Stdout)
 	}
 	return errors.New(usage)
 }
