@@ -3,8 +3,8 @@ package translate
 import (
 	"fmt"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/kubernetes/clusterregistry"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/clusterregistry"
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
 // ClusterRegistry returns the ClusterRegistry among docs; ok is false without one.

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/trevex/chalkos/pkg/imageref"
+	"github.com/chalkos-dev/chalkos/pkg/imageref"
 )
 
 // Images are the images the cluster's components run from, as the Cluster document names them:

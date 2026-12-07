@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
 )
 
 // Images are the images of a cluster without flannel.
@@ -99,7 +99,7 @@ var DocumentImages = map[string]string{
 
 // NodeDoc is a Kubernetes Node document called name with the spec given as YAML.
 func NodeDoc(name, spec string) string {
-	return "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Node\nmetadata: {name: " + name + "}\nspec: " + spec + "\n"
+	return "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Node\nmetadata: {name: " + name + "}\nspec: " + spec + "\n"
 }
 
 // ClusterDoc is a Kubernetes Cluster document called name with DocumentImages unless spec names
@@ -118,7 +118,7 @@ func ClusterDoc(name, spec string) string {
 		fields = "endpoint: {endpointRef: {name: api, port: apiserver}}, " + fields
 		endpoint = EndpointDoc("api", APIEndpoint)
 	}
-	return "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: " + name + "}\n" +
+	return "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: " + name + "}\n" +
 		"spec: {" + fields + "}\n" + endpoint
 }
 

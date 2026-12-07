@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/kubetest"
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
 // TestOpenVXLAN reports a flannel cluster without vxlanSourceSubnets and suggests the prefixes of
@@ -13,11 +13,11 @@ import (
 // alone, and the subnets a node picks from.
 func TestOpenVXLAN(t *testing.T) {
 	const (
-		flannelCluster = "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: {endpointRef: {name: api, port: apiserver}}, images: {flannel: ghcr.io/flannel-io/flannel:v0.28.9}}\n"
-		dualCluster    = "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: {endpointRef: {name: api, port: apiserver}}, ipFamilies: [ipv4, ipv6], images: {flannel: ghcr.io/flannel-io/flannel:v0.28.9}}\n"
-		subnetsCluster = "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: {endpointRef: {name: api, port: apiserver}}, nodeIP: {validSubnets: [10.1.0.0/16, \"!10.1.9.0/24\"]}, images: {flannel: ghcr.io/flannel-io/flannel:v0.28.9}}\n"
-		closed         = "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Flannel\nmetadata: {name: default}\nspec: {vxlanSourceSubnets: [10.0.0.0/24]}\n"
-		emptyFlannel   = "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Flannel\nmetadata: {name: default}\nspec: {mtu: 1400}\n"
+		flannelCluster = "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: {endpointRef: {name: api, port: apiserver}}, images: {flannel: ghcr.io/flannel-io/flannel:v0.28.9}}\n"
+		dualCluster    = "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: {endpointRef: {name: api, port: apiserver}}, ipFamilies: [ipv4, ipv6], images: {flannel: ghcr.io/flannel-io/flannel:v0.28.9}}\n"
+		subnetsCluster = "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: {endpointRef: {name: api, port: apiserver}}, nodeIP: {validSubnets: [10.1.0.0/16, \"!10.1.9.0/24\"]}, images: {flannel: ghcr.io/flannel-io/flannel:v0.28.9}}\n"
+		closed         = "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Flannel\nmetadata: {name: default}\nspec: {vxlanSourceSubnets: [10.0.0.0/24]}\n"
+		emptyFlannel   = "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Flannel\nmetadata: {name: default}\nspec: {mtu: 1400}\n"
 	)
 	network := func(addresses string) string {
 		return "---\napiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: 10-uplink}\nspec: {network: {address: " + addresses + "}}\n"

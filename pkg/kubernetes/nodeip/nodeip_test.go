@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/testwait"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 func addresses(t *testing.T, list ...string) []Address {

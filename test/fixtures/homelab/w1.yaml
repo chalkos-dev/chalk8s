@@ -13,7 +13,7 @@ spec:
   format: xfs
   mountPoint: /var/lib/longhorn
 ---
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Node
 metadata: {name: default}
 spec:
@@ -21,7 +21,7 @@ spec:
   labels: {node.kubernetes.io/storage: ssd}
   taints: [{key: dedicated, value: storage, effect: NoSchedule}]
 ---
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:

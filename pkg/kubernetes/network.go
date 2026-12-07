@@ -6,8 +6,8 @@ import (
 	"net/netip"
 	"slices"
 
-	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
-	"github.com/trevex/chalkos/pkg/strs"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // validateRanges checks the ranges of family f as kubeadm does.

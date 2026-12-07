@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-const imageJSON = `{"version": "1.37.1", "cni": "flannel"}`
+const imageJSON = `{"kubernetes": "1.37.1", "cni": "flannel"}`
 
 func TestReadImage(t *testing.T) {
 	img, err := ReadImage(writeFile(t, imageJSON))
@@ -19,8 +19,8 @@ func TestReadImage(t *testing.T) {
 
 func TestParseImageRejects(t *testing.T) {
 	for name, tc := range map[string]struct{ from, to, want string }{
-		"no version":  {`"version": "1.37.1"`, `"version": ""`, "no Kubernetes version"},
-		"bad version": {`"version": "1.37.1"`, `"version": "1.37"`, `the kubelet's version: "1.37" is no version`},
+		"no version":  {`"kubernetes": "1.37.1"`, `"kubernetes": ""`, "no Kubernetes version"},
+		"bad version": {`"kubernetes": "1.37.1"`, `"kubernetes": "1.37"`, `the kubelet's version: "1.37" is no version`},
 		"unknown CNI": {`"cni": "flannel"`, `"cni": "calico"`, `unknown CNI provider "calico"`},
 	} {
 		t.Run(name, func(t *testing.T) {

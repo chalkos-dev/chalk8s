@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	// Kind is the ClusterRegistry's kind in kubernetes.chalkos.dev/v1alpha1.
+	// Kind is the ClusterRegistry's kind in k8s.chalkos.dev/v1alpha1.
 	Kind = "ClusterRegistry"
 	// DefaultPort is the port the kind's schema defaults to.
 	DefaultPort = 5000

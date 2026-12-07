@@ -20,6 +20,7 @@
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system}.extend chalkos.overlays.default;
+      chalk8s = pkgs.callPackage ./nix/packages/chalk8s.nix { };
       inherit (pkgs) lib;
       releases = import ./modules/k8s/releases.nix;
       minors = lib.attrNames releases;
@@ -60,6 +61,7 @@
         images
         // kubelets
         // {
+          inherit chalk8s;
           # Every release's kubelet: nix build .#kubelet-releases.
           kubelet-releases = pkgs.linkFarm "kubelet-releases" (
             lib.mapAttrsToList (name: path: { inherit name path; }) kubelets
@@ -76,8 +78,9 @@
         ${imageName newest "kvm"} = (chalkos.lib.testsOf images).${imageName newest "kvm"};
       }
       // import ./nix/checks {
-        inherit pkgs;
+        inherit pkgs chalk8s;
         inherit (self) outPath;
+        schemas = self.nixosConfigurations.${imageName newest "kvm"}.config.system.build.chalkosSchemas;
       };
 
       # nix run .#update-pins: after a change of a version in releases.nix, sets the hash of each

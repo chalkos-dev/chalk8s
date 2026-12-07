@@ -11,9 +11,9 @@ import (
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
 // Cluster builds and checks the cluster from the Node, Cluster and, on a flannel image, Flannel

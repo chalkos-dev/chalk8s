@@ -1,0 +1,17 @@
+{
+  "nodeName": "w1",
+  "hostname": "",
+  "nodeIPs": [],
+  "validSubnets": null,
+  "addresses": [],
+  "labels": {
+    "node.kubernetes.io/storage": "ssd"
+  },
+  "taints": [
+    {
+      "key": "dedicated",
+      "value": "storage",
+      "effect": "NoSchedule"
+    }
+  ]
+}

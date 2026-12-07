@@ -1,12 +1,11 @@
 package kubernetes
 
 import (
-	"github.com/trevex/chalkos/pkg/constants"
-	"github.com/trevex/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
 // Group is the Kubernetes flavor's API group, the domain of its reasons.
-var Group = constants.Groups["kubernetes"]
+const Group = "k8s.chalkos.dev"
 
 // The Kubernetes flavor's reasons.
 var (

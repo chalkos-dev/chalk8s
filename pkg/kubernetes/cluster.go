@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/dns"
-	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
+	"github.com/chalkos-dev/chalkos/pkg/dns"
 )
 
 // Kinds of Kubernetes nodes.

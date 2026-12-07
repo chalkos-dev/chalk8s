@@ -5,9 +5,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/identity"
-	"github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/identity"
 )
 
 // OpenVXLAN reports whether the nodes run flannel and its Flannel document gives no

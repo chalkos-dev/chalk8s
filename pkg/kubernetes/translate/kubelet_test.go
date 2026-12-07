@@ -1,19 +1,18 @@
 package translate
 
 import (
-	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/identity"
-	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
-	"github.com/trevex/chalkos/pkg/schema"
-	"github.com/trevex/chalkos/pkg/schema/schematest"
-	"github.com/trevex/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/kubetest"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/golden"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 )
 
 const minimal = `
@@ -23,15 +22,19 @@ metadata: {name: system}
 spec: {disk: {path: /dev/vda}}
 `
 
-// allSchemas combines the built-in kinds' fixture schemas with the networkd fixture.
+// schemasFixture holds the schemas of the newest release's KVM image, which the check
+// schemas-fixture keeps in step with the image.
+const schemasFixture = "test/fixtures/schemas"
+
+// allSchemas are the schemas of the image's kinds, chalkos's and the k8s flavor's.
 func allSchemas(t *testing.T) *schema.Schemas {
 	t.Helper()
-	return schematest.Load(t, schematest.Builtin, schematest.Networkd)
+	return schematest.Load(t, schemasFixture)
 }
 
 func homelabSet(t *testing.T, node string) *config.Set {
 	t.Helper()
-	f, err := os.Open("../../../test/fixtures/config/homelab/" + node + ".yaml")
+	f, err := os.Open("../../../test/fixtures/homelab/" + node + ".yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,79 +50,30 @@ func homelabSet(t *testing.T, node string) *config.Set {
 	return s
 }
 
-// identityOn translates the set into the identity of the node called name on a Kubernetes image
-// with the facts testImage of the platform given.
-func identityOn(s *config.Set, name, platform string) (identity.Identity, error) {
-	id, err := s.Identity(name, platform)
+// nodeOn is the Kubernetes settings of the node called name from the set's documents on an image
+// with the facts testImage: the cluster they build, then the node's.
+func nodeOn(s *config.Set, name string) (kubernetes.NodeSettings, error) {
+	c, err := Cluster(s.Documents(), testImage)
 	if err != nil {
-		return identity.Identity{}, err
+		return kubernetes.NodeSettings{}, fmt.Errorf("the Kubernetes cluster the documents give: %w", err)
 	}
-	if err := Translator(testImage)(s, name, &id); err != nil {
-		return identity.Identity{}, err
-	}
-	return id, nil
+	return Node(s.Documents(), name, c)
 }
 
-// goldenIdentity is the identity testdata/homelab-<node>-identity.json holds for the homelab's
-// node, which the node's documents must give.
-func goldenIdentity(t *testing.T, node string) identity.Identity {
-	t.Helper()
-	data, err := os.ReadFile("testdata/homelab-" + node + "-identity.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var id identity.Identity
-	if err := json.Unmarshal(data, &id); err != nil {
-		t.Fatal(err)
-	}
-	return id
-}
-
-func TestIdentityMatchesTheGoldenIdentity(t *testing.T) {
+// The homelab's nodes' documents give the settings of testdata/homelab-<node>-node.json.
+func TestHomelabNodes(t *testing.T) {
 	for _, node := range []string{"cp1", "w1"} {
 		t.Run(node, func(t *testing.T) {
-			want := goldenIdentity(t, node)
-			got, err := identityOn(homelabSet(t, node), node, want.Platform)
+			got, err := nodeOn(homelabSet(t, node), node)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(got.StaticAddresses(), want.StaticAddresses()) {
-				t.Errorf("static addresses = %v, want %v", got.StaticAddresses(), want.StaticAddresses())
-			}
-			if g, w := macsOf(got), macsOf(want); !reflect.DeepEqual(g, w) {
-				t.Errorf("matched MAC addresses = %v, want %v", g, w)
-			}
-			// The flavor's part compares as JSON, which json.Marshal compacts.
-			got.Network, want.Network = nil, nil
-			g, err := json.Marshal(got)
-			if err != nil {
-				t.Fatal(err)
-			}
-			w, err := json.Marshal(want)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if string(g) != string(w) {
-				t.Errorf("identity =\n%s\nwant\n%s", g, w)
-			}
+			golden.Check(t, "testdata/homelab-"+node+"-node.json", golden.JSON(t, got))
 		})
 	}
 }
 
-// macsOf returns the MAC address each network of the identity matches, by network name: the part
-// of the network map besides its addresses that Go reads.
-func macsOf(id identity.Identity) map[string]any {
-	out := map[string]any{}
-	networks, _ := id.Network["networks"].(map[string]any)
-	for name, n := range networks {
-		network, _ := n.(map[string]any)
-		match, _ := network["matchConfig"].(map[string]any)
-		out[name] = match["MACAddress"]
-	}
-	return out
-}
-
-func TestIdentityRejects(t *testing.T) {
+func TestNodeRejects(t *testing.T) {
 	noCluster := minimal + kubetest.NodeDoc("default", "{type: worker}")
 	noNode := minimal + kubetest.ClusterDoc("default", "{}")
 	for name, tc := range map[string]struct{ yaml, want string }{
@@ -131,7 +85,7 @@ func TestIdentityRejects(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := identityOn(s, "n1", ""); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if _, err := nodeOn(s, "n1"); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want one mentioning %q", err, tc.want)
 			}
 		})
@@ -155,7 +109,7 @@ func TestKubeletChecks(t *testing.T) {
 				spec = "{ipFamilies: [" + strings.Join(tc.families, ", ") + "]}"
 			}
 			s := kubernetesNodeSet(t, spec, tc.node, "")
-			_, err := identityOn(s, "n1", "")
+			_, err := nodeOn(s, "n1")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want one mentioning %q", err, tc.want)
 			}
@@ -165,7 +119,7 @@ func TestKubeletChecks(t *testing.T) {
 
 func TestNodeErrorsReadLikeNix(t *testing.T) {
 	s := kubernetesNodeSet(t, "{ipFamilies: [ipv6]}", "nodeIP: {addresses: [10.0.0.1, 10.0.0.2, 10.0.0.3]}", "")
-	_, err := identityOn(s, "n1", "")
+	_, err := nodeOn(s, "n1")
 	want := "invalid Kubernetes settings:\n" +
 		"- Node: nodeIP.addresses: more than one ipv4 address; give at most one per family\n" +
 		"- Node: nodeIP.addresses: an ipv4 address, but the cluster's ipFamilies are [ ipv6 ]"
@@ -189,38 +143,38 @@ spec:
   network: {address: [fd00::2/64]}
 `
 	s := kubernetesSet(t, "{ipFamilies: [ipv6, ipv4]}", networks)
-	id, err := identityOn(s, "n1", "")
+	id, err := nodeOn(s, "n1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := nodeOf(t, id).NodeIPs, []string{"fd00::1", "10.0.0.1"}; !reflect.DeepEqual(got, want) {
+	if got, want := id.NodeIPs, []string{"fd00::1", "10.0.0.1"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("nodeIPs = %v, want %v", got, want)
 	}
 	// Subnets that apply leave every family to be picked at boot.
 	s = kubernetesSet(t, `{nodeIP: {validSubnets: ["10.0.0.0/8"]}}`, networks)
-	if id, err = identityOn(s, "n1", ""); err != nil {
+	if id, err = nodeOn(s, "n1"); err != nil {
 		t.Fatal(err)
 	}
-	if got := nodeOf(t, id).NodeIPs; got == nil || len(got) != 0 {
+	if got := id.NodeIPs; got == nil || len(got) != 0 {
 		t.Errorf("nodeIPs = %#v, want []", got)
 	}
 }
 
 func TestSwapVolumeOnKubernetesNodeFails(t *testing.T) {
 	s := kubernetesSet(t, "{}", "---\napiVersion: storage.chalkos.dev/v1alpha1\nkind: Volume\nmetadata: {name: swap}\nspec: {size: 4G, format: swap}\n")
-	if _, err := identityOn(s, "n1", ""); err == nil || !strings.Contains(err.Error(), "swap") {
+	if _, err := nodeOn(s, "n1"); err == nil || !strings.Contains(err.Error(), "swap") {
 		t.Fatalf("err = %v", err)
 	}
 }
 
-func TestIdentityWithAnEmptyNodeUsesDefaults(t *testing.T) {
+func TestEmptyNodeUsesDefaults(t *testing.T) {
 	s := kubernetesSet(t, "{}", "")
-	id, err := identityOn(s, "n1", "kvm")
+	k, err := nodeOn(s, "n1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if k := nodeOf(t, id); id.Hostname != "n1" || k.NodeName != "n1" || k.Labels == nil || k.Taints == nil {
-		t.Errorf("identity = %+v", id)
+	if k.Hostname != "" || k.NodeName != "n1" || k.Labels == nil || k.Taints == nil || k.Addresses == nil {
+		t.Errorf("settings = %+v", k)
 	}
 }
 
@@ -229,7 +183,7 @@ func TestIdentityWithAnEmptyNodeUsesDefaults(t *testing.T) {
 func TestKubeletLabels(t *testing.T) {
 	label := func(key string) error {
 		s := kubernetesNodeSet(t, "{}", "labels: {\""+key+"\": x}", "")
-		_, err := identityOn(s, "n1", "")
+		_, err := nodeOn(s, "n1")
 		return err
 	}
 	for _, key := range []string{
@@ -268,7 +222,7 @@ func TestKubeletLabels(t *testing.T) {
 	}
 }
 
-// TestNodeValidSubnets carries a Node's own nodeIP.validSubnets into the identity, leaving every
+// TestNodeValidSubnets carries a Node's own nodeIP.validSubnets into its settings, leaving every
 // address to be picked at boot. They replace the Cluster's as a whole: an empty list takes the
 // node's static addresses in place of the cluster's subnets.
 func TestNodeValidSubnets(t *testing.T) {
@@ -282,11 +236,11 @@ func TestNodeValidSubnets(t *testing.T) {
 		"own over cluster's":   {`{nodeIP: {validSubnets: ["10.0.0.0/8"]}}`, `nodeIP: {validSubnets: ["192.168.100.0/24"]}`, []string{}, []string{"192.168.100.0/24"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			id, err := identityOn(kubernetesNodeSet(t, tc.cluster, tc.node, network), "n1", "")
+			id, err := nodeOn(kubernetesNodeSet(t, tc.cluster, tc.node, network), "n1")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if k := nodeOf(t, id); !reflect.DeepEqual(k.NodeIPs, tc.nodeIPs) || !reflect.DeepEqual(k.ValidSubnets, tc.subnets) {
+			if k := id; !reflect.DeepEqual(k.NodeIPs, tc.nodeIPs) || !reflect.DeepEqual(k.ValidSubnets, tc.subnets) {
 				t.Errorf("nodeIPs = %#v, validSubnets = %#v, want %#v and %#v", k.NodeIPs, k.ValidSubnets, tc.nodeIPs, tc.subnets)
 			}
 		})
@@ -314,7 +268,7 @@ func TestVXLANSourcesHoldTheNodesAddresses(t *testing.T) {
 		"without sources":        {"{}", `nodeIP: {addresses: [10.0.0.5]}`, "", []string{"10.0.0.5"}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			id, err := identityOn(kubernetesNodeSet(t, tc.cluster, tc.node, network+tc.flannel), "n1", "")
+			id, err := nodeOn(kubernetesNodeSet(t, tc.cluster, tc.node, network+tc.flannel), "n1")
 			if tc.refused != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.refused) {
 					t.Fatalf("err = %v, want one mentioning %q", err, tc.refused)
@@ -324,46 +278,40 @@ func TestVXLANSourcesHoldTheNodesAddresses(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := nodeOf(t, id).NodeIPs; !reflect.DeepEqual(got, tc.nodeIPs) {
+			if got := id.NodeIPs; !reflect.DeepEqual(got, tc.nodeIPs) {
 				t.Errorf("nodeIPs = %#v, want %#v", got, tc.nodeIPs)
 			}
 		})
 	}
 }
 
-// TestIdentityTakesTheNodesName derives the hostname, the Kubernetes node name and the storage
-// seed from the name the node is given, the fleet documents' name its node certificate carries, and
-// not from the Node document's name.
-func TestIdentityTakesTheNodesName(t *testing.T) {
-	const volume = "---\napiVersion: storage.chalkos.dev/v1alpha1\nkind: Volume\nmetadata: {name: fast}\nspec: {disk: {path: /dev/vdb}}\n"
-	kube := minimal + kubetest.NodeDoc("doc", "{type: worker}") +
-		kubetest.ClusterDoc("default", "{}") + volume
+// TestNodeTakesTheNodesName takes the Kubernetes node's name from the name the node is given,
+// the fleet documents' name its node certificate carries, and not from the Node document's name;
+// the hostname is the Host's, empty without one, which takes the node's name.
+func TestNodeTakesTheNodesName(t *testing.T) {
+	kube := minimal + kubetest.NodeDoc("doc", "{type: worker}") + kubetest.ClusterDoc("default", "{}")
 	s, err := config.NewSet(parseDocs(t, kube), allSchemas(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := identityOn(s, "n1", "")
+	k, err := nodeOn(s, "n1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id.Hostname != "n1" || nodeOf(t, id).NodeName != "n1" {
-		t.Errorf("hostname = %q, node name = %q, want n1 for both", id.Hostname, nodeOf(t, id).NodeName)
+	if k.Hostname != "" || k.NodeName != "n1" {
+		t.Errorf("hostname = %q, node name = %q, want none and n1", k.Hostname, k.NodeName)
 	}
-	if got, want := id.Storage.Disks["fast"].Seed, storage.UUIDOf("chalkos-seed:n1/fast"); got != want {
-		t.Errorf("seed = %s, want %s, the seed of n1", got, want)
-	}
-	// A Host's hostname names the host; the Kubernetes node keeps the node's name.
 	s, err = config.NewSet(parseDocs(t, kube+hostDoc("host1")), allSchemas(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id, err = identityOn(s, "n1", ""); err != nil {
+	if k, err = nodeOn(s, "n1"); err != nil {
 		t.Fatal(err)
 	}
-	if k := nodeOf(t, id); id.Hostname != "host1" || k.NodeName != "n1" {
-		t.Errorf("hostname = %q, node name = %q, want host1 and n1", id.Hostname, k.NodeName)
+	if k.Hostname != "host1" || k.NodeName != "n1" {
+		t.Errorf("hostname = %q, node name = %q, want host1 and n1", k.Hostname, k.NodeName)
 	}
-	if _, err := identityOn(s, "", ""); err == nil || !strings.Contains(err.Error(), "no name") {
+	if _, err := nodeOn(s, ""); err == nil || !strings.Contains(err.Error(), "no name") {
 		t.Errorf("err = %v, want a refusal of a node without a name", err)
 	}
 }
@@ -373,25 +321,15 @@ func hostDoc(hostname string) string {
 	return "---\napiVersion: chalkos.dev/v1alpha1\nkind: Host\nmetadata: {name: default}\nspec: {hostname: " + hostname + "}\n"
 }
 
-// nodeOf is the Kubernetes part of the identity id, which the test fails without.
-func nodeOf(t *testing.T, id identity.Identity) kubernetes.NodeIdentity {
-	t.Helper()
-	k, ok, err := kubernetes.NodeIdentityOf(id)
-	if !ok || err != nil {
-		t.Fatalf("the identity's Kubernetes part: %v, %v", ok, err)
-	}
-	return k
-}
-
-// TestNodeProviderID carries a Node's providerID into the identity; a Node without one leaves it
+// TestNodeProviderID carries a Node's providerID into its settings; a Node without one leaves it
 // empty.
 func TestNodeProviderID(t *testing.T) {
 	for node, want := range map[string]string{"providerID: kubevirt://w1": "kubevirt://w1", "": ""} {
-		id, err := identityOn(kubernetesNodeSet(t, "{}", node, ""), "n1", "")
+		id, err := nodeOn(kubernetesNodeSet(t, "{}", node, ""), "n1")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := nodeOf(t, id).ProviderID; got != want {
+		if got := id.ProviderID; got != want {
 			t.Errorf("%q: providerID = %q, want %q", node, got, want)
 		}
 	}
@@ -411,7 +349,7 @@ func TestNodeProviderIDIsOneKubeletArgument(t *testing.T) {
 		"double quote":      `"kubevirt://w1\"x"`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := identityOn(kubernetesNodeSet(t, "{}", "providerID: "+id, ""), "n1", "")
+			_, err := nodeOn(kubernetesNodeSet(t, "{}", "providerID: "+id, ""), "n1")
 			if err == nil || !strings.Contains(err.Error(), "Node: providerID ") || !strings.Contains(err.Error(), "cannot hold whitespace, quotes, control characters or backslashes") {
 				t.Fatalf("err = %v, want the provider ID refused", err)
 			}

@@ -3,8 +3,8 @@ package translate
 import (
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/internal/golden"
-	"github.com/trevex/chalkos/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos/pkg/golden"
 )
 
 // release stands in the golden file for the Kubernetes release of the homelab: update-pins moves

@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/clusterregistry"
-	"github.com/trevex/chalkos/pkg/strs"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/clusterregistry"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // NodeType is the spec.type of the Kubernetes Node document among docs: controlplane or worker;

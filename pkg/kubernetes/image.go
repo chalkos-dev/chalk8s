@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/trevex/chalkos/pkg/imageref"
+	"github.com/chalkos-dev/chalkos/pkg/imageref"
 )
 
 // CNI providers an image is built with.
@@ -14,12 +14,12 @@ const (
 	CNINone    = "none"
 )
 
-// Image is what a node's image fixes about Kubernetes, as /etc/chalkos/kubernetes/image.json
-// records it: the kubelet's release and the pod network it ships. The images of the control plane,
+// Image is what a node's image fixes about Kubernetes, as its flavor facts record it: the kubelet's
+// release and the pod network it ships. The images of the control plane,
 // the add-ons and the pod sandbox come from the node's config.
 type Image struct {
 	// Version is the kubelet's release, such as 1.37.1.
-	Version string `json:"version"`
+	Version string `json:"kubernetes"`
 	// CNI is the pod network the image ships: CNIFlannel or CNINone.
 	CNI string `json:"cni"`
 }
@@ -29,7 +29,7 @@ func ReadImage(path string) (Image, error) {
 	return readFile(path, ParseImage)
 }
 
-// ParseImage parses and checks an image.json.
+// ParseImage parses and checks the image's flavor facts.
 func ParseImage(data []byte) (Image, error) {
 	var img Image
 	if err := json.Unmarshal(data, &img); err != nil {

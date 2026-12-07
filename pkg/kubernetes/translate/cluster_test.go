@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/kubetest"
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
 // testImage is the facts of a flannel image.
@@ -40,7 +40,7 @@ func kubernetesNodeSet(t *testing.T, spec, node, more string) *config.Set {
 
 // flannelDoc is a Flannel document called name with the spec given as YAML.
 func flannelDoc(name, spec string) string {
-	return "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Flannel\nmetadata: {name: " + name + "}\nspec: " + spec + "\n"
+	return "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Flannel\nmetadata: {name: " + name + "}\nspec: " + spec + "\n"
 }
 
 // withoutFlannelImage drops flannel's image from the Cluster documents, as on an image without
@@ -144,7 +144,7 @@ func TestAddonObjectsInNameOrder(t *testing.T) {
 		for _, o := range objects {
 			list = append(list, "{apiVersion: v1, kind: Namespace, metadata: {name: "+o+"}}")
 		}
-		return "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Addon\nmetadata: {name: " + name + "}\nspec: {objects: [" + strings.Join(list, ", ") + "]}\n"
+		return "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Addon\nmetadata: {name: " + name + "}\nspec: {objects: [" + strings.Join(list, ", ") + "]}\n"
 	}
 	s := kubernetesSet(t, "{}", addon("b", "third")+addon("a", "first", "second"))
 	objects, err := AddonObjects(s.Documents())
@@ -160,10 +160,10 @@ func TestAddonObjectsInNameOrder(t *testing.T) {
 	}
 }
 
-// The identity's address families come from the Cluster document.
+// The node's address families come from the Cluster document.
 func TestIdentityTakesTheDocumentsFamilies(t *testing.T) {
 	s := kubernetesNodeSet(t, "{ipFamilies: [ipv6]}", "nodeIP: {addresses: [10.0.0.1]}", "")
-	_, err := identityOn(s, "n1", "")
+	_, err := nodeOn(s, "n1")
 	if err == nil || !strings.Contains(err.Error(), "an ipv4 address, but the cluster's ipFamilies are [ ipv6 ]") {
 		t.Fatalf("err = %v", err)
 	}
@@ -313,7 +313,7 @@ func TestClusterNamesTheDocument(t *testing.T) {
 // v1, would reach the API server in a spelling other code does not expect.
 func TestAddonObjectsRefuseOddAPIVersions(t *testing.T) {
 	addon := func(apiVersion string) *config.Set {
-		return kubernetesSet(t, "{}", "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Addon\nmetadata: {name: m}\n"+
+		return kubernetesSet(t, "{}", "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Addon\nmetadata: {name: m}\n"+
 			`spec: {objects: [{apiVersion: "`+apiVersion+`", kind: Secret, metadata: {name: s}, data: {k: dg==}}]}`+"\n")
 	}
 	for apiVersion, want := range map[string]string{
@@ -332,7 +332,7 @@ func TestAddonObjectsRefuseOddAPIVersions(t *testing.T) {
 
 // Addon objects keep their numbers as written, so applying them sends the same digits.
 func TestAddonObjectsKeepNumbers(t *testing.T) {
-	s := kubernetesSet(t, "{}", "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Addon\nmetadata: {name: m}\n"+
+	s := kubernetesSet(t, "{}", "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Addon\nmetadata: {name: m}\n"+
 		"spec: {objects: [{apiVersion: v1, kind: ConfigMap, metadata: {name: c}, data: {}, big: 9007199254740993, f: 1.5}]}\n")
 	objects, err := AddonObjects(s.Documents())
 	if err != nil {
@@ -363,7 +363,7 @@ func TestClusterTakesItsEndpoint(t *testing.T) {
 // The schema requires the endpoint of a Cluster document.
 func TestClusterWithoutEndpointIsInvalid(t *testing.T) {
 	docs := parseDocs(t, minimal+kubetest.NodeDoc("default", "{type: worker}")+
-		"---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: k}\nspec: {}\n")
+		"---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: k}\nspec: {}\n")
 	if _, err := config.NewSet(docs, allSchemas(t)); err == nil || !strings.Contains(err.Error(), "endpoint") {
 		t.Fatalf("err = %v, want one naming the endpoint", err)
 	}

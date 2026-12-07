@@ -4,7 +4,7 @@ metadata: {name: system}
 spec:
   disk: {path: /dev/disk/by-id/nvme-Samsung_SSD_990_PRO_2TB_S7KHNJ0W100001}
 ---
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Node
 metadata: {name: default}
 spec: {type: controlplane}
@@ -16,7 +16,7 @@ spec:
   match: {name: enp1s0}
   network: {address: [10.0.0.11/24], gateway: 10.0.0.1}
 ---
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:

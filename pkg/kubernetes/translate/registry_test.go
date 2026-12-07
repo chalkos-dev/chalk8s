@@ -8,7 +8,7 @@ import (
 
 // registryDoc is a ClusterRegistry document called cluster with the spec given as YAML.
 func registryDoc(spec string) string {
-	return "---\napiVersion: kubernetes.chalkos.dev/v1alpha1\nkind: ClusterRegistry\nmetadata: {name: cluster}\nspec: " + spec + "\n"
+	return "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: ClusterRegistry\nmetadata: {name: cluster}\nspec: " + spec + "\n"
 }
 
 // TestClusterRegistry reads the ClusterRegistry with the schema's default port, none without one,

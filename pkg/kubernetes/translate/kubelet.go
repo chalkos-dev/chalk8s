@@ -1,19 +1,17 @@
 package translate
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"net/netip"
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/flavor"
-	"github.com/trevex/chalkos/pkg/identity"
-	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
-	"github.com/trevex/chalkos/pkg/storage"
-	"github.com/trevex/chalkos/pkg/strs"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // The labels a kubelet may set on its own Node (k8s.io/kubelet's IsKubeletLabel in Kubernetes
@@ -42,15 +40,19 @@ func refusedLabel(key string) bool {
 	return in("kubernetes.io", "k8s.io") && !slices.Contains(kubeletLabels, key) && !in(kubeletLabelNamespaces...)
 }
 
-// kubelet fills in the node's Kubernetes settings from its Node document, which the cluster c
-// was built with, and refuses settings the kubelet would not start with. The errors come in this
+// Node is the Kubernetes settings of the node called name from its documents: those of its Node
+// document, which the cluster c was built with, its Host's hostname and its Network documents'
+// static addresses. It refuses settings the kubelet would not start with. The errors come in this
 // order: a provider ID that is no single kubelet argument, refused labels and swap volumes by name,
 // then the node's addresses.
-func kubelet(s *config.Set, id *identity.Identity, name string, c kubernetes.Cluster) error {
+func Node(docs config.Documents, name string, c kubernetes.Cluster) (kubernetes.NodeSettings, error) {
+	if name == "" {
+		return kubernetes.NodeSettings{}, errors.New("the node has no name")
+	}
 	var spec nodeSpec
-	if d, ok := s.One("Node"); ok {
+	if d, ok := docs.Single(API, "Node"); ok {
 		if err := d.DecodeSpec(&spec); err != nil {
-			return err
+			return kubernetes.NodeSettings{}, err
 		}
 	}
 	labels := map[string]string{}
@@ -59,15 +61,19 @@ func kubelet(s *config.Set, id *identity.Identity, name string, c kubernetes.Clu
 	for _, t := range spec.Taints {
 		taints = append(taints, kubernetes.Taint{Key: t.Key, Value: deref(t.Value), Effect: t.Effect})
 	}
-	ips, ipErrs := nodeIPs(spec, c, id.StaticAddresses())
-	errs := slices.Concat(checkProviderID(deref(spec.ProviderID)), checkLabels(spec.Labels), checkSwap(id.Storage.Volumes), ipErrs)
+	static := config.StaticAddresses(docs)
+	ips, ipErrs := nodeIPs(spec, c, static)
+	errs := slices.Concat(checkProviderID(deref(spec.ProviderID)), checkLabels(spec.Labels), checkSwap(docs), ipErrs)
 	if len(errs) > 0 {
-		return fmt.Errorf("invalid Kubernetes settings:\n- %s", strings.Join(errs, "\n- "))
+		return kubernetes.NodeSettings{}, fmt.Errorf("invalid Kubernetes settings:\n- %s", strings.Join(errs, "\n- "))
 	}
-	return id.SetFlavor(flavor.Kubernetes, kubernetes.NodeIdentity{
-		NodeName: name, NodeIPs: ips, ValidSubnets: spec.NodeIP.ValidSubnets, ProviderID: deref(spec.ProviderID),
-		Labels: labels, Taints: taints,
-	})
+	if static == nil {
+		static = []string{}
+	}
+	return kubernetes.NodeSettings{
+		NodeName: name, Hostname: config.Hostname(docs), NodeIPs: ips, ValidSubnets: spec.NodeIP.ValidSubnets,
+		Addresses: static, ProviderID: deref(spec.ProviderID), Labels: labels, Taints: taints,
+	}, nil
 }
 
 // checkProviderID refuses a provider ID that the kubelet's arguments would not carry as one
@@ -92,15 +98,21 @@ func checkLabels(labels map[string]string) []string {
 }
 
 // checkSwap refuses swap volumes, by name, which the kubelet does not run with.
-func checkSwap(volumes map[string]storage.Volume) []string {
+func checkSwap(docs config.Documents) []string {
 	var errs []string
-	for _, v := range slices.Sorted(maps.Keys(volumes)) {
-		if volumes[v].Format == "swap" {
-			errs = append(errs, fmt.Sprintf("Volume %s: a swap volume on a Kubernetes node; the kubelet refuses to run with swap (failSwapOn)", v))
+	for _, d := range docs {
+		if d.Kind != "Volume" || d.APIVersion != storageAPI {
+			continue
+		}
+		if spec, _ := d.Object["spec"].(map[string]any); spec["format"] == "swap" {
+			errs = append(errs, fmt.Sprintf("Volume %s: a swap volume on a Kubernetes node; the kubelet refuses to run with swap (failSwapOn)", d.Name))
 		}
 	}
 	return errs
 }
+
+// storageAPI is the apiVersion of chalkos's Volume documents.
+const storageAPI = "storage.chalkos.dev/v1alpha1"
 
 // nodeIPs are the addresses the node of spec registers with in the cluster c: those its Node
 // document gives, or else defaultNodeIPs of static. It also returns why they, or the subnets the

@@ -7,12 +7,10 @@ import (
 	"net/netip"
 	"slices"
 
-	"github.com/trevex/chalkos/pkg/flavor"
-	"github.com/trevex/chalkos/pkg/identity"
-	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
 )
 
-// Node is this node as its identity describes it.
+// Node is this node as its settings describe it.
 type Node struct {
 	// Name is the node's name in the cluster and in Kubernetes.
 	Name string
@@ -22,7 +20,7 @@ type Node struct {
 	// addresses of the other families at boot.
 	FixedIPs []netip.Addr
 	// IPs are the addresses the node picked at boot, one per family, the primary family's first;
-	// empty in a node read from its identity.
+	// empty in a node read from its settings.
 	IPs []netip.Addr
 	// ValidSubnets are the subnets the node picks its address from instead of its cluster's;
 	// nil uses the cluster's.
@@ -35,17 +33,22 @@ type Node struct {
 	Taints     []Taint
 }
 
-// NodeIdentity is what the node is in Kubernetes: the Kubernetes flavor's part of its identity.
-type NodeIdentity struct {
+// NodeSettings are the node's Kubernetes settings, as the output chalk8s-cluster renders them to
+// NodeFile from its documents.
+type NodeSettings struct {
 	// NodeName is the node's name in the cluster, which its Node object and kubelet
 	// certificates carry.
 	NodeName string `json:"nodeName"`
+	// Hostname is the node's host name, its Host document's; empty takes the node's name.
+	Hostname string `json:"hostname"`
 	// NodeIPs are the node's fixed addresses, at most one per address family; the node picks
 	// the addresses of the other families at boot.
 	NodeIPs []string `json:"nodeIPs"`
 	// ValidSubnets are the subnets the node picks its addresses from instead of its cluster's;
 	// nil uses the cluster's.
 	ValidSubnets []string `json:"validSubnets"`
+	// Addresses are the static addresses of the node's Network documents.
+	Addresses []string `json:"addresses"`
 	// ProviderID is the provider ID the kubelet registers the node with; empty for none.
 	ProviderID string            `json:"providerID,omitempty"`
 	Labels     map[string]string `json:"labels"`
@@ -60,34 +63,22 @@ type Taint struct {
 	Effect string `json:"effect"`
 }
 
-// NodeIdentityOf reads the Kubernetes flavor's part of the identity id and tells whether it has
-// one, which an identity on an image without Kubernetes does not.
-func NodeIdentityOf(id identity.Identity) (NodeIdentity, bool, error) {
-	var n NodeIdentity
-	ok, err := id.Flavor(flavor.Kubernetes, &n)
-	return n, ok, err
-}
-
-// ReadNode reads the node from its identity without secrets (node.json).
+// ReadNode reads the node from the file NodeFile.
 func ReadNode(path string) (Node, error) {
 	return readFile(path, ParseNode)
 }
 
-// ParseNode reads the node from its identity. IPv4-mapped addresses are stored in their IPv4
+// ParseNode reads the node from its settings. IPv4-mapped addresses are stored in their IPv4
 // form.
 func ParseNode(data []byte) (Node, error) {
-	var id identity.Identity
-	if err := json.Unmarshal(data, &id); err != nil {
-		return Node{}, fmt.Errorf("parse the identity: %w", err)
+	var k NodeSettings
+	if err := json.Unmarshal(data, &k); err != nil {
+		return Node{}, fmt.Errorf("parse the node's settings: %w", err)
 	}
-	k, ok, err := NodeIdentityOf(id)
-	if err != nil {
-		return Node{}, err
+	if k.NodeName == "" {
+		return Node{}, errors.New("the settings name no Kubernetes node")
 	}
-	if !ok || k.NodeName == "" {
-		return Node{}, errors.New("the identity names no Kubernetes node")
-	}
-	n := Node{Name: k.NodeName, Hostname: id.Hostname, ValidSubnets: k.ValidSubnets, ProviderID: k.ProviderID, Labels: k.Labels, Taints: k.Taints}
+	n := Node{Name: k.NodeName, Hostname: k.Hostname, ValidSubnets: k.ValidSubnets, ProviderID: k.ProviderID, Labels: k.Labels, Taints: k.Taints}
 	for _, s := range k.NodeIPs {
 		ip, err := netip.ParseAddr(s)
 		if err != nil || ip.Zone() != "" {
@@ -98,7 +89,7 @@ func ParseNode(data []byte) (Node, error) {
 	if _, err := nodeip.ParseFilter(n.ValidSubnets); err != nil {
 		return Node{}, err
 	}
-	for _, a := range id.StaticAddresses() {
+	for _, a := range k.Addresses {
 		if ip, err := netip.ParseAddr(a); err == nil && ip.Zone() == "" {
 			n.Addresses = append(n.Addresses, ip.Unmap())
 		}
