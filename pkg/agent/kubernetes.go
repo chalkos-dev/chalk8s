@@ -102,6 +102,8 @@ type Hooks struct {
 	// Approve approves kubelet serving certificates of cluster c with the API server at cfg until
 	// ctx ends.
 	Approve func(ctx context.Context, c k8s.Cluster, cfg *rest.Config)
+	// RestartKubelet restarts the node's kubelet.
+	RestartKubelet func(ctx context.Context) error
 }
 
 // Timing holds the waits and timeouts of the Kubernetes side. A zero field takes its default
@@ -227,6 +229,9 @@ func newSide(o Options) *side {
 	}
 	if h.APIClient == nil {
 		h.APIClient = k.ownAPIClient
+	}
+	if h.RestartKubelet == nil {
+		h.RestartKubelet = restartKubelet
 	}
 	if h.Approve == nil {
 		h.Approve = k.approveServing

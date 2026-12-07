@@ -14,6 +14,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
@@ -43,8 +44,9 @@ type kubernetesCluster struct {
 	fleet string
 	// apiPort is the host's port forwarded to cp1's API server.
 	apiPort int
-	// cs is a cluster-admin client of the cluster, once bring-up made one.
-	cs kubernetes.Interface
+	// cs is a cluster-admin client of the cluster, once bring-up made one, and cfg its config.
+	cs  kubernetes.Interface
+	cfg *rest.Config
 }
 
 // TestKubernetesCluster boots cp1, a control plane of 2048 MiB, and w1, a worker of 1024 MiB,
@@ -74,7 +76,7 @@ func TestKubernetesCluster(t *testing.T) {
 		name string
 		run  func(*testing.T)
 	}{{"bring-up", c.bringUp}, {"pods", c.pods}, {"status", c.status}, {"reboot", c.reboot},
-		{"renewals", c.renewals}, {"remove", c.remove}, {"revoke", c.revoke}} {
+		{"renewals", c.renewals}, {"rotations", c.rotations}, {"remove", c.remove}, {"revoke", c.revoke}} {
 		if !t.Run(phase.name, phase.run) {
 			return
 		}
@@ -156,6 +158,7 @@ func (c *kubernetesCluster) adminClient(t *testing.T) kubernetes.Interface {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.cfg = cfg
 	return cs
 }
 

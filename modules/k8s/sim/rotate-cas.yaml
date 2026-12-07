@@ -1,0 +1,20 @@
+# The rotation of the cluster's CAs on two control planes and a worker: the control planes take
+# each phase one at a time, each renewing its kubelet's serving certificate and restarting the
+# add-ons in its turn and counting once its components are current; the rotation pauses after the
+# accept and after the refresh with its note. Its trail is rotate-cas.golden.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: rotate-cas
+clusters:
+  - name: lab
+    config: controlplane.yaml
+    nodes:
+      - {name: cp-1}
+      - {name: cp-2}
+      - {name: w-1, config: worker.yaml}
+runs:
+  - {name: rotate, cluster: lab, kind: rotate, target: cas}
+hooks:
+  - {hook: components-current, on: cp-2, answers: ["RETRY 10s its control plane: kube-apiserver is not Ready", OK its components are current]}
+  - {hook: rotation-notes, answers: ["OK Kubeconfigs issued during the rotation trust the old Kubernetes CA besides the new one; issue them again after the finish."]}
+golden: rotate-cas.golden

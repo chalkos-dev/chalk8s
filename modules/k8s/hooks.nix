@@ -13,7 +13,9 @@
 #     rollout reads, and drain, uncordon and etcd-move-leader, which it runs, as orchestration.nix
 #     names them;
 #   - revoke, which shuts a retired name out of the cluster: the API server's admission policy
-#     refuses it and its Node is deleted.
+#     refuses it and its Node is deleted;
+#   - renew-kubelet-serving, restart-addons, reencrypt-secrets, token-secrets, encrypted-current
+#     and rotation-notes, the steps and checks of the rotations of rotations.nix.
 # The hooks run as root without capabilities, which reaches the socket, readable by root alone,
 # and hardened's sandbox allows Unix sockets.
 {
@@ -75,6 +77,22 @@ in
           role = "reader";
         }
       )
+  # The rotations' reads.
+  // lib.genAttrs [ "token-secrets" "encrypted-current" "rotation-notes" ] (
+    _:
+    chalkosLib.hook {
+      inherit program;
+      role = "reader";
+    }
+  )
+  # The rotations' steps, which change the cluster as an admin does.
+  // lib.genAttrs [ "renew-kubelet-serving" "restart-addons" "reencrypt-secrets" ] (
+    _:
+    chalkosLib.hook {
+      inherit program;
+      role = "admin";
+    }
+  )
   # A rollout's steps, which an operator runs.
   // lib.genAttrs [ "drain" "uncordon" "etcd-move-leader" ] (
     _:

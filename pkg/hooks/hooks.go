@@ -69,6 +69,12 @@ func (h *Hooks) Handlers() []hook.Handler {
 		hook.Write("uncordon", h.uncordon, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("etcd-move-leader", h.etcdMoveLeader, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("revoke", h.revoke, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Write("renew-kubelet-serving", h.renewKubeletServing, hook.Timeout(restartTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Write("restart-addons", h.restartAddons, hook.Timeout(restartTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Write("reencrypt-secrets", h.reencryptSecrets, hook.Timeout(reencryptTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Read("token-secrets", h.tokenSecrets, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Read("encrypted-current", h.encryptedCurrent, hook.Timeout(etcdStateTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Read("rotation-notes", h.rotationNotes, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
 	}
 }
 
