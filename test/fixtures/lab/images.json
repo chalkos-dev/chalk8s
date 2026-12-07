@@ -1,3 +1,4 @@
 {
-  "images/k8s-kvm": "CHALKOS_K8S_IMAGE_DIR"
+  "images/k8s-kvm": "CHALKOS_K8S_IMAGE_DIR",
+  "images/router-kvm": "CHALKOS_K8S_ROUTER_IMAGE_DIR"
 }

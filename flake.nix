@@ -128,8 +128,8 @@
       };
 
       # The checks that boot a VM and the end-to-end checks, which nix flake check leaves out and
-      # CI's labels select: nix build .#vmChecks.node, .#vmChecks.registry, .#vmChecks.bgp or
-      # .#e2e.cluster.
+      # CI's labels select: nix build .#vmChecks.node, .#vmChecks.registry, .#vmChecks.bgp,
+      # .#e2e.cluster or .#e2e.bgp.
       legacyPackages.${system} = {
         vmChecks.node = import ./nix/checks/node {
           inherit pkgs lib chalkos-k8s;
@@ -158,6 +158,19 @@
               revision = self.rev or self.dirtyRev or null;
               images = builtins.filter (i: i.name == imageName newest "kvm") imageList;
             }).${imageName newest "kvm"};
+          # chalkos-router's router image with the same OS CA, which TestKubernetesBGP peers with.
+          routerImage =
+            (chalkos.lib.mkImages {
+              osCA = ./test/fixtures/secrets/secrets.pub.json;
+              revision = self.rev or self.dirtyRev or null;
+              images = [
+                {
+                  name = "router-kvm";
+                  platform = "kvm";
+                  modules = [ chalkos-router.nixosModules.router ];
+                }
+              ];
+            }).router-kvm;
           inherit kubernetesImages;
         };
       };

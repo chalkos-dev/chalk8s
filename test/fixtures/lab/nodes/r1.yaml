@@ -1,0 +1,42 @@
+# r1's system disk and links, and its BGP: an unnumbered session with k1 on the fabric, enp0s3,
+# under BFD, which sends k1 a default route and takes its routes.
+apiVersion: storage.chalkos.dev/v1alpha1
+kind: SystemDisk
+metadata: {name: system}
+spec:
+  disk:
+    path: /dev/vda
+  encryption:
+    fallback: recovery-key
+    mode: tpm2
+  var:
+    encryption:
+      mode: tpm2
+---
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 10-uplink}
+spec:
+  match: {name: enp0s2}
+  network: {dhcp: ipv4, ipv6AcceptRA: false}
+---
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 10-fabric}
+spec:
+  match: {name: enp0s3}
+  network: {address: [192.168.101.1/24], ipv6AcceptRA: false}
+---
+apiVersion: router.chalkos.dev/v1alpha1
+kind: BGP
+metadata: {name: bgp}
+spec: {asn: 65000, routerID: 192.0.2.1}
+---
+apiVersion: router.chalkos.dev/v1alpha1
+kind: BGPPeer
+metadata: {name: k1}
+spec:
+  interface: enp0s3
+  remoteAS: external
+  bfd: true
+  families: {ipv6: {defaultOriginate: true}}
