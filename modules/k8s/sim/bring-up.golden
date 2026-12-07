@@ -1,0 +1,9 @@
+bootstrap lab on cp-1
+  materials cp-1
+  bootstrap on cp-1: OK ""
+  store     lab initialized, cluster ID 8f3a1c62d0e94b17
+  materials cp-2
+join cp-2: joined
+  materials w-1
+join w-1: joined
+bring-up done

@@ -1,30 +1,26 @@
-package kubernetes
+package agent
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net/http"
-	"os"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/chalkd/flavor"
-	k8s "github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/etcd"
-	knode "github.com/trevex/chalkos/pkg/kubernetes/node"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
+	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/etcd"
+	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
 )
-
-var _ flavor.Health = (*Plugin)(nil)
 
 // Health checks the node's part in its cluster once it holds materials: a worker's kubelet is
 // healthy and its Node registered; a bootstrapped control plane's etcd member answers, its API
-// server is ready and its kubelet healthy. A node without materials, and a control plane that is no
-// etcd member yet, leave the decision to the common checks.
-func (p *Plugin) Health(ctx context.Context) (bool, error) {
-	k := p.k
-	if _, err := os.Stat(k.state.MaterialsFact()); errors.Is(err, fs.ErrNotExist) {
+// server is ready and its kubelet healthy. decided is false for a node without materials and a
+// control plane that is no etcd member yet, which leave the decision to the boot's other checks;
+// err says why a node that decided is not healthy.
+func (a *Agent) Health(ctx context.Context) (decided bool, err error) {
+	k := a.k
+	if _, err := k.state.ReadSecrets(); errors.Is(err, knode.ErrNoMaterials) {
 		return false, nil
 	}
 	switch prep, err := readPreparation(k.state); {
@@ -38,7 +34,7 @@ func (p *Plugin) Health(ctx context.Context) (bool, error) {
 		return true, err
 	}
 	if c.Kind == k8s.KindWorker {
-		if err := p.kubeletHealthy(ctx); err != nil {
+		if err := k.kubeletHealthy(ctx); err != nil {
 			return true, err
 		}
 		if _, err := k.hooks.Node(ctx); err != nil {
@@ -56,19 +52,19 @@ func (p *Plugin) Health(ctx context.Context) (bool, error) {
 	if err != nil {
 		return true, err
 	}
-	if err := p.etcdHealthy(ctx, c, share); err != nil {
+	if err := k.etcdHealthy(ctx, c, share); err != nil {
 		return true, err
 	}
 	if !k.hooks.APIServerReady(ctx, c, share) {
 		return true, errors.New("the API server is not ready")
 	}
-	return true, p.kubeletHealthy(ctx)
+	return true, k.kubeletHealthy(ctx)
 }
 
-func (p *Plugin) kubeletHealthy(ctx context.Context) error {
+func (k *side) kubeletHealthy(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.k.o.Kubelet, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, k.o.Kubelet, nil)
 	if err != nil {
 		return err
 	}
@@ -84,8 +80,7 @@ func (p *Plugin) kubeletHealthy(ctx context.Context) error {
 }
 
 // etcdHealthy checks that the node's own etcd member answers.
-func (p *Plugin) etcdHealthy(ctx context.Context, c k8s.Cluster, share kpki.Secrets) error {
-	k := p.k
+func (k *side) etcdHealthy(ctx context.Context, c k8s.Cluster, share kpki.Secrets) error {
 	cli, err := k.dialEtcd(c, share)
 	if err != nil {
 		return fmt.Errorf("etcd: %w", err)

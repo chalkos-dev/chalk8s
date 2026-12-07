@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/pem"
+	"net/http"
 	"strings"
 	"time"
 
@@ -49,7 +50,54 @@ func New(o Options) *Hooks {
 func (h *Hooks) Handlers() []hook.Handler {
 	return []hook.Handler{
 		hook.DeliveryCheck("check-delivery", h.checkDelivery, hook.Reasons(ReasonMaterialsKind, ReasonMaterialsNode)),
+		hook.Read("facts", h.facts),
+		hook.Read("node-health", h.nodeHealth),
+		hook.Write("bootstrap", h.bootstrap, hook.Timeout(bootstrapTimeout)),
 	}
+}
+
+// agentRetry is how long a hook waits before it asks again an agent that does not answer.
+const agentRetry = 5 * time.Second
+
+// bootstrapTimeout bounds a bootstrap: etcd's start, the control plane's and the add-ons' apply.
+const bootstrapTimeout = 10 * time.Minute
+
+// facts answers the node's facts, which the descriptor reads as node.status.k8s.
+func (h *Hooks) facts(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[agent.Facts] {
+	var f agent.Facts
+	if err := agent.Ask(ctx, h.o.Socket, http.MethodGet, "/facts", &f); err != nil {
+		return hook.Retry[agent.Facts](agentRetry, "the agent does not answer: %v", err)
+	}
+	return hook.OK(f, "%s", f.Phase)
+}
+
+// nodeHealth is the node health hook of the boot's health check: OK once the agent finds the
+// node's part in its cluster healthy or leaves the decision to the boot's other checks, RETRY
+// while it is not healthy yet or the agent does not answer.
+func (h *Hooks) nodeHealth(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
+	var a agent.HealthAnswer
+	if err := agent.Ask(ctx, h.o.Socket, http.MethodGet, "/health", &a); err != nil {
+		return hook.Retry[hook.None](agentRetry, "the agent does not answer: %v", err)
+	}
+	if a.Problem != "" {
+		return hook.Retry[hook.None](agentRetry, "%s", a.Problem)
+	}
+	return hook.OK(hook.None{}, "")
+}
+
+// bootstrap initialises the cluster on the node, a control plane, and waits until its control
+// plane applied the add-ons; a node that is an etcd member already answers OK too. Its facts
+// carry the etcd cluster's ID, which chalkctl records as the cluster's. A node that cannot
+// bootstrap yet, as one whose preparation has not finished, answers RETRY.
+func (h *Hooks) bootstrap(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[agent.BootstrapAnswer] {
+	var b agent.BootstrapAnswer
+	if err := agent.Ask(ctx, h.o.Socket, http.MethodPost, "/bootstrap", &b); err != nil {
+		return hook.Retry[agent.BootstrapAnswer](agentRetry, "%v", err)
+	}
+	if b.Already {
+		return hook.OK(b, "bootstrapped already: etcd cluster %s", b.ClusterID)
+	}
+	return hook.OK(b, "etcd cluster %s; applied %d objects", b.ClusterID, b.Applied)
 }
 
 // checkDelivery checks a delivery before it changes the node. It refuses materials of another kind

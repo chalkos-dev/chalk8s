@@ -17,8 +17,8 @@ func TestMain(m *testing.M) {
 }
 
 // The program keeps the hook protocol: its description, its answers, and its handling of bad
-// requests and deadlines. Without an agent at its socket, as on a node in no cluster, a delivery
-// goes on.
+// requests and deadlines. Without an agent at its socket, a delivery goes on, and the hooks that
+// ask the agent answer RETRY.
 func TestConform(t *testing.T) {
 	hooktest.Conform(t, hooktest.Program{
 		Path: os.Args[0],
@@ -27,6 +27,9 @@ func TestConform(t *testing.T) {
 			{Hook: "check-delivery", Args: map[string]any{"apiVersion": "delivery.chalkos.dev/v1", "phase": "apply", "dryRun": false,
 				"config": nil, "running": nil, "materials": nil, "trust": map[string]any{"cluster": "", "replaced": false, "osCA": ""}, "nodeCertificate": false},
 				Want: "RESULT_OK"},
+			{Hook: "facts", Want: "RESULT_RETRY"},
+			{Hook: "node-health", Want: "RESULT_RETRY"},
+			{Hook: "bootstrap", Want: "RESULT_RETRY"},
 		},
 	})
 }

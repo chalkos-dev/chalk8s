@@ -145,3 +145,73 @@ func TestCheckDeliveryWaitsForTheAgent(t *testing.T) {
 		t.Errorf("idle: %v, want OK", got)
 	}
 }
+
+// serveAgent answers the agent's endpoints on a socket with the JSON of answers, by "METHOD path",
+// and returns the socket.
+func serveAgent(t *testing.T, answers map[string]any) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "agent.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a, ok := answers[r.Method+" "+r.URL.Path]
+		if !ok {
+			http.Error(w, `{"error": "no such endpoint"}`, http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(a)
+	}), ReadHeaderTimeout: time.Second}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { srv.Close() })
+	return path
+}
+
+// run runs the hook name without arguments on the node with the agent at socket.
+func run(t *testing.T, socket, name string) *hookv1.RunResponse {
+	t.Helper()
+	req, err := protojson.Marshal(&hookv1.ProgramRequest{ApiVersion: hook.APIVersion, Method: hookv1.ProgramRequest_METHOD_RUN, Self: "cp1",
+		Run: &hookv1.RunRequest{Hook: name, Attempt: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if status := hook.ServeIO(context.Background(), bytes.NewReader(req), &out, &errOut, New(Options{Socket: socket}).Handlers()...); status != 0 {
+		t.Fatalf("%s exited %d: %s", name, status, errOut.String())
+	}
+	var resp hookv1.ProgramResponse
+	if err := protojson.Unmarshal(out.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	return resp.GetRun()
+}
+
+// facts answers the agent's facts; bootstrap the cluster's ID, also of a node bootstrapped
+// already; node-health OK unless the agent finds a problem, which it retries.
+func TestAgentHooks(t *testing.T) {
+	socket := serveAgent(t, map[string]any{
+		"GET /facts":      map[string]any{"kind": "controlplane", "phase": "bootstrapped", "etcd": map[string]any{"voter": true, "clusterId": "8f3a1c62d0e94b17"}},
+		"GET /health":     map[string]any{"decided": true, "problem": "the API server is not ready"},
+		"POST /bootstrap": map[string]any{"applied": 19, "clusterId": "8f3a1c62d0e94b17"},
+	})
+	r := run(t, socket, "facts")
+	if !ok(r) || r.GetFacts().AsMap()["etcd"].(map[string]any)["clusterId"] != "8f3a1c62d0e94b17" {
+		t.Errorf("facts: %v", r)
+	}
+	r = run(t, socket, "bootstrap")
+	if !ok(r) || r.GetFacts().AsMap()["clusterId"] != "8f3a1c62d0e94b17" || r.GetMessage() != "etcd cluster 8f3a1c62d0e94b17; applied 19 objects" {
+		t.Errorf("bootstrap: %v", r)
+	}
+	if r := run(t, socket, "node-health"); r.GetResult() != hookv1.RunResponse_RESULT_RETRY || r.GetMessage() != "the API server is not ready" {
+		t.Errorf("node-health of a node not healthy: %v", r)
+	}
+	healthy := serveAgent(t, map[string]any{"GET /health": map[string]any{"decided": false}})
+	if r := run(t, healthy, "node-health"); !ok(r) {
+		t.Errorf("node-health of a node that leaves it to the other checks: %v", r)
+	}
+	failing := serveAgent(t, map[string]any{})
+	if r := run(t, failing, "bootstrap"); r.GetResult() != hookv1.RunResponse_RESULT_RETRY || r.GetMessage() != "no such endpoint" {
+		t.Errorf("bootstrap the agent refuses: %v", r)
+	}
+}
