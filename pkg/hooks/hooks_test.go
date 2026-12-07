@@ -22,6 +22,8 @@ import (
 
 	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
+
+	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
 )
 
 // kubeletCert is a PEM certificate for the kubelet of node.
@@ -147,6 +149,7 @@ func TestCheckDeliveryWaitsForTheAgent(t *testing.T) {
 }
 
 // serveAgent answers the agent's endpoints on a socket with the JSON of answers, by "METHOD path",
+// a *agent.Refusal as the agent refuses, a func(body) with what it makes of the request's body,
 // and returns the socket.
 func serveAgent(t *testing.T, answers map[string]any) string {
 	t.Helper()
@@ -161,6 +164,16 @@ func serveAgent(t *testing.T, answers map[string]any) string {
 			http.Error(w, `{"error": "no such endpoint"}`, http.StatusInternalServerError)
 			return
 		}
+		// A refusal is answered as the agent answers one; a function answers what it makes of the
+		// request's body.
+		switch v := a.(type) {
+		case *agent.Refusal:
+			w.WriteHeader(http.StatusConflict)
+		case func(body map[string]any) any:
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			a = v(body)
+		}
 		_ = json.NewEncoder(w).Encode(a)
 	}), ReadHeaderTimeout: time.Second}
 	go func() { _ = srv.Serve(ln) }()
@@ -171,8 +184,21 @@ func serveAgent(t *testing.T, answers map[string]any) string {
 // run runs the hook name without arguments on the node with the agent at socket.
 func run(t *testing.T, socket, name string) *hookv1.RunResponse {
 	t.Helper()
+	return runWith(t, socket, name, nil)
+}
+
+// runWith runs the hook name with the arguments on the node cp1 with the agent at socket.
+func runWith(t *testing.T, socket, name string, args map[string]any) *hookv1.RunResponse {
+	t.Helper()
+	in, err := structpb.NewStruct(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if args == nil {
+		in = nil
+	}
 	req, err := protojson.Marshal(&hookv1.ProgramRequest{ApiVersion: hook.APIVersion, Method: hookv1.ProgramRequest_METHOD_RUN, Self: "cp1",
-		Run: &hookv1.RunRequest{Hook: name, Attempt: 1}})
+		Run: &hookv1.RunRequest{Hook: name, Attempt: 1, Args: in}})
 	if err != nil {
 		t.Fatal(err)
 	}

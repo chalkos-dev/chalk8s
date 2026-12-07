@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,15 +25,14 @@ type controlPlaneNode struct {
 	share   kpki.Secrets
 }
 
-// controlPlane checks that the node is a control plane and reads its cluster, name and materials. Its
-// errors carry their codes, which callers keep rather than give one of their own.
+// controlPlane checks that the node is a control plane and reads its cluster, name and materials.
 func (k *side) controlPlane() (controlPlaneNode, error) {
 	c, err := k.cluster()
 	if err != nil {
 		return controlPlaneNode{}, err
 	}
 	if c.Kind != k8s.KindControlPlane {
-		return controlPlaneNode{}, fmt.Errorf("the node is a worker; ask a control-plane node")
+		return controlPlaneNode{}, refuse(ReasonNotControlPlane, "the node is a worker; ask a control-plane node")
 	}
 	n, err := k8s.ReadNode(k.state.NodeFile)
 	if err != nil {
@@ -57,19 +55,9 @@ func (k *side) etcdMember() (controlPlaneNode, error) {
 	case err != nil:
 		return controlPlaneNode{}, fmt.Errorf("%w", err)
 	case m != knode.MembershipBootstrapped:
-		return controlPlaneNode{}, notEtcdMemberError{}
+		return controlPlaneNode{}, refuse(ReasonNotEtcdMember, "the node is not an etcd member; ask another control-plane node")
 	}
 	return cp, nil
-}
-
-// notEtcdMemberError refuses a request that needs an etcd member, and the leave of a node that is
-// none. Its NotEtcdMember detail tells clients, such as chalkctl, to ask the next control-plane
-// node, and a client that removes the node that its leave is done. message replaces the default
-// text when set.
-type notEtcdMemberError struct{ message string }
-
-func (e notEtcdMemberError) Error() string {
-	return cmp.Or(e.message, "the node is not an etcd member; ask another control-plane node")
 }
 
 // mayBeMember reports whether the node is, or may be, an etcd member: it was bootstrapped, or it
@@ -170,10 +158,10 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 	answered, err := cli.OneCluster(rctx, endpoints)
 	cancel()
 	if _, ok := errors.AsType[*etcd.SplitError](err); ok {
-		return fmt.Errorf("%w", err)
+		return refuse(ReasonEtcdSplit, "%v", err)
 	}
 	if err != nil {
-		return fmt.Errorf("%w", err)
+		return err
 	}
 	cli.SetEndpoints(answered...)
 	rctx, cancel = k.etcdRequest(ctx)
@@ -190,13 +178,13 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 		// A bootstrapped node leaves through the other members alone only when forced: its own
 		// member may be healthy but cut off, or unable to run, as without its pinned address.
 		if bootstrapped && !force && !slices.Contains(answered, k.localEtcd(c)) {
-			return fmt.Errorf("this node's etcd member %s does not answer at %s; pass --through-others to remove it through the other members, as when the node lost its pinned address", self, k.localEtcd(c))
+			return refuse(ReasonMemberSilent, "this node's etcd member %s does not answer at %s; pass --through-others to remove it through the other members, as when the node lost its pinned address", self, k.localEtcd(c))
 		}
 		rctx, cancel := k.etcdRequest(ctx)
 		err := etcd.CheckQuorum(members, cli.Health(rctx, members), self.ID)
 		cancel()
 		if err != nil {
-			return fmt.Errorf("%w", err)
+			return refuse(ReasonQuorum, "%v", err)
 		}
 		// The other voters remove the member: this one stops once it is removed.
 		var others []string
@@ -228,13 +216,13 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 		stop()
 	}
 	restart = false
-	return k.finishLeave(ctx, c)
+	return k.finishLeave(ctx, c, name)
 }
 
 // finishLeave runs the local steps of a leave once etcd has no member of the node: it marks the
 // node as left, stops its control plane and etcd, and deletes what the membership left behind.
 // The caller holds the membership lock.
-func (k *side) finishLeave(ctx context.Context, c k8s.Cluster) error {
+func (k *side) finishLeave(ctx context.Context, c k8s.Cluster, node string) error {
 	// A renewal of the control plane's certificates renders the static pods while it holds this
 	// lock: it ends first, and none renders them once the node is marked as left.
 	unlock, err := k.state.LockPKI(ctx)
@@ -250,7 +238,7 @@ func (k *side) finishLeave(ctx context.Context, c k8s.Cluster) error {
 		return fmt.Errorf("the node left etcd, but stopping its control plane failed: %w", err)
 	}
 	if err := k.hooks.EtcdStopped(ctx, c); err != nil {
-		return fmt.Errorf("the node left etcd, but its etcd did not stop: %w; its data stays in %s until chalkctl etcd leave runs again", err, k.state.EtcdData)
+		return fmt.Errorf("the node left etcd, but its etcd did not stop: %w; its data stays in %s until chalkctl k8s etcd-leave --node %s runs again", err, k.state.EtcdData, node)
 	}
 	if err := k.state.RemoveEtcdData(); err != nil {
 		return fmt.Errorf("the node left etcd, but deleting its etcd data failed: %w", err)

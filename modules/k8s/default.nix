@@ -38,6 +38,7 @@ in
     ./firewall.nix
     ./registries.nix
     ./secrets.nix
+    ./operations.nix
     ./orchestration.nix
   ];
 

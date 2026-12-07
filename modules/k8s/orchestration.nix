@@ -17,6 +17,7 @@ in
 {
   chalkos.orchestration = {
     facts = hooks.facts;
+    status.hook = hooks.status;
     roles.coordinator = cel ''node.config.documents.exists(d, d.kind == "Node" && d.spec.type == "controlplane")'';
     health.node = [ hooks.node-health ];
     bootstrap = {

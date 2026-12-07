@@ -4,7 +4,11 @@
 #     keeps a delivery waiting while the agent adds the node's etcd member;
 #   - facts, the node's facts the descriptor reads as node.status.k8s;
 #   - node-health, the boot's health check of the node's part in its cluster;
-#   - bootstrap, which initialises the cluster on its first control plane.
+#   - bootstrap, which initialises the cluster on its first control plane;
+#   - status, the node's section of chalkctl status and its tab on the console;
+#   - etcd-members, etcd-leave and etcd-remove-member, which list the members of the node's etcd
+#     cluster, take the node out of it and remove another member, as the operations of
+#     operations.nix run them.
 # The hooks run as root without capabilities, which reaches the socket, readable by root alone,
 # and hardened's sandbox allows Unix sockets.
 {
@@ -31,6 +35,23 @@ in
     };
     # It starts a cluster, which the operator who brings it up does.
     bootstrap = chalkosLib.hook {
+      inherit program;
+      role = "admin";
+    };
+    status = chalkosLib.hook {
+      inherit program;
+      role = "reader";
+    };
+    etcd-members = chalkosLib.hook {
+      inherit program;
+      role = "reader";
+    };
+    # They change the cluster's etcd, which an admin does.
+    etcd-leave = chalkosLib.hook {
+      inherit program;
+      role = "admin";
+    };
+    etcd-remove-member = chalkosLib.hook {
       inherit program;
       role = "admin";
     };

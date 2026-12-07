@@ -20,7 +20,9 @@ The flavor is being rebuilt, one feature per pull request. This is what the repo
 | containerd and the CNI (flannel or none), the control plane's ports and the VXLAN rule, the registry mirrors, and the kubelet's registry credentials and credential provider | rebuilt |
 | The agent: `chalkos-k8s agent` (the control plane's loop with the add-ons and the serving-certificate approver, the control-plane certificates' renewal, the join and the bootstrap) and `chalkos-k8s vip`, their units and grants, node certificate renewal through `renewVia` | rebuilt |
 | The delivery check: `check-delivery` of `chalkos-k8s-hooks`, which refuses materials meant for another kind of node or another node, and waits while the agent joins etcd | rebuilt |
-| Bring-up, status and operations, the rollout, renewals and revocation, rotations, the cluster registry, BGP | still in `frozen/` |
+| Bring-up: `chalkctl config apply` bootstraps the first control plane and joins the other nodes through the descriptor's `bootstrap` and `join` | rebuilt |
+| Status and etcd operations: the `status` hook's section of `chalkctl status`, and `chalkctl k8s etcd-members`, `etcd-leave` and `etcd-remove-member` | rebuilt |
+| The `kubeconfig` operation, the rollout, renewals and revocation, rotations, the cluster registry, BGP | still in `frozen/` |
 
 `frozen/` holds the flavor as it was inside chalkos, at trevex/chalkos `c6cc34db`. It has a
 `go.mod` of its own, so the root module leaves it out, and it does not build. Each port moves the

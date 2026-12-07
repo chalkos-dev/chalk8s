@@ -50,7 +50,7 @@ func (s State) pickAddresses(c kubernetes.Cluster, n kubernetes.Node, resolve Re
 		err = fmt.Errorf("%w, %v after %s", err, timeout, addressesTarget)
 	}
 	if _, ok := errors.AsType[*nodeip.PinnedError](err); ok {
-		return nil, fmt.Errorf("%w; restore it, or remove the node's etcd member with chalkctl etcd remove-member %s and reinstall the node", err, n.Name)
+		return nil, fmt.Errorf("%w; restore it, or remove the node's etcd member with chalkctl k8s etcd-remove-member --member %s and reinstall the node", err, n.Name)
 	}
 	if err != nil {
 		return nil, err

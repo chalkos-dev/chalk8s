@@ -487,7 +487,7 @@ func TestPreparePinned(t *testing.T) {
 	}
 
 	err = s.Prepare(now, onNode("192.168.100.5"), nil)
-	want := "pinned address 192.168.100.11 is not present, 5m0s after chalkos-node-addresses.target; restore it, or remove the node's etcd member with chalkctl etcd remove-member cp1 and reinstall the node"
+	want := "pinned address 192.168.100.11 is not present, 5m0s after chalkos-node-addresses.target; restore it, or remove the node's etcd member with chalkctl k8s etcd-remove-member --member cp1 and reinstall the node"
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v, want %s", err, want)
 	}
