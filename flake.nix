@@ -1,0 +1,117 @@
+{
+  description = "chalk8s: the Kubernetes flavor of chalkos, a network OS built from NixOS modules";
+
+  # chalkos pinned to a commit of its main branch, and its nixpkgs, which chalk8s's images and
+  # programs build with. chalknos, the router flavor, pinned to a release: its FRR module and its
+  # Go packages of FRR's config and status serve the BGP of chalk8s, on the same chalkos. go.mod
+  # requires the same versions once a package of chalk8s imports them; they move together.
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/7559f05d5eb3a3a0feed37da06b25bd68943242a";
+  inputs.chalknos.url = "github:chalkos-dev/chalknos/v0.4.0";
+  inputs.chalknos.inputs.chalkos.follows = "chalkos";
+  inputs.nixpkgs.follows = "chalkos/nixpkgs";
+
+  outputs =
+    {
+      self,
+      chalkos,
+      nixpkgs,
+      ...
+    }:
+    let
+      system = "x86_64-linux";
+      pkgs = nixpkgs.legacyPackages.${system}.extend chalkos.overlays.default;
+      inherit (pkgs) lib;
+      releases = import ./modules/k8s/releases.nix;
+      minors = lib.attrNames releases;
+      newest = lib.last (lib.sort lib.versionOlder minors);
+      # The images of every Kubernetes minor of releases.nix and every platform, such as
+      # k8s-1-37-kvm: an image's name takes no dot.
+      imageName = minor: platform: "k8s-${lib.replaceStrings [ "." ] [ "-" ] minor}-${platform}";
+      platforms = [
+        "kvm"
+        "metal"
+      ];
+      images = chalkos.lib.mkImages {
+        revision = self.rev or self.dirtyRev or null;
+        images = lib.concatMap (
+          minor:
+          map (platform: {
+            name = imageName minor platform;
+            inherit platform;
+            modules = [
+              self.nixosModules.k8s
+              { chalk8s.version = minor; }
+            ];
+          }) platforms
+        ) minors;
+      };
+      # The kubelet of each release, built from its source, such as kubelet-1-37.
+      kubelets = lib.mapAttrs' (
+        minor: r:
+        lib.nameValuePair "kubelet-${lib.replaceStrings [ "." ] [ "-" ] minor}" (
+          pkgs.callPackage ./modules/k8s/kubelet.nix { inherit (r) version hash; }
+        )
+      ) releases;
+    in
+    {
+      nixosModules.k8s = ./modules/k8s;
+
+      packages.${system} =
+        images
+        // kubelets
+        // {
+          # Every release's kubelet: nix build .#kubelet-releases.
+          kubelet-releases = pkgs.linkFarm "kubelet-releases" (
+            lib.mapAttrsToList (name: path: { inherit name path; }) kubelets
+          );
+        };
+
+      # The image's evaluated NixOS system, whose parts build on their own, such as its schemas:
+      # nix build .#nixosConfigurations.k8s-1-37-kvm.config.system.build.chalkosSchemas
+      nixosConfigurations = chalkos.lib.nixosOf images;
+
+      # nix flake check: the tests of the newest minor's KVM image, which every image shares, and
+      # the lint.
+      checks.${system} = {
+        ${imageName newest "kvm"} = (chalkos.lib.testsOf images).${imageName newest "kvm"};
+      }
+      // import ./nix/checks {
+        inherit pkgs;
+        inherit (self) outPath;
+      };
+
+      # nix run .#update-pins: after a change of a version in releases.nix, sets the hash of each
+      # release's source.
+      apps.${system}.update-pins = {
+        type = "app";
+        program = lib.getExe (
+          pkgs.writeShellApplication {
+            name = "update-pins";
+            runtimeInputs = [
+              pkgs.jq
+              pkgs.nix
+            ];
+            text = builtins.readFile ./nix/update-pins.sh;
+          }
+        );
+      };
+
+      # The checks that boot a VM and the end-to-end checks, which nix flake check leaves out and
+      # CI's labels select: none yet.
+      legacyPackages.${system} = {
+        vmChecks = { };
+        e2e = { };
+      };
+
+      devShells.${system}.default = pkgs.mkShell {
+        packages = [
+          pkgs.chalkos.go
+          pkgs.chalkos.go.tools.gopls.latest
+          pkgs.nixfmt
+          pkgs.deadnix
+        ];
+      };
+
+      formatter.${system} = pkgs.nixfmt-tree;
+    };
+}
