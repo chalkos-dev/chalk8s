@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -424,10 +425,11 @@ func (cli *Client) handOffBefore(ctx context.Context, members []Member, unhealth
 	}
 }
 
-// Find returns the member with the name or, given in hex, the ID.
+// Find returns the member with the name or, given in hex with or without leading zeros, the ID.
 func Find(members []Member, nameOrID string) (Member, error) {
+	id, idErr := strconv.ParseUint(nameOrID, 16, 64)
 	for _, m := range members {
-		if m.Name == nameOrID || fmt.Sprintf("%x", m.ID) == strings.ToLower(nameOrID) {
+		if m.Name == nameOrID || idErr == nil && m.ID == id {
 			return m, nil
 		}
 	}

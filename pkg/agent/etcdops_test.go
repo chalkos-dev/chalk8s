@@ -534,3 +534,15 @@ func TestRemoveError(t *testing.T) {
 		}
 	}
 }
+
+// A member's ID is listed in hex without leading zeros, as the agent's other messages print it
+// and etcd.Find takes it.
+func TestMemberIDHex(t *testing.T) {
+	m := memberOf(etcd.Member{ID: 0x0bcdef0123456789, Name: "cp2"}, nil, 0)
+	if m.ID != "bcdef0123456789" {
+		t.Errorf("ID = %q", m.ID)
+	}
+	if found, err := etcd.Find([]etcd.Member{{ID: 0x0bcdef0123456789, Name: "cp2"}}, m.ID); err != nil || found.Name != "cp2" {
+		t.Errorf("Find(%q) = %+v, %v", m.ID, found, err)
+	}
+}

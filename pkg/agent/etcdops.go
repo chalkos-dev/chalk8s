@@ -71,7 +71,7 @@ type EtcdMember struct {
 }
 
 func memberOf(m etcd.Member, unhealthy error, leader uint64) EtcdMember {
-	e := EtcdMember{Name: m.Name, ID: fmt.Sprintf("%016x", m.ID), PeerURLs: m.PeerURLs, Learner: m.Learner, Leader: m.ID == leader}
+	e := EtcdMember{Name: m.Name, ID: fmt.Sprintf("%x", m.ID), PeerURLs: m.PeerURLs, Learner: m.Learner, Leader: m.ID == leader}
 	if e.PeerURLs == nil {
 		e.PeerURLs = []string{}
 	}

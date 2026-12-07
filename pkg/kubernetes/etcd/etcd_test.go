@@ -338,9 +338,14 @@ func TestRemove(t *testing.T) {
 	}
 }
 
+// Find takes a member's name, or its ID in hex with or without leading zeros, as etcdctl's
+// %016x prints it and %x does.
 func TestFind(t *testing.T) {
-	list := []Member{{ID: 0xabc, Name: "cp1"}, {ID: 0xdef}}
-	for query, want := range map[string]uint64{"cp1": 0xabc, "abc": 0xabc, "DEF": 0xdef} {
+	list := []Member{{ID: 0xabc, Name: "cp1"}, {ID: 0xdef}, {ID: 0x0bcdef0123456789, Name: "cp2"}}
+	for query, want := range map[string]uint64{
+		"cp1": 0xabc, "abc": 0xabc, "DEF": 0xdef,
+		"bcdef0123456789": 0x0bcdef0123456789, "0bcdef0123456789": 0x0bcdef0123456789,
+	} {
 		if m, err := Find(list, query); err != nil || m.ID != want {
 			t.Errorf("Find(%q) = %+v, %v", query, m, err)
 		}
