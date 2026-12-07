@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 )
 
 // The agent's socket says a delivery should wait while the node adds its etcd member, and not

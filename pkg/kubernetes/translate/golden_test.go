@@ -3,7 +3,7 @@ package translate
 import (
 	"testing"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 	"github.com/chalkos-dev/chalkos/pkg/golden"
 )
 

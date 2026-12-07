@@ -17,7 +17,7 @@
       {
         "name": "k8s-certs",
         "hostPath": {
-          "path": "/run/chalk8s/pki",
+          "path": "/run/k8s/pki",
           "type": "Directory"
         }
       }

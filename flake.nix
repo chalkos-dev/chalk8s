@@ -1,13 +1,14 @@
 {
-  description = "chalk8s: the Kubernetes flavor of chalkos, a network OS built from NixOS modules";
+  description = "chalkos-k8s: the Kubernetes flavor of chalkos, a network OS built from NixOS modules";
 
-  # chalkos pinned to a commit of its main branch, and its nixpkgs, which chalk8s's images and
-  # programs build with. chalknos, the router flavor, pinned to a release: its FRR module and its
-  # Go packages of FRR's config and status serve the BGP of chalk8s, on the same chalkos. go.mod
-  # requires the same versions once a package of chalk8s imports them; they move together.
+  # chalkos pinned to a commit of its main branch, and its nixpkgs, which chalkos-k8s's images and
+  # programs build with. chalkos-router, the router flavor, pinned to a release: its FRR module and
+  # its Go packages of FRR's config and status serve the BGP of chalkos-k8s, on the same chalkos.
+  # go.mod requires the same versions once a package of chalkos-k8s imports them; they move
+  # together.
   inputs.chalkos.url = "github:chalkos-dev/chalkos/f7279f2c3466b93d30c190790ad9905b2f21482a";
-  inputs.chalknos.url = "github:chalkos-dev/chalknos/v0.4.0";
-  inputs.chalknos.inputs.chalkos.follows = "chalkos";
+  inputs.chalkos-router.url = "github:chalkos-dev/chalkos-router/v0.4.0";
+  inputs.chalkos-router.inputs.chalkos.follows = "chalkos";
   inputs.nixpkgs.follows = "chalkos/nixpkgs";
 
   outputs =
@@ -20,8 +21,8 @@
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system}.extend chalkos.overlays.default;
-      chalk8s = pkgs.callPackage ./nix/packages/chalk8s.nix { };
-      chalk8s-hooks = pkgs.callPackage ./nix/packages/chalk8s-hooks.nix { };
+      chalkos-k8s = pkgs.callPackage ./nix/packages/chalkos-k8s.nix { };
+      chalkos-k8s-hooks = pkgs.callPackage ./nix/packages/chalkos-k8s-hooks.nix { };
       inherit (pkgs) lib;
       releases = import ./modules/k8s/releases.nix;
       minors = lib.attrNames releases;
@@ -41,7 +42,7 @@
           inherit platform;
           modules = [
             self.nixosModules.k8s
-            { chalk8s.version = minor; }
+            { chalkos.k8s.version = minor; }
           ];
         }) platforms
       ) minors;
@@ -69,7 +70,7 @@
         images
         // kubelets
         // {
-          inherit chalk8s chalk8s-hooks;
+          inherit chalkos-k8s chalkos-k8s-hooks;
           # Every release's kubelet: nix build .#kubelet-releases.
           kubelet-releases = pkgs.linkFarm "kubelet-releases" (
             lib.mapAttrsToList (name: path: { inherit name path; }) kubelets
@@ -86,7 +87,7 @@
         ${imageName newest "kvm"} = (chalkos.lib.testsOf images).${imageName newest "kvm"};
       }
       // import ./nix/checks {
-        inherit pkgs chalk8s;
+        inherit pkgs chalkos-k8s;
         inherit (self) outPath;
         schemas = self.nixosConfigurations.${imageName newest "kvm"}.config.system.build.chalkosSchemas;
       }
@@ -122,7 +123,7 @@
       # CI's labels select: nix build .#vmChecks.node or nix build .#e2e.cluster.
       legacyPackages.${system} = {
         vmChecks.node = import ./nix/checks/node {
-          inherit pkgs lib chalk8s;
+          inherit pkgs lib chalkos-k8s;
           nixos = self.nixosConfigurations.${imageName newest "kvm"};
           images = kubernetesImages;
         };
@@ -130,7 +131,7 @@
           inherit
             pkgs
             chalkos
-            chalk8s
+            chalkos-k8s
             ;
           # The newest minor's KVM image, with the test secrets' OS CA, which the e2e tests
           # install the nodes with.

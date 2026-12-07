@@ -12,8 +12,8 @@ import (
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/client-go/kubernetes"
 
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/manifests"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/manifests"
 )
 
 // ControlPlanePod is a static pod of the control plane as its mirror pod shows it: its component,

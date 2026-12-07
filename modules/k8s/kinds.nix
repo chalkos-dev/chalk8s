@@ -16,7 +16,7 @@ let
   inherit (lib) mkOption types;
   inherit (chalkosLib) cel;
   inherit (k8sTypes) group;
-  flannel = config.chalk8s.cni.provider == "flannel";
+  flannel = config.chalkos.k8s.cni.provider == "flannel";
   inherit (chalkosLib.internal.kindTypes) versionedImageReference;
   inherit (chalkosLib.types)
     address
@@ -65,7 +65,7 @@ let
     mkOption {
       type = types.attrsOf types.str;
       default = { };
-      description = "Extra flags of ${component}, named without the leading dashes with letters, digits, `_`, `.` and `-`, starting with a letter or digit; they override chalk8s's own, except the flags chalk8s protects, which are refused.${note}";
+      description = "Extra flags of ${component}, named without the leading dashes with letters, digits, `_`, `.` and `-`, starting with a letter or digit; they override chalkos-k8s's own, except the flags chalkos-k8s protects, which are refused.${note}";
     };
   taint = types.submodule {
     options = {
@@ -419,7 +419,7 @@ in
           };
           extraArgs = {
             etcd = flags "etcd" "";
-            kube-apiserver = flags "the API server" " Every flag chalk8s sets on the API server is protected except `kubelet-preferred-address-types`, `profiling` and `tls-min-version`. `enable-admission-plugins` adds to chalk8s's plugins, and `disable-admission-plugins` must not name `NodeRestriction` or `ValidatingAdmissionPolicy`.";
+            kube-apiserver = flags "the API server" " Every flag chalkos-k8s sets on the API server is protected except `kubelet-preferred-address-types`, `profiling` and `tls-min-version`. `enable-admission-plugins` adds to chalkos-k8s's plugins, and `disable-admission-plugins` must not name `NodeRestriction` or `ValidatingAdmissionPolicy`.";
             kube-controller-manager = flags "the controller-manager" "";
             kube-scheduler = flags "the scheduler" "";
           };
@@ -434,7 +434,7 @@ in
         spec.objects = mkOption {
           type = types.listOf embeddedObject;
           default = [ ];
-          description = "Kubernetes objects the control planes apply as they are with server-side apply after chalk8s's own, in this order; the objects of several Addon documents in the order of their names. A worker applies none.";
+          description = "Kubernetes objects the control planes apply as they are with server-side apply after chalkos-k8s's own, in this order; the objects of several Addon documents in the order of their names. A worker applies none.";
         };
       };
       Flannel = lib.mkIf flannel (

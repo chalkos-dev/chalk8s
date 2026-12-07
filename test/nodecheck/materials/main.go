@@ -1,5 +1,5 @@
 // materials writes, for the VM check node, the materials a control plane of a new cluster holds,
-// as chalkd grants them to chalk8s-prepare: the files of its credentials directory, each
+// as chalkd grants them to k8s-prepare: the files of its credentials directory, each
 // material_<name>.<file>. It generates a secrets file with a cluster lab of the k8s images'
 // declarations and cuts the share of the node named on the command line, a coordinator.
 //
@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets/k8ssecretstest"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets/k8ssecretstest"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"

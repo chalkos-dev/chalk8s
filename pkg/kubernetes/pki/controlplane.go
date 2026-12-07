@@ -5,14 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets"
 	"net"
 	"net/netip"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/nodeip"
 	"github.com/chalkos-dev/chalkos/pkg/dns"
 )
 

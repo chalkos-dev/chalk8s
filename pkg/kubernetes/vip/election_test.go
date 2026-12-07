@@ -11,8 +11,8 @@ import (
 
 	clientv3 "go.etcd.io/etcd/client/v3"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/etcd"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/etcd/etcdtest"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd/etcdtest"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/poll"
 	"github.com/chalkos-dev/chalkos/pkg/testwait"

@@ -8,7 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets"
 	"io/fs"
 	"slices"
 	"strings"
@@ -16,7 +16,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/util/validation"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )

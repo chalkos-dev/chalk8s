@@ -18,8 +18,8 @@ import (
 
 	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets"
-	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets"
+	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
 
 // clusterLab is the metadata.name of cluster-lab.yaml, by which chalklab keys the lab's state
@@ -55,7 +55,7 @@ type kubernetesCluster struct {
 // failed phase stops the rest. The nodes pull every container image from a registry the test
 // serves, which chalklab forwards to 10.0.2.100:5000 on their user-mode NICs.
 func TestKubernetesCluster(t *testing.T) {
-	labtest.RequireEnv(t, "CHALKLAB_CHALKLAB", "CHALKLAB_CHALKCTL", "CHALKLAB_SECRETS", "CHALKLAB_FIXTURES", "CHALK8S_IMAGE_DIR", "CHALKLAB_K8S_IMAGES")
+	labtest.RequireEnv(t, "CHALKLAB_CHALKLAB", "CHALKLAB_CHALKCTL", "CHALKLAB_SECRETS", "CHALKLAB_FIXTURES", "CHALKOS_K8S_IMAGE_DIR", "CHALKLAB_K8S_IMAGES")
 	dir := labtest.VMDir(t)
 	writableSecrets(t, dir)
 	forward := registryGuest + "=" + startRegistry(t)

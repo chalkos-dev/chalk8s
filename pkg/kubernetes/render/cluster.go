@@ -9,8 +9,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/translate"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/translate"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
@@ -44,7 +44,7 @@ func ReadInput(r io.Reader) (Input, error) {
 	return in, nil
 }
 
-// Cluster writes the output chalk8s-cluster into out: cluster.json, the cluster the documents
+// Cluster writes the output k8s-cluster into out: cluster.json, the cluster the documents
 // give on the image whose flavor facts are at imageFacts, and node.json, the node's Kubernetes
 // settings. Documents without a Node and a Cluster give no files: the node is in no cluster. It
 // refuses documents that give one without the other, no valid cluster, or settings the kubelet
@@ -79,7 +79,7 @@ func Cluster(in Input, imageFacts, out string) error {
 	return nil
 }
 
-// CheckCluster checks the output chalk8s-cluster in out: the cluster and the node's settings parse
+// CheckCluster checks the output k8s-cluster in out: the cluster and the node's settings parse
 // and hold together, as the units that read them check them. An empty output, of a node in no
 // cluster, passes.
 func CheckCluster(out string) error {

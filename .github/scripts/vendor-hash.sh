@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Sets the vendorHash of nix/packages/chalk8s.nix to the hash of the Go modules go.mod and go.sum
-# now require: it builds the package with an empty hash and takes the hash Nix reports.
+# Sets the vendorHash of nix/packages/chalkos-k8s.nix to the hash of the Go modules go.mod and
+# go.sum now require: it builds the package with an empty hash and takes the hash Nix reports.
 set -euo pipefail
-file=nix/packages/chalk8s.nix
+file=nix/packages/chalkos-k8s.nix
 sed -i -E 's#vendorHash = "sha256-[^"]*";#vendorHash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";#' "$file"
-log=$(nix build --no-link .#chalk8s 2>&1 || true)
+log=$(nix build --no-link .#chalkos-k8s 2>&1 || true)
 hash=$(sed -nE 's/^[[:space:]]*got:[[:space:]]*(sha256-[A-Za-z0-9+\/=]+)$/\1/p' <<<"$log" | head -n 1)
 if [ -z "$hash" ]; then
   git checkout -- "$file"

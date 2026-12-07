@@ -1,7 +1,7 @@
-// Package agent is the k8s flavor's node agent, chalk8s agent: on a control plane it runs the
+// Package agent is the k8s flavor's node agent, chalkos-k8s agent: on a control plane it runs the
 // control plane's loop, which applies chalkos's add-ons and the Addon documents and approves the
 // kubelets' serving certificates, renews the control plane's certificates and, until the node is
-// an etcd member, joins it to the cluster. chalk8s vip runs the VIP election beside it.
+// an etcd member, joins it to the cluster. chalkos-k8s vip runs the VIP election beside it.
 package agent
 
 import (
@@ -9,7 +9,7 @@ import (
 	"errors"
 	"log"
 
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 )
 
 // Agent is the node's Kubernetes side, as the flavor's service runs it.

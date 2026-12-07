@@ -4,7 +4,7 @@
 
 releases=modules/k8s/releases.nix
 if [[ ! -f $releases ]]; then
-  echo "error: update-pins runs in the root of the chalk8s repository" >&2
+  echo "error: update-pins runs in the root of the chalkos-k8s repository" >&2
   exit 1
 fi
 work=$(mktemp -d)

@@ -2,7 +2,7 @@
 # encryption key, which chalkctl generates per cluster, and the kubelet client certificate issued
 # for each worker. Control-plane nodes receive every material with its key and the node CA, with
 # which they renew node certificates; workers receive the certificates of the Kubernetes and kubelet
-# serving CAs and their kubelet's certificate. node.nix grants them to chalk8s-prepare.
+# serving CAs and their kubelet's certificate. node.nix grants them to k8s-prepare.
 { chalkosLib, ... }:
 let
   inherit (chalkosLib) cel;

@@ -8,12 +8,12 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/chalkos-dev/chalk8s/pkg/agent"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
 )
 
-// runAgent runs chalk8s agent, or chalk8s vip with vip, until SIGTERM or SIGINT; SIGHUP reloads
-// the agent's control-plane loop, as ExecReload= asks. It tells systemd it is ready once its loops
-// started.
+// runAgent runs chalkos-k8s agent, or chalkos-k8s vip with vip, until SIGTERM or SIGINT; SIGHUP
+// reloads the agent's control-plane loop, as ExecReload= asks. It tells systemd it is ready once
+// its loops started.
 func runAgent(vip bool) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
@@ -35,7 +35,7 @@ func runAgent(vip bool) error {
 	a := agent.New(agent.Options{NoVIP: true})
 	go func() {
 		if err := a.Serve(ctx, agent.Socket); err != nil {
-			log.Printf("chalk8s agent: the hooks' socket: %v", err)
+			log.Printf("chalkos-k8s agent: the hooks' socket: %v", err)
 		}
 	}()
 	return a.Run(ctx, reload, ready)

@@ -4,13 +4,13 @@ package kubernetes
 const (
 	// RunDir holds the files the preparation writes at boot: the kubelet's files, the control
 	// plane's certificates and static pods, and the credential provider's files.
-	RunDir = "/run/chalk8s"
-	// ClusterDir is the output chalk8s-cluster's directory, which holds ClusterFile and NodeFile.
-	ClusterDir = "/run/chalkos/outputs/chalk8s-cluster"
-	// ClusterFile is the cluster the output chalk8s-cluster renders from the node's documents and
+	RunDir = "/run/k8s"
+	// ClusterDir is the output k8s-cluster's directory, which holds ClusterFile and NodeFile.
+	ClusterDir = "/run/chalkos/outputs/k8s-cluster"
+	// ClusterFile is the cluster the output k8s-cluster renders from the node's documents and
 	// image.
 	ClusterFile = ClusterDir + "/cluster.json"
-	// NodeFile is the node's Kubernetes settings the output chalk8s-cluster renders beside it.
+	// NodeFile is the node's Kubernetes settings the output k8s-cluster renders beside it.
 	NodeFile = ClusterDir + "/node.json"
 	// PKIDir holds the control plane's certificates, which its static pods mount.
 	PKIDir = RunDir + "/pki"

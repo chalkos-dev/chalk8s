@@ -1,21 +1,21 @@
-# The node's agent: chalk8s-agent runs the control plane's loop on a bootstrapped control plane,
+# The node's agent: k8s-agent runs the control plane's loop on a bootstrapped control plane,
 # which applies chalkos's add-ons and the Addon documents and approves the kubelets' serving
 # certificates, renews the control plane's certificates, and joins a control plane that is no
-# etcd member yet to the cluster. chalk8s-vip runs the VIP election beside it, with the capability
-# to add the VIPs. Both read the cluster from the output chalk8s-cluster and the materials chalkd
+# etcd member yet to the cluster. k8s-vip runs the VIP election beside it, with the capability
+# to add the VIPs. Both read the cluster from the output k8s-cluster and the materials chalkd
 # grants them; chalkd restarts them when the materials change.
 #
 # Node certificates: chalkd renews a control plane's itself, from the node CA the control planes
 # hold (secrets.nix), and a worker's through the chalkd of a control plane at the cluster's API
 # Endpoint, which renewVia names.
 {
-  chalk8s,
+  chalkos-k8s,
   chalkosLib,
   pkgs,
   ...
 }:
 let
-  run = "/run/chalk8s";
+  run = "/run/k8s";
   pki = "${run}/pki";
   materials = [
     "ca"
@@ -32,50 +32,50 @@ let
     wantedBy = [ "multi-user.target" ];
     after = [
       "chalkos-config.service"
-      "chalk8s-prepare.service"
+      "k8s-prepare.service"
       "network-online.target"
     ];
     wants = [ "network-online.target" ];
     serviceConfig = chalkosLib.sandbox.noExec // {
       Type = "notify";
-      ExecStart = "${pkgs.lib.getExe chalk8s} ${args}";
+      ExecStart = "${pkgs.lib.getExe chalkos-k8s} ${args}";
       Restart = "on-failure";
       RestartSec = 5;
     };
   };
 in
 {
-  systemd.services.chalk8s-agent =
-    pkgs.lib.recursiveUpdate (service "chalk8s agent: control plane, add-ons and join" "agent")
+  systemd.services.k8s-agent =
+    pkgs.lib.recursiveUpdate (service "chalkos-k8s agent: control plane, add-ons and join" "agent")
       {
         # The Addon documents, which the image withholds, reach the agent alone, as its
         # credentials.
         chalkos.kinds = [ "Addon" ];
         serviceConfig.ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
       };
-  systemd.services.chalk8s-vip = service "chalk8s vip: the control plane's VIP election" "vip";
+  systemd.services.k8s-vip = service "chalkos-k8s vip: the control plane's VIP election" "vip";
 
   chalkos.secrets.grantTo = {
-    "chalk8s-agent.service" = materials;
-    "chalk8s-vip.service" = materials;
+    "k8s-agent.service" = materials;
+    "k8s-vip.service" = materials;
   };
 
   # A new cluster restarts both, which read it when they start; new Addon documents apply the
   # control plane's objects again.
   chalkos.effects.k8s-agent = {
-    outputs = [ "chalk8s-cluster" ];
+    outputs = [ "k8s-cluster" ];
     after = [ "k8s-node" ];
     restart = [
-      "chalk8s-agent.service"
-      "chalk8s-vip.service"
+      "k8s-agent.service"
+      "k8s-vip.service"
     ];
   };
   chalkos.effects.k8s-addons = {
     kinds = [ "Addon" ];
-    reload = [ "chalk8s-agent.service" ];
+    reload = [ "k8s-agent.service" ];
   };
 
-  chalkos.upgrade.healthUnits = [ "chalk8s-agent.service" ];
+  chalkos.upgrade.healthUnits = [ "k8s-agent.service" ];
 
   # Workers renew their node certificates at the chalkd of a control plane at the API Endpoint.
   chalkos.nodeCertificate.renewVia = {

@@ -23,13 +23,13 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets/k8ssecretstest"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/kubetest"
-	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
-	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets/k8ssecretstest"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/kubetest"
+	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/nodeip"
+	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
@@ -178,7 +178,7 @@ func WriteMaterials(t *testing.T, p knode.Paths, ms *nodev1.Materials) {
 // root.
 func Paths(root, stateDir string) knode.Paths {
 	return knode.Paths{
-		StateDir:    filepath.Join(stateDir, "chalk8s"),
+		StateDir:    filepath.Join(stateDir, "k8s"),
 		Credentials: filepath.Join(root, "credentials"),
 		Cluster:     filepath.Join(root, "etc", "cluster.json"),
 		NodeFile:    filepath.Join(root, "run", "node.json"),

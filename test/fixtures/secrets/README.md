@@ -1,7 +1,7 @@
 # Test secrets
 
-These keys and certificates are for chalk8s's end-to-end tests alone. They are public: anyone can
-read them here and in any Nix store that holds the e2e image. Never trust them, or anything they
+These keys and certificates are for chalkos-k8s's end-to-end tests alone. They are public: anyone
+can read them here and in any Nix store that holds the e2e image. Never trust them, or anything they
 sign, outside the test VMs.
 
 - `secrets.json`: a version 4 secrets file, as `chalkctl gen secrets --plaintext` and

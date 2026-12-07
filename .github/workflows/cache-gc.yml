@@ -22,7 +22,7 @@ permissions: {}
 
 jobs:
   gc:
-    if: github.repository == 'chalkos-dev/chalk8s'
+    if: github.repository == 'chalkos-dev/chalkos-k8s'
     runs-on: ubuntu-latest
     permissions:
       # Deleting cache entries.

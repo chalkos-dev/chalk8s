@@ -175,9 +175,9 @@ func TestControlPlane(t *testing.T) {
 	if !slices.Equal(r.Calls, []string{"nft -f -"}) {
 		t.Fatalf("calls = %q", r.Calls)
 	}
-	const want = `table inet chalk8s-controlplane
-delete table inet chalk8s-controlplane
-table inet chalk8s-controlplane {
+	const want = `table inet k8s-controlplane
+delete table inet k8s-controlplane
+table inet k8s-controlplane {
   chain input {
     type filter hook input priority filter - 1; policy accept;
     meta mark & 0x02000000 == 0x02000000 meta mark set meta mark ^ 0x02000000
@@ -218,10 +218,10 @@ func TestControlPlaneWorker(t *testing.T) {
 		rules []tooltest.Rule
 		want  []string
 	}{
-		"with the table": {want: []string{"nft list table inet chalk8s-controlplane", "nft delete table inet chalk8s-controlplane"}},
+		"with the table": {want: []string{"nft list table inet k8s-controlplane", "nft delete table inet k8s-controlplane"}},
 		"without the table": {
 			rules: []tooltest.Rule{{Prefix: "nft list", Err: errors.New("no such table")}},
-			want:  []string{"nft list table inet chalk8s-controlplane"},
+			want:  []string{"nft list table inet k8s-controlplane"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

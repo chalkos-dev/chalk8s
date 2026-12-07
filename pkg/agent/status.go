@@ -20,10 +20,10 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
 
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
-	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/nodeip"
+	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
 
 // preparation is how far the preparation of the node's Kubernetes files got.

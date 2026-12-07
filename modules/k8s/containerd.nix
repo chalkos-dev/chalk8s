@@ -1,6 +1,6 @@
 # containerd on k8s images: the binaries, the CNI plugins the image names and the CRI settings.
 {
-  chalk8s,
+  chalkos-k8s,
   chalkosLib,
   config,
   lib,
@@ -8,10 +8,10 @@
   ...
 }:
 let
-  flannel = config.chalk8s.cni.provider == "flannel";
+  flannel = config.chalkos.k8s.cni.provider == "flannel";
   # containerd's settings from the node's config, which its own config imports.
   importDir = "/run/containerd/conf.d";
-  clusterSettings = "${importDir}/chalk8s.toml";
+  clusterSettings = "${importDir}/k8s.toml";
   # Where CNI DaemonSets such as Cilium's or Calico's copy their plugins by hostPath. containerd
   # searches it before the store's plugins, so a DaemonSet's plugin of the same name wins.
   daemonSetPlugins = "/opt/cni/bin";
@@ -30,21 +30,21 @@ let
     ];
   };
 
-  # The reference plugins the image names (chalk8s.cni.plugins), and with flannel its own plugin.
-  # Copies, so the store holds these alone.
-  # The pod sandbox's image of the Cluster documents of c, config or oldConfig.
+  # The reference plugins the image names (chalkos.k8s.cni.plugins), and with flannel its own
+  # plugin. Copies, so the store holds these alone. The pod sandbox's image of the Cluster documents
+  # of c, config or oldConfig.
   sandboxImage =
     c: "${chalkosLib.cel.specs c "k8s.chalkos.dev/v1alpha1" "Cluster"}.map(s, s.images.pause)";
   cniPlugins = pkgs.chalkos.trimPackage {
     from = pkgs.cni-plugins;
     pname = "cni-plugins-chalkos";
     keep =
-      lib.sort lib.lessThan (lib.unique config.chalk8s.cni.plugins)
+      lib.sort lib.lessThan (lib.unique config.chalkos.k8s.cni.plugins)
       ++ lib.optional flannel "${pkgs.cni-plugin-flannel}/bin/flannel";
   };
 in
 {
-  options.chalk8s.containerd.allowMacAdmin = lib.mkOption {
+  options.chalkos.k8s.containerd.allowMacAdmin = lib.mkOption {
     type = lib.types.bool;
     default = false;
     description = ''
@@ -55,7 +55,7 @@ in
     '';
   };
 
-  options.chalk8s.containerd.runtimes = lib.mkOption {
+  options.chalkos.k8s.containerd.runtimes = lib.mkOption {
     type = lib.types.attrsOf (
       lib.types.submodule {
         options = {
@@ -86,8 +86,8 @@ in
   config = {
     assertions = [
       {
-        assertion = !(config.chalk8s.containerd.runtimes ? runc);
-        message = "chalk8s.containerd.runtimes names runc, which is containerd's own handler; give yours another name";
+        assertion = !(config.chalkos.k8s.containerd.runtimes ? runc);
+        message = "chalkos.k8s.containerd.runtimes names runc, which is containerd's own handler; give yours another name";
       }
     ];
 
@@ -119,7 +119,8 @@ in
     # loading modules and administering the LSMs, IPE's module policy among them. One assignment:
     # a second line of CapabilityBoundingSet= would add its capabilities back.
     systemd.services.containerd.serviceConfig.CapabilityBoundingSet =
-      "~CAP_SYS_MODULE" + lib.optionalString (!config.chalk8s.containerd.allowMacAdmin) " CAP_MAC_ADMIN";
+      "~CAP_SYS_MODULE"
+      + lib.optionalString (!config.chalkos.k8s.containerd.allowMacAdmin) " CAP_MAC_ADMIN";
 
     environment.systemPackages = lib.mkIf config.chalkos.debug.tools [ pkgs.cri-tools ];
 
@@ -127,7 +128,7 @@ in
       enable = true;
       settings = lib.mkForce {
         version = 4;
-        # The settings of the Cluster document, which chalk8s-containerd-config writes. The pattern
+        # The settings of the Cluster document, which k8s-containerd-config writes. The pattern
         # matches no file until the unit has written one, and containerd then starts with its own
         # settings.
         imports = [ "${importDir}/*.toml" ];
@@ -150,7 +151,7 @@ in
           // lib.mapAttrs (_: r: {
             runtime_type = r.runtimeType;
             inherit (r) options;
-          }) config.chalk8s.containerd.runtimes;
+          }) config.chalkos.k8s.containerd.runtimes;
           # CDI specifications, which containerd 2.4 always reads: the image's in /etc/cdi, and
           # those units write at boot, such as NVIDIA's, in /var/run/cdi.
           cdi_spec_dirs = [
@@ -163,7 +164,7 @@ in
 
     # The pod sandbox's image, from the Cluster document. containerd also starts without the file,
     # with its own sandbox image, so containerd does not depend on this unit.
-    systemd.services.chalk8s-containerd-config = {
+    systemd.services.k8s-containerd-config = {
       description = "Write containerd's settings from the Cluster document";
       chalkos.kinds = [ "Cluster" ];
       wantedBy = [ "containerd.service" ];
@@ -175,7 +176,7 @@ in
         ReadWritePaths = [ "/run/containerd" ];
         Type = "oneshot";
         RemainAfterExit = true;
-        ExecStart = "${lib.getExe chalk8s} containerd-config ${clusterSettings}";
+        ExecStart = "${lib.getExe chalkos-k8s} containerd-config ${clusterSettings}";
       };
     };
 
@@ -201,7 +202,7 @@ in
     environment.etc."cni/net.d".source = confDir;
 
     # The CNI config's directory, and containerd's runtime directory, which systemd makes too when
-    # containerd starts: chalk8s-containerd-config and chalk8s-registry-mirrors write to it before,
+    # containerd starts: k8s-containerd-config and k8s-registry-mirrors write to it before,
     # in sandboxes that write to existing directories alone.
     systemd.tmpfiles.rules = [
       "d ${confDir} 0755 root root -"
@@ -213,7 +214,7 @@ in
     chalkos.effects.containerd-config = {
       when = "${sandboxImage "config"} != ${sandboxImage "oldConfig"}";
       restart = [
-        "chalk8s-containerd-config.service"
+        "k8s-containerd-config.service"
         "containerd.service"
       ];
     };

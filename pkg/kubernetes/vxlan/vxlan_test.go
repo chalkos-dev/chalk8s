@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/kubetest"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/kubetest"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/nodeip"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
@@ -108,9 +108,9 @@ func TestRuleset(t *testing.T) {
 		},
 	}
 	forward := []string{"udp dport 8472 drop"}
-	want := `table inet chalk8s-vxlan
-delete table inet chalk8s-vxlan
-table inet chalk8s-vxlan {
+	want := `table inet k8s-vxlan
+delete table inet k8s-vxlan
+table inet k8s-vxlan {
   chain input {
     type filter hook input priority filter - 1; policy accept;
     meta mark & 0x01000000 == 0x01000000 meta mark set meta mark ^ 0x01000000
@@ -240,8 +240,8 @@ const (
 	marks       = "ip daddr 10.0.0.11 udp dport 8472 fib daddr . iif type local meta mark set"
 	dropsPods   = "ip saddr { 10.244.0.0/16 } ip daddr { 10.0.0.0/24 } udp dport 8472 drop"
 	dropsAll    = "    udp dport 8472 drop\n"
-	listTable   = "list table inet chalk8s-vxlan"
-	deleteTable = "delete table inet chalk8s-vxlan"
+	listTable   = "list table inet k8s-vxlan"
+	deleteTable = "delete table inet k8s-vxlan"
 )
 
 func TestApply(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	"log"
 	"time"
 
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
 )
 
 // ErrBootstrappedAlready refuses a bootstrap of a node that is an etcd member already: it was
@@ -69,7 +69,7 @@ func (k *side) bootstrap(ctx context.Context, c k8s.Cluster) (chan struct{}, err
 	case prep.failure != "":
 		return nil, fmt.Errorf("%s", prep.problem())
 	case !prep.done:
-		return nil, fmt.Errorf("%w; see the journal of chalk8s-prepare.service", knode.ErrNotPrepared)
+		return nil, fmt.Errorf("%w; see the journal of k8s-prepare.service", knode.ErrNotPrepared)
 	}
 	ips, err := k.state.ReadNodeIPs()
 	if err != nil {

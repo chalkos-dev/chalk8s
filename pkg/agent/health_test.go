@@ -11,10 +11,10 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
-	kubernetestest "github.com/chalkos-dev/chalk8s/pkg/agent/agenttest"
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
-	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	kubernetestest "github.com/chalkos-dev/chalkos-k8s/pkg/agent/agenttest"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
+	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
 
 // kubelet stands for the kubelet's health endpoint, healthy or not.

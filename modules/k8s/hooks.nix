@@ -1,4 +1,4 @@
-# The flavor's hooks, which chalk8s-hooks serves as thin clients of the agent's socket:
+# The flavor's hooks, which chalkos-k8s-hooks serves as thin clients of the agent's socket:
 #   - check-delivery, the node's delivery check, which refuses materials of another kind of node
 #     than the Node document gives, and a worker's kubelet certificate for another node, and
 #     keeps a delivery waiting while the agent adds the node's etcd member;
@@ -15,8 +15,8 @@
   ...
 }:
 let
-  chalk8s-hooks = pkgs.callPackage ../../nix/packages/chalk8s-hooks.nix { };
-  program = [ (lib.getExe chalk8s-hooks) ];
+  chalkos-k8s-hooks = pkgs.callPackage ../../nix/packages/chalkos-k8s-hooks.nix { };
+  program = [ (lib.getExe chalkos-k8s-hooks) ];
 in
 {
   chalkos.hooks = {

@@ -1,21 +1,21 @@
-# The VM check node: a control plane comes up from what chalk8s prepares and its kubelet registers
-# with it. The image's own renderer renders config.yaml, as the image's tests render an example,
-# into the output chalk8s-cluster; test/nodecheck/materials cuts the materials of a new cluster's
-# control plane as chalkd grants them to chalk8s-prepare. In one VM of 2 GiB, chalk8s prepare
-# writes the kubelet's files, the control plane's certificates and, the node being marked
-# bootstrapped, the static pods of etcd, the API server, the controller manager and the
-# scheduler; containerd runs them from images imported from nix/testing, without network access,
-# and the kubelet registers the Node r1 with the API server, as kubectl, with the kubelet's own
-# credentials, shows.
+# The VM check node: a control plane comes up from what chalkos-k8s prepares and its kubelet
+# registers with it. The image's own renderer renders config.yaml, as the image's tests render an
+# example, into the output k8s-cluster; test/nodecheck/materials cuts the materials of a new
+# cluster's control plane as chalkd grants them to k8s-prepare. In one VM of 2 GiB, chalkos-k8s
+# prepare writes the kubelet's files, the control plane's certificates and, the node being marked
+# bootstrapped, the static pods of etcd, the API server, the controller manager and the scheduler;
+# containerd runs them from images imported from nix/testing, without network access, and the
+# kubelet registers the Node r1 with the API server, as kubectl, with the kubelet's own credentials,
+# shows.
 {
   pkgs,
   lib,
   nixos,
-  chalk8s,
+  chalkos-k8s,
   images,
 }:
 let
-  # The image with a test of config.yaml, whose output chalk8s-cluster the check runs from.
+  # The image with a test of config.yaml, whose output k8s-cluster the check runs from.
   tested = nixos.extendModules {
     modules = [
       {
@@ -26,13 +26,13 @@ let
       }
     ];
   };
-  cluster = "${tested.config.system.build.chalkosTestResults}/node/outputs/chalk8s-cluster";
+  cluster = "${tested.config.system.build.chalkosTestResults}/node/outputs/k8s-cluster";
   facts = tested.config.environment.etc."chalkos/flavor-facts.json".source;
-  kubelet = tested.config.chalk8s.package;
-  materials = pkgs.runCommand "chalk8s-node-check-materials" { } ''
+  kubelet = tested.config.chalkos.k8s.package;
+  materials = pkgs.runCommand "chalkos-k8s-node-check-materials" { } ''
     ${
-      chalk8s.overrideAttrs {
-        pname = "chalk8s-node-check-materials";
+      chalkos-k8s.overrideAttrs {
+        pname = "chalkos-k8s-node-check-materials";
         subPackages = [ "test/nodecheck/materials" ];
         meta.mainProgram = "materials";
       }
@@ -71,10 +71,10 @@ let
     '';
   archives = lib.mapAttrsToList archive pinned;
   pause = lib.findFirst (ref: lib.hasPrefix "registry.k8s.io/pause:" ref) null (lib.attrNames pinned);
-  run = "/run/chalk8s";
+  run = "/run/k8s";
 in
 pkgs.testers.runNixOSTest {
-  name = "chalk8s-node";
+  name = "chalkos-k8s-node";
   nodes.machine = {
     virtualisation.memorySize = 2048;
     virtualisation.cores = 2;
@@ -112,12 +112,12 @@ pkgs.testers.runNixOSTest {
         plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runc.options.SystemdCgroup = true;
       };
     };
-    # The output chalk8s-cluster where chalkd keeps it, as the image's units read it.
+    # The output k8s-cluster where chalkd keeps it, as the image's units read it.
     systemd.tmpfiles.rules = [
       "d /run/chalkos/outputs 0755 root root -"
-      "L+ /run/chalkos/outputs/chalk8s-cluster - - - - ${cluster}"
+      "L+ /run/chalkos/outputs/k8s-cluster - - - - ${cluster}"
       "d ${run} 0755 root root -"
-      "d /var/lib/chalk8s 0755 root root -"
+      "d /var/lib/k8s 0755 root root -"
     ];
     # The kubelet as node.nix runs it, started by the test once the node is prepared.
     systemd.services.kubelet = {
@@ -146,10 +146,10 @@ pkgs.testers.runNixOSTest {
     ${lib.concatMapStrings (a: ''
       machine.succeed("ctr -n k8s.io images import ${a}")
     '') archives}
-    # A bootstrapped control plane, so the preparation writes its static pods; chalk8s-agent's
+    # A bootstrapped control plane, so the preparation writes its static pods; k8s-agent's
     # bootstrap marks it so.
-    machine.succeed("touch /var/lib/chalk8s/bootstrapped")
-    machine.succeed("CREDENTIALS_DIRECTORY=${materials} ${lib.getExe chalk8s} prepare >&2")
+    machine.succeed("touch /var/lib/k8s/bootstrapped")
+    machine.succeed("CREDENTIALS_DIRECTORY=${materials} ${lib.getExe chalkos-k8s} prepare >&2")
     machine.succeed("test -f ${run}/manifests/kube-apiserver.json")
     machine.succeed("systemctl start kubelet.service")
     machine.wait_until_succeeds(

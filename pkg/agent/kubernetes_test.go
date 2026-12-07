@@ -24,11 +24,11 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/rest"
 
-	kubernetestest "github.com/chalkos-dev/chalk8s/pkg/agent/agenttest"
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/manifests"
-	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
-	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	kubernetestest "github.com/chalkos-dev/chalkos-k8s/pkg/agent/agenttest"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/manifests"
+	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
+	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/renewal"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/renewal/renewaltest"
 	"github.com/chalkos-dev/chalkos/pkg/config"
@@ -92,7 +92,7 @@ func TestBootstrapRefusals(t *testing.T) {
 		"no materials":          {noShare, "no Kubernetes materials"},
 		"etcd with data":        {etcdData, "holds etcd data"},
 		"no address":            {noAddress, "no node address matches validSubnets 192.168.100.0/24"},
-		"preparing":             {preparing, "the node's Kubernetes files are not prepared yet; see the journal of chalk8s-prepare.service"},
+		"preparing":             {preparing, "the node's Kubernetes files are not prepared yet; see the journal of k8s-prepare.service"},
 		"share of another kind": {otherKind, "preparation failed: the node's materials are a worker's, but its config gives it the type controlplane"},
 		"firewall":              {noFirewall, "preparation failed: accept VXLAN to the node's address: exit status 1"},
 	} {

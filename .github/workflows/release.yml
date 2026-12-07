@@ -1,19 +1,19 @@
-# Releases chalk8s, as chalkos's release workflow releases chalkos. On every push to main,
+# Releases chalkos-k8s, as chalkos's release workflow releases chalkos. On every push to main,
 # release-please opens or updates the release pull request, as a draft, from the Conventional
 # Commits since the last release. Once a maintainer has marked that pull request ready for review
 # and merged it, release-please tags the release and creates its GitHub release. The same run then
 # publishes the release from the tagged commit: it pushes each image of the flake output
-# releaseImages to its repository below ghcr.io/chalkos-dev/chalk8s, signs it with cosign and
+# releaseImages to its repository below ghcr.io/chalkos-dev/chalkos-k8s, signs it with cosign and
 # attests its provenance and its SBOM, does the same for a KVM image's KubeVirt containerDisk but
 # for the SBOM, uploads the images' SBOMs with their checksums, signatures and attestations, and
-# adds the images' digests to the release notes. chalk8s has no installer or programs of its own:
-# chalkos's release carries them.
+# adds the images' digests to the release notes. chalkos-k8s has no installer or programs of its
+# own: chalkos's release carries them.
 #
 # release-please acts with a GitHub App's token, from the secrets RELEASE_APP_ID and
 # RELEASE_APP_PRIVATE_KEY, because a pull request, a label, a tag or a return to draft that the
 # workflow's own token makes starts no workflow, and the release pull request must run ci. The
 # publishing jobs run in this workflow for the same reason rather than on the tag. Every job
-# runs in chalkos-dev/chalk8s alone, so a fork neither releases nor publishes.
+# runs in chalkos-dev/chalkos-k8s alone, so a fork neither releases nor publishes.
 #
 # Started by hand with dry-run, the default, the workflow builds the images and the assets of the
 # ref it runs on and lists them with their digests, but pushes, signs and uploads nothing; the
@@ -37,7 +37,7 @@ jobs:
   # an older one. A merged release pull request whose run is cancelled is released by the next
   # push to main or by starting this workflow by hand without dry-run.
   release-please:
-    if: github.repository == 'chalkos-dev/chalk8s' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry-run))
+    if: github.repository == 'chalkos-dev/chalkos-k8s' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry-run))
     runs-on: ubuntu-latest
     concurrency:
       group: release-please
@@ -60,7 +60,7 @@ jobs:
             exit 1
           fi
           if [ -z "$APP_ID" ] || [ -z "$APP_KEY" ]; then
-            echo "::error title=No release App::the org secrets RELEASE_APP_ID and RELEASE_APP_PRIVATE_KEY of the release GitHub App must be visible to chalk8s"
+            echo "::error title=No release App::the org secrets RELEASE_APP_ID and RELEASE_APP_PRIVATE_KEY of the release GitHub App must be visible to chalkos-k8s"
             exit 1
           fi
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -101,7 +101,7 @@ jobs:
   # this job rather than the workflow, so a long publish or dry run never holds up release-please.
   plan:
     needs: release-please
-    if: ${{ !cancelled() && github.repository == 'chalkos-dev/chalk8s' && (needs.release-please.outputs.created == 'true' || (needs.release-please.result == 'skipped' && github.event_name != 'push')) }}
+    if: ${{ !cancelled() && github.repository == 'chalkos-dev/chalkos-k8s' && (needs.release-please.outputs.created == 'true' || (needs.release-please.result == 'skipped' && github.event_name != 'push')) }}
     runs-on: ubuntu-latest
     concurrency:
       group: release-${{ github.event_name == 'workflow_dispatch' && inputs.dry-run && github.ref || 'publish' }}
@@ -155,7 +155,7 @@ jobs:
   # same for its containerDisk, without an SBOM.
   image:
     needs: plan
-    if: ${{ !cancelled() && github.repository == 'chalkos-dev/chalk8s' && needs.plan.result == 'success' && needs.plan.outputs.images != '[]' }}
+    if: ${{ !cancelled() && github.repository == 'chalkos-dev/chalkos-k8s' && needs.plan.result == 'success' && needs.plan.outputs.images != '[]' }}
     name: image ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -316,7 +316,7 @@ jobs:
   # publishes, signs them, attests their provenance and uploads them to the release.
   assets:
     needs: [plan, image]
-    if: ${{ !cancelled() && github.repository == 'chalkos-dev/chalk8s' && needs.plan.result == 'success' && (needs.image.result == 'success' || needs.image.result == 'skipped') }}
+    if: ${{ !cancelled() && github.repository == 'chalkos-dev/chalkos-k8s' && needs.plan.result == 'success' && (needs.image.result == 'success' || needs.image.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -380,7 +380,7 @@ jobs:
   # publishes, at the end of the release's notes.
   notes:
     needs: [plan, image, assets]
-    if: ${{ !cancelled() && github.repository == 'chalkos-dev/chalk8s' && (needs.image.result == 'success' || needs.image.result == 'skipped') && needs.assets.result == 'success' }}
+    if: ${{ !cancelled() && github.repository == 'chalkos-dev/chalkos-k8s' && (needs.image.result == 'success' || needs.image.result == 'skipped') && needs.assets.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -405,7 +405,7 @@ jobs:
             first=$(jq -rs 'sort_by(.name) | .[0] | "\(.repository)@\(.digest)"' images/*.json)
           fi
           {
-            echo '<!-- chalk8s release images -->'
+            echo '<!-- chalkos-k8s release images -->'
             if [ -n "$first" ]; then
               echo '## Images'
               echo
@@ -455,6 +455,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.plan.outputs.tag }}
         run: |
-          gh release view "$TAG" --json body --jq .body | sed '/^<!-- chalk8s release images -->$/,$d' >notes.md
+          gh release view "$TAG" --json body --jq .body | sed '/^<!-- chalkos-k8s release images -->$/,$d' >notes.md
           { echo; cat section.md; } >>notes.md
           gh release edit "$TAG" --notes-file notes.md

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	kubernetestest "github.com/chalkos-dev/chalk8s/pkg/agent/agenttest"
+	kubernetestest "github.com/chalkos-dev/chalkos-k8s/pkg/agent/agenttest"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 

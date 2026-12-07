@@ -13,7 +13,7 @@
   dependencyDashboard: true,
   labels: ['dependencies'],
   semanticCommits: 'enabled',
-  // deps is release-please's patch-releasing type: an update of what chalk8s ships releases.
+  // deps is release-please's patch-releasing type: an update of what chalkos-k8s ships releases.
   // CI's own dependencies stay ci(deps), which do not.
   semanticCommitType: 'deps',
   semanticCommitScope: null,
@@ -138,16 +138,16 @@
       automerge: false,
     },
     {
-      // chalknos stays pinned to a release, as chalkos does: its flake input, and its go.mod
+      // chalkos-router stays pinned to a release, as chalkos does: its flake input, and its go.mod
       // requirement once a package imports it, move together.
       matchPackageNames: [
-        'github.com/chalkos-dev/chalknos',
-        'chalknos',
-        'chalkos-dev/chalknos',
-        'https://github.com/chalkos-dev/chalknos',
+        'github.com/chalkos-dev/chalkos-router',
+        'chalkos-router',
+        'chalkos-dev/chalkos-router',
+        'https://github.com/chalkos-dev/chalkos-router',
       ],
-      groupName: 'chalknos',
-      groupSlug: 'chalknos',
+      groupName: 'chalkos-router',
+      groupSlug: 'chalkos-router',
       dependencyDashboardApproval: true,
       automerge: false,
     },

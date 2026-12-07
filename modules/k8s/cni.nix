@@ -1,5 +1,6 @@
 # The pod network the image ships. flannel connects pods across nodes with VXLAN; none leaves the
-# choice to the cluster's Addon documents. chalk8s renders flannel's objects from the node's config.
+# choice to the cluster's Addon documents. chalkos-k8s renders flannel's objects from the node's
+# config.
 {
   config,
   lib,
@@ -7,7 +8,7 @@
   ...
 }:
 let
-  cfg = config.chalk8s.cni;
+  cfg = config.chalkos.k8s.cni;
   # The reference plugins nixpkgs builds, such as bridge and portmap.
   referencePlugins = map baseNameOf pkgs.cni-plugins.subPackages;
   # What flannel's network runs: flannel delegates to bridge with host-local addresses, portmap
@@ -20,7 +21,7 @@ let
   ];
 in
 {
-  options.chalk8s.cni = {
+  options.chalkos.k8s.cni = {
     plugins = lib.mkOption {
       type = lib.types.listOf (lib.types.enum referencePlugins);
       example = [ "bandwidth" ];
@@ -36,5 +37,6 @@ in
   };
 
   # A definition rather than the option's default, so an image's definitions add to it.
-  config.chalk8s.cni.plugins = if cfg.provider == "flannel" then flannelPlugins else referencePlugins;
+  config.chalkos.k8s.cni.plugins =
+    if cfg.provider == "flannel" then flannelPlugins else referencePlugins;
 }

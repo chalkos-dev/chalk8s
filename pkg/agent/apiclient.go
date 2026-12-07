@@ -7,8 +7,8 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
 
 // apiConn is chalkd's client for the node's own API server with its own credential, kept until

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 )

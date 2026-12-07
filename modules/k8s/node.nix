@@ -1,9 +1,9 @@
-# The node's part of the cluster: chalk8s-prepare picks the node's addresses and writes the
+# The node's part of the cluster: k8s-prepare picks the node's addresses and writes the
 # kubelet's files and, on a control plane, the control plane's certificates and static pods, from
-# the output chalk8s-cluster and the materials it is granted; the kubelet then runs from them. A
+# the output k8s-cluster and the materials it is granted; the kubelet then runs from them. A
 # node in no cluster, without a kubeconfig, runs no kubelet.
 {
-  chalk8s,
+  chalkos-k8s,
   chalkosLib,
   config,
   lib,
@@ -12,13 +12,13 @@
 }:
 let
   kubelet = pkgs.chalkos.trimPackage {
-    from = config.chalk8s.package;
+    from = config.chalkos.k8s.package;
     pname = "kubelet";
     keep = [ "kubelet" ];
   };
-  run = "/run/chalk8s";
+  run = "/run/k8s";
   units = [
-    "chalk8s-prepare.service"
+    "k8s-prepare.service"
     "kubelet.service"
   ];
 in
@@ -51,7 +51,7 @@ in
   # The materials the preparation reads: every one a control plane holds, and a worker's trust and
   # kubelet client certificate. A unit is granted those the node
   # holds of them.
-  chalkos.secrets.grantTo."chalk8s-prepare.service" = [
+  chalkos.secrets.grantTo."k8s-prepare.service" = [
     "ca"
     "frontProxyCA"
     "etcdCA"
@@ -61,7 +61,7 @@ in
     "kubeletClient"
   ];
 
-  systemd.services.chalk8s-prepare = {
+  systemd.services.k8s-prepare = {
     description = "Prepare the node's Kubernetes certificates and configuration";
     wantedBy = [ "multi-user.target" ];
     wants = [ "chalkos-node-addresses.target" ];
@@ -72,13 +72,13 @@ in
     ];
     before = [ "kubelet.service" ];
     # Without the output's files the node is in no cluster.
-    unitConfig.ConditionPathExists = "/run/chalkos/outputs/chalk8s-cluster/cluster.json";
+    unitConfig.ConditionPathExists = "/run/chalkos/outputs/k8s-cluster/cluster.json";
     serviceConfig = chalkosLib.sandbox.noExec // {
       Type = "oneshot";
       RemainAfterExit = true;
-      ExecStart = "${lib.getExe chalk8s} prepare";
-      StateDirectory = "chalk8s";
-      RuntimeDirectory = "chalk8s";
+      ExecStart = "${lib.getExe chalkos-k8s} prepare";
+      StateDirectory = "k8s";
+      RuntimeDirectory = "k8s";
       RuntimeDirectoryPreserve = true;
     };
   };
@@ -93,20 +93,20 @@ in
     wants = [
       "containerd.service"
       "network-online.target"
-      "chalk8s-registry-credentials.service"
+      "k8s-registry-credentials.service"
     ];
-    requires = [ "chalk8s-prepare.service" ];
+    requires = [ "k8s-prepare.service" ];
     after = [
       "containerd.service"
-      "chalk8s-prepare.service"
-      "chalk8s-registry-credentials.service"
+      "k8s-prepare.service"
+      "k8s-registry-credentials.service"
       "network-online.target"
     ];
     unitConfig = {
       # A node that left its cluster keeps the prepared files; without the cluster output it runs no
       # kubelet, also when the kubelet restarts.
       ConditionPathExists = [
-        "/run/chalkos/outputs/chalk8s-cluster/cluster.json"
+        "/run/chalkos/outputs/k8s-cluster/cluster.json"
         "${run}/kubelet/kubeconfig"
       ];
       RequiresMountsFor = [
@@ -152,7 +152,7 @@ in
     in
     {
       k8s-node = effect // {
-        outputs = [ "chalk8s-cluster" ];
+        outputs = [ "k8s-cluster" ];
         # The control plane's ports and etcd's directory are ready before the kubelet starts.
         after = [ "controlplane-ports" ];
       };
@@ -161,5 +161,5 @@ in
       };
     };
 
-  chalkos.upgrade.healthUnits = [ "chalk8s-prepare.service" ];
+  chalkos.upgrade.healthUnits = [ "k8s-prepare.service" ];
 }

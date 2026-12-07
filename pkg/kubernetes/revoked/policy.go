@@ -8,7 +8,7 @@ import (
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	admissionv1ac "k8s.io/client-go/applyconfigurations/admissionregistration/v1"
 
-	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
 
 // Policy returns the admission policy that denies every write by a node of a retired name, and its

@@ -7,13 +7,13 @@
   ...
 }:
 {
-  options.chalk8s.ceph.enable = lib.mkOption {
+  options.chalkos.k8s.ceph.enable = lib.mkOption {
     type = lib.types.bool;
     default = true;
     description = "Whether the image carries what Ceph CSI and Rook need of the host: the `rbd`, `ceph` and `nbd` kernel modules, loaded at boot, and LVM for Rook's OSDs.";
   };
 
-  config = lib.mkIf config.chalk8s.ceph.enable {
+  config = lib.mkIf config.chalkos.k8s.ceph.enable {
     boot.kernelModules = [
       "rbd"
       "ceph"

@@ -19,10 +19,10 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 
-	kubernetestest "github.com/chalkos-dev/chalk8s/pkg/agent/agenttest"
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/kubetest"
-	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	kubernetestest "github.com/chalkos-dev/chalkos-k8s/pkg/agent/agenttest"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/kubetest"
+	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 

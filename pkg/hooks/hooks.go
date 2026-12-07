@@ -1,4 +1,4 @@
-// Package hooks holds the k8s flavor's hooks, which chalk8s-hooks serves: thin programs that
+// Package hooks holds the k8s flavor's hooks, which chalkos-k8s-hooks serves: thin programs that
 // answer chalkd from what a call carries and what the node's agent says on its socket.
 package hooks
 
@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chalkos-dev/chalk8s/pkg/agent"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/translate"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/translate"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 )
 
@@ -46,7 +46,7 @@ func New(o Options) *Hooks {
 	return &Hooks{o: o}
 }
 
-// Handlers are the hooks chalk8s-hooks serves.
+// Handlers are the hooks chalkos-k8s-hooks serves.
 func (h *Hooks) Handlers() []hook.Handler {
 	return []hook.Handler{
 		hook.DeliveryCheck("check-delivery", h.checkDelivery, hook.Reasons(ReasonMaterialsKind, ReasonMaterialsNode)),

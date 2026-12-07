@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/vxlan"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/nodeip"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/vxlan"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
@@ -194,7 +194,7 @@ func vxlanAccept(picked []nodeip.Address, sources []netip.Prefix) vxlan.Accept {
 // Firewall accepts VXLAN as p.VXLAN() says, or none when the file does not exist.
 type Firewall func(p Paths) error
 
-// VXLANRule is the Firewall that fills the table chalk8s-vxlan from p.VXLAN() with rule, which
+// VXLANRule is the Firewall that fills the table k8s-vxlan from p.VXLAN() with rule, which
 // prints the table to the journal; the error points there.
 func VXLANRule(rule vxlan.Rule) Firewall {
 	return func(p Paths) error {

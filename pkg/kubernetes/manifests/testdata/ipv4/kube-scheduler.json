@@ -17,7 +17,7 @@
       {
         "name": "kubeconfig",
         "hostPath": {
-          "path": "/run/chalk8s/pki/scheduler.kubeconfig",
+          "path": "/run/k8s/pki/scheduler.kubeconfig",
           "type": "File"
         }
       }

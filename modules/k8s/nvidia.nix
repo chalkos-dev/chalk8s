@@ -18,7 +18,7 @@
   ...
 }:
 let
-  cfg = config.chalk8s.nvidia;
+  cfg = config.chalkos.k8s.nvidia;
   inherit (pkgs.stdenv.hostPlatform) isx86_64;
   modules = if cfg.kernelModuleType == "open" then cfg.package.open else cfg.package.mod;
 
@@ -32,7 +32,7 @@ let
     cfg.package
     modules
   ];
-  message = "chalk8s.nvidia needs NVIDIA's unfree packages ${
+  message = "chalkos.k8s.nvidia needs NVIDIA's unfree packages ${
     lib.concatMapStringsSep " and " lib.getName refused
   }; allow them in the image's modules, for example nixpkgs.config.allowUnfreePredicate = p: lib.elem (lib.getName p) [ ${
     lib.concatMapStringsSep " " (p: ''"${lib.getName p}"'') refused
@@ -96,7 +96,7 @@ let
       '';
 in
 {
-  options.chalk8s.nvidia = {
+  options.chalkos.k8s.nvidia = {
     enable = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -107,7 +107,7 @@ in
       readOnly = true;
       default = "${tools}/bin/nvidia-container-runtime";
       defaultText = lib.literalMD "nvidia-container-runtime of `pkgs.nvidia-container-toolkit`";
-      description = "NVIDIA's container runtime, which containerd's runtime handler `nvidia` runs as its BinaryName. Only with `chalk8s.nvidia.enable`.";
+      description = "NVIDIA's container runtime, which containerd's runtime handler `nvidia` runs as its BinaryName. Only with `chalkos.k8s.nvidia.enable`.";
     };
     kernelModuleType = lib.mkOption {
       type = lib.types.enum [
@@ -118,7 +118,7 @@ in
       description = ''
         Which of NVIDIA's kernel modules the image carries: `open`, NVIDIA's open modules, which
         GPUs from Turing on run, or `proprietary`, which GPUs before Turing need. Only with
-        `chalk8s.nvidia.enable`.
+        `chalkos.k8s.nvidia.enable`.
       '';
     };
     package = lib.mkOption {
@@ -127,7 +127,7 @@ in
       defaultText = lib.literalExpression "config.boot.kernelPackages.nvidiaPackages.stable";
       description = ''
         NVIDIA's driver, of the image's kernel packages, whose kernel modules, firmware,
-        programs and libraries the image carries. Only with `chalk8s.nvidia.enable`.
+        programs and libraries the image carries. Only with `chalkos.k8s.nvidia.enable`.
       '';
     };
   };
@@ -178,15 +178,15 @@ in
     # The directory of the specifications units write at boot, which the operator's device plugin
     # writes to as well.
     # The handler pods select with the runtime class nvidia.
-    chalk8s.containerd.runtimes.nvidia.options = {
+    chalkos.k8s.containerd.runtimes.nvidia.options = {
       BinaryName = cfg.runtime;
       SystemdCgroup = true;
     };
 
-    systemd.tmpfiles.settings.chalk8s-cdi."/run/cdi".d.mode = "0755";
+    systemd.tmpfiles.settings.k8s-cdi."/run/cdi".d.mode = "0755";
 
     # The control devices first; NVML, which runs as root, makes each GPU's /dev/nvidia<N>.
-    systemd.services.chalk8s-nvidia-cdi = {
+    systemd.services.k8s-nvidia-cdi = {
       description = "Write the CDI specification of the node's NVIDIA GPUs";
       wantedBy = [ "multi-user.target" ];
       after = [
