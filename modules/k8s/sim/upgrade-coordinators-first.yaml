@@ -1,7 +1,8 @@
 # An upgrade of a cluster of three control planes and a worker: the control planes go first, one at
 # a time, each after etcd keeps its quorum without it on another control plane; cp-1, which leads
 # etcd, hands the leadership away before its reboot; every node is drained before its reboot and
-# uncordoned after it. Its trail is upgrade-coordinators-first.golden.
+# uncordoned after it. It keeps no golden trail: its plan line names the digest of the descriptor
+# and hook table, which every change of the hook program moves.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: upgrade-coordinators-first
@@ -54,4 +55,3 @@ expect:
   - called: {hook: uncordon, target: w-1, args: {node: w-1}, after: reboot w-1}
   - order: [reboot cp-1, reboot cp-2, reboot cp-3, reboot w-1]
   - run: {name: upgrade, state: Succeeded}
-golden: upgrade-coordinators-first.golden
