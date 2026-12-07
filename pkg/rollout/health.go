@@ -115,6 +115,12 @@ type MoveLeaderArgs struct {
 	Leader string `json:"leader"`
 }
 
+// VIPReleased are vip-release's facts: whether the node held the VIPs, which another control plane
+// holds now unless none is healthy.
+type VIPReleased struct {
+	Released bool `json:"released"`
+}
+
 // Moved are etcd-move-leader's facts: the member that leads after it, which is the one that led
 // when it led no more than Away.
 type Moved struct {

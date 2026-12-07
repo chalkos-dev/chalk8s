@@ -19,7 +19,13 @@ func runAgent(vip bool) error {
 	defer stop()
 	ready := func() { notify("READY=1") }
 	if vip {
-		return agent.New(agent.Options{}).RunVIP(ctx, ready)
+		a := agent.New(agent.Options{})
+		go func() {
+			if err := a.ServeVIP(ctx, agent.VIPSocket); err != nil {
+				log.Printf("chalkos-k8s vip: the hooks' socket: %v", err)
+			}
+		}()
+		return a.RunVIP(ctx, ready)
 	}
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)

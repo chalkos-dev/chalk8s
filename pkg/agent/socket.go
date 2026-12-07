@@ -156,17 +156,6 @@ func (a *Agent) bootstrap(ctx context.Context) (BootstrapAnswer, error) {
 // POST /renew-kubelet-serving, the steps of rotations.
 // The socket is readable by root alone, as the hooks run.
 func (a *Agent) Serve(ctx context.Context, path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	ln, err := net.Listen("unix", path)
-	if err != nil {
-		return err
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		ln.Close()
-		return err
-	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /busy", func(w http.ResponseWriter, _ *http.Request) {
 		answer(w, busyAnswer{Busy: a.Busy()}, nil)
@@ -275,6 +264,37 @@ func (a *Agent) Serve(ctx context.Context, path string) error {
 		m, err := a.EtcdRemoveMember(r.Context(), req.Member, req.IgnoreQuorum, req.Leader)
 		answer(w, m, err)
 	})
+	return serve(ctx, path, mux)
+}
+
+// VIPSocket is where chalkos-k8s vip answers the hook vip-release.
+const VIPSocket = "/run/k8s/vip.sock"
+
+// ServeVIP answers on the Unix socket path until ctx ends, as chalkos-k8s vip does: POST
+// /vip/release, which makes the node stand down from the VIP election. The socket is readable by
+// root alone, as the hooks run.
+func (a *Agent) ServeVIP(ctx context.Context, path string) error {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /vip/release", func(w http.ResponseWriter, r *http.Request) {
+		rel, err := a.ReleaseVIP(r.Context())
+		answer(w, rel, err)
+	})
+	return serve(ctx, path, mux)
+}
+
+// serve answers with mux on the Unix socket path, readable by root alone, until ctx ends.
+func serve(ctx context.Context, path string, mux *http.ServeMux) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		ln.Close()
+		return err
+	}
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()

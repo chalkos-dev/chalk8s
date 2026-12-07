@@ -33,10 +33,13 @@ const (
 // busyRetry is how long a delivery waits before it asks again while the agent is busy.
 const busyRetry = 5 * time.Second
 
-// Options are what the hooks reach: the agent's socket and the cluster registry's.
+// Options are what the hooks reach: the agent's socket, chalkos-k8s vip's and the cluster
+// registry's.
 type Options struct {
 	// Socket is the agent's socket; empty is agent.Socket.
 	Socket string
+	// VIPSocket is chalkos-k8s vip's socket; empty is agent.VIPSocket.
+	VIPSocket string
 	// RegistrySocket is the cluster registry's socket; empty is clusterregistry.Socket.
 	RegistrySocket string
 	// Vtysh is FRR's vtysh, which the status asks for the BGP sessions while the file Speaker
@@ -52,6 +55,7 @@ type Hooks struct{ o Options }
 // New is the hooks with the options o.
 func New(o Options) *Hooks {
 	o.Socket = cmp.Or(o.Socket, agent.Socket)
+	o.VIPSocket = cmp.Or(o.VIPSocket, agent.VIPSocket)
 	o.RegistrySocket = cmp.Or(o.RegistrySocket, clusterregistry.Socket)
 	if o.Run == nil {
 		o.Run = tool.ExecRunner{}
@@ -79,6 +83,7 @@ func (h *Hooks) Handlers() []hook.Handler {
 		hook.Write("drain", h.drain, hook.Timeout(drainTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("uncordon", h.uncordon, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("etcd-move-leader", h.etcdMoveLeader, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Write("vip-release", h.vipRelease, hook.Timeout(vipReleaseTimeout)),
 		hook.Write("revoke", h.revoke, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("renew-kubelet-serving", h.renewKubeletServing, hook.Timeout(restartTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("restart-addons", h.restartAddons, hook.Timeout(restartTimeout), hook.Reasons(agent.Reasons...)),

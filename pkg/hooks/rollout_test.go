@@ -100,3 +100,17 @@ func TestPlanHookArguments(t *testing.T) {
 		t.Errorf("plan of a minor upgrade: %v", r)
 	}
 }
+
+// vip-release asks chalkos-k8s vip on its own socket, and says whether the node held the VIPs.
+func TestVIPRelease(t *testing.T) {
+	for _, tc := range []struct {
+		held bool
+		want string
+	}{{true, "released the VIPs"}, {false, "it held no VIPs"}} {
+		vip := serveAgent(t, map[string]any{"POST /vip/release": rollout.VIPReleased{Released: tc.held}})
+		r := runOpts(t, Options{Socket: serveAgent(t, nil), VIPSocket: vip}, "vip-release", nil)
+		if !ok(r) || r.GetMessage() != tc.want || r.GetFacts().AsMap()["released"] != tc.held {
+			t.Errorf("vip-release of a holder %v: %v", tc.held, r)
+		}
+	}
+}

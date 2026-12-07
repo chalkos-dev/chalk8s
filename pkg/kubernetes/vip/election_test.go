@@ -219,6 +219,43 @@ func TestVIPMovesWhenUnhealthy(t *testing.T) {
 	}
 }
 
+// A holder that stands down releases the VIPs and resigns while its API server is healthy, so a
+// standby takes them over at once, without waiting for the lease to expire; it campaigns again
+// once the time passed.
+func TestVIPStandDown(t *testing.T) {
+	t.Parallel()
+	ca := etcdtest.NewCA(t)
+	m := etcdtest.StartNew(t, ca, "cp0")
+	h := &holders{}
+	// Leases of a minute: a takeover that waited for one to expire takes that long.
+	var nodes []*electionNode
+	for _, name := range []string{"cp1", "cp2"} {
+		nodes = append(nodes, startNodeWith(t, ca, m.ClientURL, name, 60, h, func(e *Election) { e.StandDown = &StandDown{} }))
+	}
+	first := holder(t, nodes)
+	campaigning(t, first.election.Client, 2)
+	stood := time.Now()
+	first.election.StandDown.For(time.Hour)
+	second := nodes[0]
+	if second == first {
+		second = nodes[1]
+	}
+	testwait.Eventually(t, "the standby to take the VIPs", func() bool { return !first.addrs.held.Load() && second.addrs.held.Load() })
+	if d := time.Since(stood); d > 10*time.Second {
+		t.Errorf("the standby took the VIPs %v after the holder stood down", d)
+	}
+	// Standing down, the first node does not campaign; once it no longer does, it does again.
+	campaigning(t, second.election.Client, 1)
+	first.election.StandDown.For(0)
+	campaigning(t, second.election.Client, 2)
+	if holder(t, nodes) != second {
+		t.Error("the VIPs moved back")
+	}
+	if _, most := h.count(); most != 1 {
+		t.Errorf("at most %d nodes held the VIPs at once", most)
+	}
+}
+
 // A holder whose lease etcd revoked, as when it lost touch with etcd, releases the VIPs.
 func TestVIPReleasedOnLeaseLoss(t *testing.T) {
 	t.Parallel()

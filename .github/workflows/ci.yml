@@ -1,8 +1,8 @@
 # Runs nix flake check, which builds the image's tests and the lint, on every pull request and
 # every push to main, and the checks that boot VMs on a pull request whose labels name them: the
-# end-to-end checks of the flake's legacyPackages e2e, which e2e names all of and e2e:<check> one,
-# and its VM checks, vmChecks, which vm names all of and vm:<check> one, as .github/labels.yml
-# defines them; adding a label runs the workflow again. There are none of either yet. A
+# end-to-end checks of the flake's legacyPackages e2e, which e2e names all of but those marked
+# nightlyOnly and e2e:<check> one, and its VM checks, vmChecks, which vm names all of and
+# vm:<check> one, as .github/labels.yml defines them; adding a label runs the workflow again. A
 # pull request's title, which a squash merge makes the subject of its commit on main, must be a
 # Conventional Commit, and each of its commits must carry its author's DCO sign-off. The job
 # result is the one check that branch protection requires.
@@ -57,13 +57,19 @@ jobs:
         env:
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
-          all=$(nix eval --json .#legacyPackages.x86_64-linux \
-            --apply 'p: { e2e = builtins.attrNames p.e2e; vm = builtins.attrNames p.vmChecks; }')
+          all=$(nix eval --json .#legacyPackages.x86_64-linux --apply 'p: {
+            e2e = builtins.attrNames p.e2e;
+            vm = builtins.attrNames p.vmChecks;
+            nightlyOnly = builtins.filter (n: p.e2e.${n}.nightlyOnly or false) (builtins.attrNames p.e2e);
+          }')
           # Each check by its attribute path: e2e.<check> for e2e and e2e:<check>, vmChecks.<check>
-          # for vm and vm:<check>.
+          # for vm and vm:<check>. The group's label leaves out the nightly-only checks.
           checks=$(jq -c --argjson labels "$LABELS" '
+            .nightlyOnly as $nightly |
             def pick($group; $attr):
-              [.[$group][] as $n | select($labels | index([$group]) or index([$group + ":" + $n])) | "\($attr).\($n)"];
+              [.[$group][] as $n
+               | select(($labels | index([$group])) and ($nightly | index([$n]) | not) or ($labels | index([$group + ":" + $n])))
+               | "\($attr).\($n)"];
             pick("e2e"; "e2e") + pick("vm"; "vmChecks")' <<<"$all")
           echo "checks=$checks" >>"$GITHUB_OUTPUT"
           echo "$checks"

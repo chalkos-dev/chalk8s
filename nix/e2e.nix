@@ -36,4 +36,9 @@ in
   # A k8s node and a chalkos-router router: BGP and BFD between them, without a Kubernetes
   # cluster.
   bgp = e2e "bgp" "^TestKubernetesBGP$" { CHALKOS_K8S_ROUTER_IMAGE_DIR = routerImage; };
+  # Three control planes behind a VIP: bring-up, then a reboot of each, the VIP's holder first.
+  # nightlyOnly keeps it out of a pull request's e2e label; e2e:ha still names it.
+  ha = e2e "ha" "^TestKubernetesHA$" { } // {
+    nightlyOnly = true;
+  };
 }

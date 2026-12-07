@@ -121,6 +121,9 @@ in
               deleteEmptyDir = cel "flags.deleteEmptyDir";
             };
           })
+          # Another control plane takes the VIPs over while the node's API server still answers;
+          # otherwise they stay on it until its shutdown stops the API server and its lease expires.
+          (hooks.vip-release.on on.target { when = cel "role.vipHolder"; })
         ];
         timeout = "1m";
         onTimeout = "fail";

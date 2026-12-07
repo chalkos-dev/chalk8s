@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/vip"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
@@ -89,6 +91,7 @@ func (k *side) runVIP(ctx context.Context) error {
 		TTL:       k.timing.VIPTTL,
 		Interval:  k.timing.VIPInterval,
 		Holding:   &k.vipHolder,
+		StandDown: &k.vipStandDown,
 	}
 	defer election.Close()
 	// The client verifies etcd and renews its credential with the CAs of the materials it was dialled
@@ -161,4 +164,40 @@ func apiServerReady(ctx context.Context, c k8s.Cluster, share kpki.Secrets) bool
 	}
 	resp.Body.Close()
 	return resp.StatusCode == http.StatusOK
+}
+
+// holdsVIP reports whether the node holds the cluster's VIPs: by the election this process runs,
+// or, with NoVIP, by the addresses chalkos-k8s vip adds to the node's interfaces.
+func (k *side) holdsVIP(c k8s.Cluster) bool {
+	if !k.o.NoVIP {
+		return k.vipHolder.Load()
+	}
+	held, err := k.hooks.HoldsVIP(c)
+	if err != nil {
+		log.Printf("kubernetes: %v", err)
+	}
+	return held
+}
+
+// vipStandDown is how long a node stays out of the VIP election after vip-release: longer than a
+// reboot takes, after which chalkos-k8s vip starts afresh, and short enough that a node whose
+// reboot was called off campaigns again.
+const vipStandDown = 10 * time.Minute
+
+// ReleaseVIP makes the node stand down from the VIP election for vipStandDown, as before its
+// reboot: a holder releases the VIPs and resigns, so another control plane takes them over while
+// this node's API server still answers. It returns once the node no longer holds them, or when ctx
+// ends.
+func (a *Agent) ReleaseVIP(ctx context.Context) (rollout.VIPReleased, error) {
+	k := a.k
+	held := k.vipHolder.Load()
+	k.vipStandDown.For(vipStandDown)
+	for k.vipHolder.Load() {
+		select {
+		case <-ctx.Done():
+			return rollout.VIPReleased{}, fmt.Errorf("the node still holds the VIPs: %w", ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return rollout.VIPReleased{Released: held}, nil
 }

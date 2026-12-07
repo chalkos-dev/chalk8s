@@ -81,6 +81,15 @@ func TestAddAnnounceRemove(t *testing.T) {
 
 	v4 := Address{IP: netip.MustParseAddr("10.9.0.10"), Interface: "v0"}
 	v6 := Address{IP: netip.MustParseAddr("fd00::10"), Interface: "v0"}
+	held := func(want bool) {
+		t.Helper()
+		for _, a := range []Address{v4, v6} {
+			if got, err := Held([]netip.Addr{a.IP}); err != nil || got != want {
+				t.Errorf("Held(%s) = %v, %v, want %v", a.IP, got, err, want)
+			}
+		}
+	}
+	held(false)
 	for _, a := range []Address{v4, v6} {
 		if added, err := Add(a); err != nil || !added {
 			t.Fatalf("adding %s: %v, %v", a.IP, added, err)
@@ -110,6 +119,7 @@ func TestAddAnnounceRemove(t *testing.T) {
 				a.IP, flags, info.PreferedLft, info.ValidLft)
 		}
 	}
+	held(true)
 	out, err := exec.Command("ip", "-o", "addr", "show", "dev", "v0").CombinedOutput()
 	if err != nil || !bytes.Contains(out, []byte("10.9.0.10/32")) || !bytes.Contains(out, []byte("fd00::10/128")) {
 		t.Errorf("addresses of v0, want host addresses: %v\n%s", err, out)
@@ -155,6 +165,7 @@ func TestAddAnnounceRemove(t *testing.T) {
 			t.Errorf("removing %s again: %v", a.IP, err)
 		}
 	}
+	held(false)
 	if err := Remove(Address{IP: v4.IP, Interface: "gone0"}); err != nil {
 		t.Errorf("removing from a missing interface: %v", err)
 	}
