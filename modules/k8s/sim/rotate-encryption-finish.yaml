@@ -1,0 +1,19 @@
+# The rotation of the encryption key on two control planes: once both applied the refresh, the
+# encrypted objects are rewritten with the new key; the finish waits while encrypted-current
+# finds objects of the old key, and removes it once it finds none. Its trail is
+# rotate-encryption-finish.golden.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: rotate-encryption-finish
+clusters:
+  - name: lab
+    config: controlplane.yaml
+    nodes:
+      - {name: cp-1}
+      - {name: cp-2}
+runs:
+  - {name: rotate, cluster: lab, kind: rotate, target: encryptionKey}
+hooks:
+  - {hook: reencrypt-secrets, answers: ["OK rewrote 214 objects, every one encrypted with chalkos-2"]}
+  - {hook: encrypted-current, answers: ["RETRY 30s etcd holds 2 objects encrypted with another key than chalkos-2, which removing the old key would lose", OK every encrypted object uses chalkos-2]}
+golden: rotate-encryption-finish.golden

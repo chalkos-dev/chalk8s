@@ -1,0 +1,28 @@
+lab/encryptionKey: the accept phase
+  cp-1: gate components-current on cp-1: OK ""
+  cp-1 applied the accept phase
+  cp-2: gate components-current on cp-2: OK ""
+  cp-2 applied the accept phase
+lab/encryptionKey: every node applied the accept phase
+lab/encryptionKey: the switch phase
+  cp-1: gate components-current on cp-1: OK ""
+  cp-1 applied the switch phase
+  cp-2: gate components-current on cp-2: OK ""
+  cp-2 applied the switch phase
+lab/encryptionKey: every node applied the switch phase
+lab/encryptionKey: the refresh phase
+  cp-1: gate components-current on cp-1: OK ""
+  cp-1 applied the refresh phase
+  cp-2: gate components-current on cp-2: OK ""
+  cp-2 applied the refresh phase
+  refresh reencrypt-secrets on cp-1: OK "rewrote 214 objects, every one encrypted with chalkos-2"
+lab/encryptionKey: every node applied the refresh phase
+paused after the refresh phase
+the finish waits: encrypted-current on cp-1 answered RETRY: etcd holds 2 objects encrypted with another key than chalkos-2, which removing the old key would lose
+lab/encryptionKey: the finish phase
+  cp-1: gate components-current on cp-1: OK ""
+  cp-1 applied the finish phase
+  cp-2: gate components-current on cp-2: OK ""
+  cp-2 applied the finish phase
+lab/encryptionKey: every node applied the finish phase
+rotation lab/encryptionKey is finished: every holder has the new value only

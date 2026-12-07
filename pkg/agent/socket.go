@@ -80,6 +80,13 @@ type RetireRequest struct {
 	Node string `json:"node"`
 }
 
+// Reencrypted is what POST /reencrypt answers: how many objects it rewrote, and how many etcd
+// holds by key after.
+type Reencrypted struct {
+	Rewritten uint64    `json:"rewritten"`
+	Encrypted Encrypted `json:"encrypted"`
+}
+
 // LeaveRequest is what POST /etcd/leave takes, as EtcdLeave does.
 type LeaveRequest struct {
 	ThroughOthers bool   `json:"throughOthers"`
@@ -144,7 +151,9 @@ func (a *Agent) bootstrap(ctx context.Context) (BootstrapAnswer, error) {
 // GET /api-servers, the API servers and Nodes; POST /bootstrap, the bootstrap of the node;
 // POST /etcd/leave, its leave of etcd; POST /etcd/remove-member, the removal of another member;
 // POST /etcd/move-leader, a hand-off of etcd's leadership; POST /drain and POST /uncordon, a
-// Node's drain and uncordon; POST /retire, the Kubernetes part of a retired name.
+// Node's drain and uncordon; POST /retire, the Kubernetes part of a retired name;
+// POST /restart-addons, GET /token-secrets, GET /encrypted, POST /reencrypt and
+// POST /renew-kubelet-serving, the steps of rotations.
 // The socket is readable by root alone, as the hooks run.
 func (a *Agent) Serve(ctx context.Context, path string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -207,6 +216,25 @@ func (a *Agent) Serve(ctx context.Context, path string) error {
 		}
 		ret, err := a.Retire(r.Context(), req.Node)
 		answer(w, ret, err)
+	})
+	mux.HandleFunc("POST /restart-addons", func(w http.ResponseWriter, r *http.Request) {
+		res, err := a.RestartAddons(r.Context())
+		answer(w, res, err)
+	})
+	mux.HandleFunc("GET /token-secrets", func(w http.ResponseWriter, r *http.Request) {
+		names, err := a.TokenSecrets(r.Context())
+		answer(w, names, err)
+	})
+	mux.HandleFunc("GET /encrypted", func(w http.ResponseWriter, r *http.Request) {
+		e, err := a.Encrypted(r.Context())
+		answer(w, e, err)
+	})
+	mux.HandleFunc("POST /reencrypt", func(w http.ResponseWriter, r *http.Request) {
+		rewritten, e, err := a.Reencrypt(r.Context())
+		answer(w, Reencrypted{Rewritten: rewritten, Encrypted: e}, err)
+	})
+	mux.HandleFunc("POST /renew-kubelet-serving", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, struct{}{}, a.RenewKubeletServing(r.Context()))
 	})
 	mux.HandleFunc("POST /drain", func(w http.ResponseWriter, r *http.Request) {
 		var req rollout.DrainArgs

@@ -39,6 +39,7 @@ in
     ./registries.nix
     ./secrets.nix
     ./operations.nix
+    ./rotations.nix
     ./orchestration.nix
   ];
 
