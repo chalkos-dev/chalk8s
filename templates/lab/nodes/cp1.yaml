@@ -1,4 +1,4 @@
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Node
 metadata: {name: default}
 spec:
@@ -16,5 +16,5 @@ apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
 metadata: {name: 10-lab}
 spec:
-  match: {macAddress: "52:54:00:7b:00:11"}
-  network: {address: [192.168.123.11/24]}
+  match: {macAddress: "52:54:00:64:00:11"}
+  network: {address: [192.168.100.11/24]}

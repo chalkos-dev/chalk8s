@@ -1,7 +1,7 @@
 # cp1: a control plane with one Ethernet port on the network. Replace the disk with the node's own,
 # by its path below /dev/disk/by-id, and the MAC address with its port's, which chalkctl disks and
 # the diagnostic addresses show while the machine waits in the installer.
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Node
 metadata: {name: default}
 spec:

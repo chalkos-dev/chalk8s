@@ -1,11 +1,13 @@
 {
-  description = "A chalkos Kubernetes cluster of three control planes on real machines";
+  description = "A chalkos-k8s cluster of three control planes on real machines";
 
-  inputs.chalkos.url = "github:trevex/chalkos/v0.14.2"; # x-release-please-version
+  # chalkos-k8s pins the chalkos whose tools and lib build and run the cluster.
+  inputs.chalkos-k8s.url = "github:chalkos-dev/chalkos-k8s/v0.5.0"; # x-release-please-version
 
   outputs =
-    { self, chalkos, ... }:
+    { self, chalkos-k8s, ... }:
     let
+      inherit (chalkos-k8s.inputs) chalkos;
       system = "x86_64-linux";
       pkgs = chalkos.inputs.nixpkgs.legacyPackages.${system};
       # The image every node runs, for bare metal, and the installer that installs it. Both carry
@@ -19,7 +21,7 @@
           {
             name = "node-metal";
             platform = "metal";
-            modules = [ chalkos.nixosModules.kubernetes ];
+            modules = [ chalkos-k8s.nixosModules.k8s ];
           }
         ];
       };
@@ -39,8 +41,8 @@
       # nix flake check: the image's tests, chalkos.tests.
       checks.${system} = chalkos.lib.testsOf images;
 
-      # nix develop: chalkctl and chalkbuild of the chalkos this flake pins, kubectl, and jq for the
-      # JSON of chalkctl's diagnostics.
+      # nix develop: chalkctl and chalkbuild of the chalkos that chalkos-k8s pins, kubectl, and jq
+      # for the JSON of chalkctl's diagnostics.
       devShells.${system}.default = pkgs.mkShellNoCC {
         packages = [
           chalkos.packages.${system}.chalkctl

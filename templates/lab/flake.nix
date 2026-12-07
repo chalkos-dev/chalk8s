@@ -1,44 +1,45 @@
 {
-  description = "A chalkos lab cluster that chalklab runs on this machine";
+  description = "A chalkos-k8s lab cluster that chalklab runs on this machine";
 
-  inputs.chalkos.url = "github:trevex/chalkos/v0.14.2"; # x-release-please-version
+  # chalkos-k8s pins the chalkos whose tools and lib build and run the cluster.
+  inputs.chalkos-k8s.url = "github:chalkos-dev/chalkos-k8s/v0.5.0"; # x-release-please-version
 
   outputs =
-    { self, chalkos, ... }:
+    { self, chalkos-k8s, ... }:
     let
+      inherit (chalkos-k8s.inputs) chalkos;
       system = "x86_64-linux";
       pkgs = chalkos.inputs.nixpkgs.legacyPackages.${system};
-      # An image of your own for both nodes, in place of the published one chalkos.yaml names;
-      # cp1's Node document makes it the control plane. It carries the OS CA of secrets.pub.json,
-      # the public part of the secrets chalkctl gen secrets writes, so in maintenance mode it
-      # accepts only the cluster's clients.
+      # The image both nodes run; cp1's Node document makes it the control plane. It carries the OS
+      # CA of secrets.pub.json, the public part of the secrets chalkctl gen secrets writes, so in
+      # maintenance mode it accepts only the cluster's clients.
       images = chalkos.lib.mkImages {
         osCA = ./secrets.pub.json;
         # The commit the images are built from, which chalkctl shows beside an image's root hash.
         revision = self.rev or self.dirtyRev or null;
         images = [
           {
-            name = "node-kvm";
+            name = "k8s-kvm";
             platform = "kvm";
-            modules = [ chalkos.nixosModules.kubernetes ];
+            modules = [ chalkos-k8s.nixosModules.k8s ];
           }
         ];
       };
     in
     {
-      # nix build .#node-kvm -o images/node-kvm: the image where the fleet documents, chalkos.yaml,
-      # point once its source names the directory.
-      packages.${system}.node-kvm = images.node-kvm;
+      # nix build .#k8s-kvm -o images/k8s-kvm: the image where the fleet documents, chalkos.yaml,
+      # point.
+      packages.${system}.k8s-kvm = images.k8s-kvm;
 
       # The image's evaluated NixOS system, whose build outputs a guide builds on its own, such as
       # the image's schemas:
-      # nix build .#nixosConfigurations.node-kvm.config.system.build.chalkosSchemas
+      # nix build .#nixosConfigurations.k8s-kvm.config.system.build.chalkosSchemas
       nixosConfigurations = chalkos.lib.nixosOf images;
 
       # nix flake check: the image's tests, chalkos.tests.
       checks.${system} = chalkos.lib.testsOf images;
 
-      # nix develop: chalklab and chalkctl of the chalkos this flake pins, and kubectl.
+      # nix develop: chalklab and chalkctl of the chalkos that chalkos-k8s pins, and kubectl.
       devShells.${system}.default = pkgs.mkShellNoCC {
         packages = [
           chalkos.packages.${system}.chalklab

@@ -15,7 +15,7 @@ apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: cluster}
 spec:
-  flavor: kubernetes
+  flavor: k8s
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1

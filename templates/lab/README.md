@@ -1,90 +1,84 @@
-# A chalkos lab
+# A chalkos-k8s lab
 
-A cluster of one control plane and one worker, run by `chalklab` as QEMU virtual machines on this
-machine, with Secure Boot and a TPM each. The quick start of the chalkos
-documentation, https://trevex.github.io/chalkos/, walks through it.
+A Kubernetes cluster of one control plane, `cp1`, and one worker, `w1`, run by `chalklab` as QEMU
+virtual machines on this machine, with Secure Boot and a TPM each. The quick start of the
+chalkos-k8s documentation, https://k8s.chalkos.dev/get-started/quick-start/, walks through it.
 
-You need an x86-64 Linux machine with Nix and flakes, about 5 GiB of free memory (3 GiB for the
-control plane, 2 GiB for the worker), and access to `/dev/kvm`, which on most distributions means
-being in the `kvm` group; not root.
+You need an x86-64 Linux machine with Nix and flakes, about 4 GiB of free memory (2 GiB for each
+node), and access to `/dev/kvm`, which on most distributions means being in the `kvm` group; not
+root.
 
 The files:
 
-- `chalkos.yaml` holds the fleet documents: the image the nodes run, the secrets file, the
-  cluster and its nodes with their addresses and config files. chalkctl reads the secrets file the
-  Fleet names, so its commands need no `--secrets`. The nodes run the Kubernetes image this chalkos release publishes for VMs,
-  `ghcr.io/trevex/chalkos/kubernetes-1.37-kvm`, which chalklab pulls from the registry.
+- `flake.nix` pins chalkos-k8s, whose chalkos provides the tools, and builds the image the nodes
+  run, `k8s-kvm`, with `chalkos.lib.mkImages` and `chalkos-k8s.nixosModules.k8s`.
+- `chalkos.yaml` holds the fleet documents: the image, the secrets file, the cluster `lab` of the
+  flavor `k8s` and its nodes with their addresses and config files. chalkctl reads the secrets file
+  the Fleet names, so its commands need no `--secrets`.
 - `cluster/` holds the config every node gets, `nodes/` each node's own.
-- `chalklab.yaml` names the nodes chalklab runs and the MAC address of each.
-- `flake.nix` pins the chalkos version of the tools, and builds an image of your own, `node-kvm`,
-  with `chalkos.lib.mkImages`.
+- `chalklab.yaml` names the nodes chalklab runs, the MAC address of each and the port it forwards to
+  cp1's API server.
 
 ```sh
 # The flake sees the files git tracks.
 git init && git add .
-# A shell with chalklab, chalkctl and kubectl of the chalkos version flake.lock pins.
+# A shell with chalklab, chalkctl and kubectl of the chalkos that chalkos-k8s pins.
 nix develop
-# The cluster's secrets: secrets.json, which stays out of git, and secrets.pub.json. They hold
-# what the image declares, which chalkctl reads from its contract in the registry. Without the
-# registry, gen secrets leaves those materials out and prints a note: run
-# `chalkctl secrets sync` once the registry is reachable, or chalklab create refuses the nodes.
+# The cluster's secrets: secrets.json, which stays out of git, and secrets.pub.json, whose OS CA
+# the image carries.
 chalkctl gen secrets --plaintext
-# Commit flake.lock with the rest, so the lab keeps the same chalkos version.
-git add . && git commit -m "A chalkos lab"
-# Check the nodes' config against the image the fleet documents name.
+git add secrets.pub.json
+# The image where the fleet documents point.
+nix build .#k8s-kvm -o images/k8s-kvm
+# The materials the image declares, such as the Kubernetes CAs, into secrets.json.
+chalkctl secrets sync --cluster lab
+# Commit flake.lock with the rest, so the lab keeps the same versions.
+git add . && git commit -m "A chalkos-k8s lab"
+# Check the nodes' config against the image, start the VMs and install the nodes.
 chalkctl validate
-# Pull the image, start the VMs, install and bootstrap the cluster.
 chalklab create --secrets=secrets.json
 ```
 
-`chalklab create` resolves the image's tag to its digest, pulls the image into the lab's state
-directory, and names it by that digest in the lab's fleet documents. It then prints the next
-commands: the kubeconfig to export, the client file to export as `CHALKOSCONFIG`, the lab's fleet
-documents to export as `CHALKOSFLEET`, `chalkctl status`, `chalklab status` and
-`chalklab destroy`. `chalklab status` names the lab's files: the kubeconfig, the fleet documents,
-the client file and the
-Secure Boot db key and certificate the lab's firmware trusts. After a reboot of this machine,
-`chalklab start` starts the lab again; a node that powered off stops alone, and `chalklab start`
-starts it again.
+`chalklab create` prints the commands that follow, which export the lab's client file as
+`CHALKOSCONFIG` and its fleet documents as `CHALKOSFLEET`. Bring the cluster up and write an admin
+kubeconfig:
 
-The published image carries no OS CA: until chalklab installs a node, the node accepts any client
-in maintenance mode. That is fine on the lab's private network. The image `flake.nix` builds
-carries the OS CA of `secrets.pub.json`, so in maintenance mode it accepts only the cluster's
-clients.
+```sh
+# cp1 bootstraps the cluster, then w1 joins it.
+chalkctl config apply --cluster lab --secrets=secrets.json
+chalkctl k8s kubeconfig --secrets=secrets.json
+```
 
-To change a node's config, edit the YAML of `cluster/` or `nodes/`, check it, and deliver it to
-the node. The lab's fleet documents, which `CHALKOSFLEET` names, read the files of this
-directory and name its secrets file, which delivering config needs:
+The kubeconfig names the API server at cp1's address on the lab network, `192.168.100.11`, which
+this machine does not reach. `chalklab status` lists the port on 127.0.0.1 that it forwards to
+cp1's port 6443, as `6443=127.0.0.1:<port>`. Point the kubeconfig there; the API server's
+certificate names `kubernetes`:
+
+```sh
+kubectl --kubeconfig kubeconfig config set-cluster lab \
+  --server=https://127.0.0.1:<port> --tls-server-name=kubernetes
+export KUBECONFIG=$PWD/kubeconfig
+kubectl get nodes
+```
+
+To change a node's config, edit the YAML of `cluster/` or `nodes/`, check it, and deliver it:
 
 ```sh
 chalkctl validate
-chalkctl config apply w1
+chalkctl config apply w1 --secrets=secrets.json
 ```
 
-To run an image of your own, with other modules or packages, change the `node-kvm` image in
-`flake.nix` and commit, point the image's source in `chalkos.yaml` at the build,
-`node-kvm: {source: {directory: images/node-kvm}}`, build it, and create the lab again:
+To upgrade the lab after a change to `flake.nix`, commit, build the image again, sign a copy of it
+with the lab's db key, and upgrade the nodes with the copy. The copy's directory must not exist
+yet, so remove the copy of an earlier upgrade first:
 
 ```sh
-nix build .#node-kvm -o images/node-kvm
-chalkctl validate
-chalklab destroy
-chalklab create --secrets=secrets.json
+nix build .#k8s-kvm -o images/k8s-kvm
+rm -rf images/k8s-kvm-signed
+chalklab sign images/k8s-kvm --out images/k8s-kvm-signed
+chalkctl upgrade --image images/k8s-kvm-signed
 ```
 
-Once the lab runs your build, upgrade it after a change to `flake.nix`: commit, build the image
-again with `nix build .#node-kvm -o images/node-kvm`, sign a copy of it with the lab's db key, and
-upgrade the nodes with the copy, with the fleet documents `CHALKOSFLEET` names and the client file
-`CHALKOSCONFIG` names. The copy's directory must not exist yet, so remove the copy of an earlier
-upgrade first. A changed image has a new root hash, so there is no version to raise; chalkctl
-shows the commit the flake passes to `mkImages` as `revision` beside it:
-
-```sh
-rm -rf images/node-kvm-signed
-chalklab sign images/node-kvm --out images/node-kvm-signed
-chalkctl upgrade --image images/node-kvm-signed --allow-downtime
-```
-
-The lab has a single control plane: while it reboots, etcd and the API server are down, which
-`--allow-downtime` accepts. `chalkctl status` then shows each node running the image
-`images/node-kvm` holds, and says so when a node runs another build.
+The upgrade follows the flavor's descriptor: the control plane first, each node drained before its
+reboot and uncordoned after it. The lab has a single control plane, so etcd and the API server are
+down while cp1 reboots.

@@ -1,39 +1,28 @@
-# The fleet documents of the lab: its image and secrets file, the cluster of the Kubernetes flavor,
-# whose nodes all get cluster/, and its nodes, the address chalkctl reaches each at on the lab
-# network and each node's own file in nodes/. chalklab reaches the nodes at ports it forwards
-# instead, through the fleet documents it writes into the lab's state directory.
+# The fleet documents of the lab: its image and secrets file, the cluster of the flavor k8s, whose
+# nodes all get cluster/, and its nodes, the address chalkctl reaches each at on the lab network
+# and each node's own file in nodes/. chalklab reaches the nodes at ports it forwards instead,
+# through the fleet documents it writes into the lab's state directory.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Fleet
 metadata: {name: lab}
 spec:
   images:
-    # The Kubernetes image of this chalkos release for VMs, which chalklab pulls by the digest its
-    # tag names. To run your own build of flake.nix instead, take the source
-    # {directory: images/node-kvm} and run nix build .#node-kvm -o images/node-kvm.
-    node-kvm: {source: {oci: ghcr.io/trevex/chalkos/kubernetes-1.37-kvm:v0.14.2}} # x-release-please-version
+    # nix build .#k8s-kvm -o images/k8s-kvm puts the image here.
+    k8s-kvm: {source: {directory: images/k8s-kvm}}
   secrets: {file: {path: secrets.json}}
+  files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}
-spec:
-  flavor: kubernetes
-  files: [cluster/*.yaml]
+spec: {flavor: k8s}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: StaticMachinePool
-metadata: {name: control-plane}
+metadata: {name: lab}
 spec:
   clusterRef: {name: lab}
-  imageName: node-kvm
+  imageName: k8s-kvm
   nodes:
-    cp1: {address: 192.168.123.11, files: [nodes/cp1.yaml]}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
-metadata: {name: workers}
-spec:
-  clusterRef: {name: lab}
-  imageName: node-kvm
-  nodes:
-    w1: {address: 192.168.123.12, files: [nodes/w1.yaml]}
+    cp1: {address: 192.168.100.11, files: [nodes/cp1.yaml]}
+    w1: {address: 192.168.100.12, files: [nodes/w1.yaml]}

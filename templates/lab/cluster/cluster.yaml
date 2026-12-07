@@ -1,6 +1,6 @@
 # Kubernetes with its defaults: IPv4, the pod range 10.244.0.0/16 and the service range
 # 10.96.0.0/12.
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
@@ -8,7 +8,7 @@ spec:
   endpoint: {endpointRef: {name: api, port: apiserver}}
   # The images of the cluster's components, which containerd pulls as written. The tags of the API
   # server, the controller-manager, the scheduler and kube-proxy follow the kubelet of the nodes'
-  # image, the newest Kubernetes release chalkos pins; the image's checker holds them to
+  # image, the newest Kubernetes release chalkos-k8s pins; the image's checker holds them to
   # Kubernetes's version skew policy. The digests pin what containerd pulls. Read the digest of
   # another reference with `crane digest <ref>` or
   # `skopeo inspect --format '{{.Digest}}' docker://<ref>`.
@@ -24,8 +24,8 @@ spec:
 ---
 # flannel takes its VXLAN, which carries the pods' traffic between the nodes unauthenticated, only
 # from the lab network.
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Flannel
 metadata: {name: default}
 spec:
-  vxlanSourceSubnets: [192.168.123.0/24]
+  vxlanSourceSubnets: [192.168.100.0/24]
