@@ -25,6 +25,8 @@
       chalkos-k8s = pkgs.callPackage ./nix/packages/chalkos-k8s.nix { };
       chalkos-k8s-hooks = pkgs.callPackage ./nix/packages/chalkos-k8s-hooks.nix { };
       chalkos-k8s-registry = pkgs.callPackage ./nix/packages/chalkos-k8s-registry.nix { };
+      # The documentation site of docs/, published at k8s.chalkos.dev.
+      docs = import ./nix/docs { inherit pkgs; };
       inherit (pkgs) lib;
       releases = import ./modules/k8s/releases.nix;
       minors = lib.attrNames releases;
@@ -78,7 +80,12 @@
         images
         // kubelets
         // {
-          inherit chalkos-k8s chalkos-k8s-hooks chalkos-k8s-registry;
+          inherit
+            chalkos-k8s
+            chalkos-k8s-hooks
+            chalkos-k8s-registry
+            docs
+            ;
           # Every release's kubelet: nix build .#kubelet-releases.
           kubelet-releases = pkgs.linkFarm "kubelet-releases" (
             lib.mapAttrsToList (name: path: { inherit name path; }) kubelets
@@ -90,9 +97,11 @@
       nixosConfigurations = chalkos.lib.nixosOf images;
 
       # nix flake check: the tests of the newest minor's KVM image, which every image shares, the
-      # lint and the features' evaluation.
+      # strict docs build, the lint and the features' evaluation.
       checks.${system} = {
         ${imageName newest "kvm"} = (chalkos.lib.testsOf images).${imageName newest "kvm"};
+        # The strict build of the documentation site.
+        inherit docs;
       }
       // import ./nix/checks {
         inherit pkgs chalkos-k8s;

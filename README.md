@@ -3,7 +3,8 @@
 chalkos-k8s is the Kubernetes flavor of [chalkos](https://github.com/chalkos-dev/chalkos): a network
 OS built from NixOS modules, configured through chalkd's API. It runs on a stock chalkd and the
 stock modules of chalkos, as an out-of-tree flavor. Its kinds are in the API group
-`k8s.chalkos.dev/v1alpha1`, and its images carry the flavor `k8s`.
+`k8s.chalkos.dev/v1alpha1`, and its images carry the flavor `k8s`. Its documentation is at
+[k8s.chalkos.dev](https://k8s.chalkos.dev/), built from `docs/` with `nix build .#docs`.
 
 ## Status
 
