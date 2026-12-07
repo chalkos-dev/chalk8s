@@ -1,8 +1,12 @@
-# The flavor's hooks, which chalk8s-hooks serves. check-delivery is the node's delivery check: it
-# refuses materials of another kind of node than the Node document gives, and a worker's kubelet
-# certificate for another node, and keeps a delivery waiting while the agent adds the node's etcd
-# member, which it asks on the agent's socket. The hooks run as root without capabilities, which
-# reaches the socket, readable by root alone, and hardened's sandbox allows Unix sockets.
+# The flavor's hooks, which chalk8s-hooks serves as thin clients of the agent's socket:
+#   - check-delivery, the node's delivery check, which refuses materials of another kind of node
+#     than the Node document gives, and a worker's kubelet certificate for another node, and
+#     keeps a delivery waiting while the agent adds the node's etcd member;
+#   - facts, the node's facts the descriptor reads as node.status.k8s;
+#   - node-health, the boot's health check of the node's part in its cluster;
+#   - bootstrap, which initialises the cluster on its first control plane.
+# The hooks run as root without capabilities, which reaches the socket, readable by root alone,
+# and hardened's sandbox allows Unix sockets.
 {
   chalkosLib,
   config,
@@ -12,10 +16,24 @@
 }:
 let
   chalk8s-hooks = pkgs.callPackage ../../nix/packages/chalk8s-hooks.nix { };
+  program = [ (lib.getExe chalk8s-hooks) ];
 in
 {
-  chalkos.hooks.check-delivery = chalkosLib.hook {
-    program = [ (lib.getExe chalk8s-hooks) ];
+  chalkos.hooks = {
+    check-delivery = chalkosLib.hook { inherit program; };
+    facts = chalkosLib.hook {
+      inherit program;
+      role = "reader";
+    };
+    node-health = chalkosLib.hook {
+      inherit program;
+      role = "reader";
+    };
+    # It starts a cluster, which the operator who brings it up does.
+    bootstrap = chalkosLib.hook {
+      inherit program;
+      role = "admin";
+    };
   };
   chalkos.nodeHooks.deliveryCheck = config.chalkos.hooks.check-delivery;
 }

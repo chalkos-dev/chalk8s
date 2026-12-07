@@ -1,0 +1,40 @@
+# A cluster of two control planes and a worker brought up from nothing: cp-1, the first control
+# plane by name, gets its materials and bootstraps etcd, whose ID the secrets file records; cp-2
+# joins next and the worker last. A control plane counts as joined once it is an etcd voter, the
+# worker once its Node is Ready. Its trail is bring-up.golden.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: bring-up
+clusters:
+  - name: lab
+    config: controlplane.yaml
+    nodes:
+      - name: cp-1
+        hookFacts:
+          bootstrap: {clusterId: 8f3a1c62d0e94b17}
+          facts:
+            kind: controlplane
+            phase: bootstrapped
+            nodeReady: "True"
+            addonsApplied: true
+            etcd: {member: true, voter: true, learner: false, leader: true, clusterId: 8f3a1c62d0e94b17}
+      - name: cp-2
+        hookFacts:
+          facts:
+            kind: controlplane
+            phase: joined
+            nodeReady: "True"
+            addonsApplied: true
+            etcd: {member: true, voter: true, learner: false, leader: false, clusterId: 8f3a1c62d0e94b17}
+      - name: w-1
+        config: worker.yaml
+        hookFacts:
+          facts:
+            kind: worker
+            phase: joined
+            nodeReady: "True"
+            addonsApplied: false
+            etcd: {member: false, voter: false, learner: false, leader: false, clusterId: ""}
+runs:
+  - {name: bring-up, cluster: lab, kind: bring-up}
+golden: bring-up.golden
