@@ -16,8 +16,9 @@
       ../../go.sum
       ../../cmd
       ../../pkg
-      # The documents and schemas the Go tests read.
+      # The documents and schemas the Go tests read, and the VM checks' programs.
       ../../test/fixtures
+      ../../test/nodecheck
     ];
   };
   vendorHash = "sha256-V6XjOIia+hGA9gUCwyTF7OBe9W+eHRXxvCP5a3M/Tdc=";
