@@ -31,19 +31,21 @@
         "kvm"
         "metal"
       ];
+      # Each image as mkImages takes it.
+      imageList = lib.concatMap (
+        minor:
+        map (platform: {
+          name = imageName minor platform;
+          inherit platform;
+          modules = [
+            self.nixosModules.k8s
+            { chalk8s.version = minor; }
+          ];
+        }) platforms
+      ) minors;
       images = chalkos.lib.mkImages {
         revision = self.rev or self.dirtyRev or null;
-        images = lib.concatMap (
-          minor:
-          map (platform: {
-            name = imageName minor platform;
-            inherit platform;
-            modules = [
-              self.nixosModules.k8s
-              { chalk8s.version = minor; }
-            ];
-          }) platforms
-        ) minors;
+        images = imageList;
       };
       # The kubelet of each release, built from its source, such as kubelet-1-37.
       kubelets = lib.mapAttrs' (
@@ -78,6 +80,12 @@
       // import ./nix/checks {
         inherit pkgs;
         inherit (self) outPath;
+      };
+
+      # The images a release publishes, as nix/release.nix describes them.
+      releaseImages.${system} = import ./nix/release.nix {
+        inherit self lib chalkos;
+        images = imageList;
       };
 
       # nix run .#update-pins: after a change of a version in releases.nix, sets the hash of each
