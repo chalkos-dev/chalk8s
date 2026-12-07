@@ -11,7 +11,9 @@
 #     operations.nix run them;
 #   - plan, etcd-quorum, etcd-health, api-servers, node-ready and components-current, which the
 #     rollout reads, and drain, uncordon and etcd-move-leader, which it runs, as orchestration.nix
-#     names them.
+#     names them;
+#   - revoke, which shuts a retired name out of the cluster: the API server's admission policy
+#     refuses it and its Node is deleted.
 # The hooks run as root without capabilities, which reaches the socket, readable by root alone,
 # and hardened's sandbox allows Unix sockets.
 {
@@ -55,6 +57,11 @@ in
       role = "admin";
     };
     etcd-remove-member = chalkosLib.hook {
+      inherit program;
+      role = "admin";
+    };
+    # It shuts a retired name out of the cluster, which an admin does.
+    revoke = chalkosLib.hook {
       inherit program;
       role = "admin";
     };

@@ -69,6 +69,15 @@ type StatusAnswer struct {
 	Status
 	Etcd      *EtcdFact `json:"etcd,omitempty"`
 	EtcdError string    `json:"etcdError,omitempty"`
+	// Retired are the names a bootstrapped control plane's admission policy refuses, and
+	// RetiredError why they could not be read.
+	Retired      *RetiredNames `json:"retired,omitempty"`
+	RetiredError string        `json:"retiredError,omitempty"`
+}
+
+// RetireRequest is what POST /retire takes: the name to retire.
+type RetireRequest struct {
+	Node string `json:"node"`
 }
 
 // LeaveRequest is what POST /etcd/leave takes, as EtcdLeave does.
@@ -100,6 +109,13 @@ func (a *Agent) Report(ctx context.Context) (StatusAnswer, error) {
 			s.Etcd = &e
 		}
 	}
+	if st.Kind == k8s.KindControlPlane && st.Phase == PhaseBootstrapped {
+		if r, err := k.retiredNames(ctx); err != nil {
+			s.RetiredError = err.Error()
+		} else {
+			s.Retired = &r
+		}
+	}
 	return s, nil
 }
 
@@ -128,7 +144,7 @@ func (a *Agent) bootstrap(ctx context.Context) (BootstrapAnswer, error) {
 // GET /api-servers, the API servers and Nodes; POST /bootstrap, the bootstrap of the node;
 // POST /etcd/leave, its leave of etcd; POST /etcd/remove-member, the removal of another member;
 // POST /etcd/move-leader, a hand-off of etcd's leadership; POST /drain and POST /uncordon, a
-// Node's drain and uncordon.
+// Node's drain and uncordon; POST /retire, the Kubernetes part of a retired name.
 // The socket is readable by root alone, as the hooks run.
 func (a *Agent) Serve(ctx context.Context, path string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -182,6 +198,15 @@ func (a *Agent) Serve(ctx context.Context, path string) error {
 		}
 		leader, err := a.MoveLeader(r.Context(), req.Away, req.Leader)
 		answer(w, rollout.Moved{Leader: leader}, err)
+	})
+	mux.HandleFunc("POST /retire", func(w http.ResponseWriter, r *http.Request) {
+		var req RetireRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			answer(w, nil, err)
+			return
+		}
+		ret, err := a.Retire(r.Context(), req.Node)
+		answer(w, ret, err)
 	})
 	mux.HandleFunc("POST /drain", func(w http.ResponseWriter, r *http.Request) {
 		var req rollout.DrainArgs
