@@ -13,8 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/registry"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/trustlists"
+
+	"github.com/chalkos-dev/chalkos-k8s/pkg/registry"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/registry/registrytest"
 )
 
 // TestRun tells systemd the registry is ready once its port takes TLS handshakes, serves the
@@ -34,12 +37,7 @@ func TestRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "node.pem"), []byte(node.Certificate+node.Key), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "ca.crt"), []byte(osCA.Certificate), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	c := registrytest.Files(t, dir, osCA, nodeCA, node, trustlists.File{})
 	socket := filepath.Join(dir, "notify")
 	notify, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: socket, Net: "unixgram"})
 	if err != nil {
@@ -47,7 +45,7 @@ func TestRun(t *testing.T) {
 	}
 	defer notify.Close()
 	t.Setenv("NOTIFY_SOCKET", socket)
-	s, err := registry.New(t.Context(), registry.Config{Storage: filepath.Join(dir, "storage"), Certificate: filepath.Join(dir, "node.pem"), CA: filepath.Join(dir, "ca.crt")})
+	s, err := registry.New(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +108,7 @@ func TestCommand(t *testing.T) {
 		t.Errorf("serve without credentials: %v", err)
 	}
 	t.Setenv("CREDENTIALS_DIRECTORY", t.TempDir())
-	if err := command(t.Context(), []string{"serve", "--storage", t.TempDir()}, &out); err == nil || !strings.Contains(err.Error(), "the node certificate") {
+	if err := command(t.Context(), []string{"serve", "--storage", t.TempDir()}, &out); err == nil || !strings.Contains(err.Error(), "the node's credential") {
 		t.Errorf("serve with empty credentials: %v", err)
 	}
 }

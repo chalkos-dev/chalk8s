@@ -22,6 +22,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/nodetrust"
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
@@ -109,20 +110,17 @@ func ControlPlane(ctx context.Context, r tool.Runner, runDir, etcdDir, mark stri
 	return err
 }
 
-// osCAs holds the OS CAs a node trusts, STATE's chalkd/ca.crt, and nodePEM the node
-// certificate's chain and key. The cluster registry's endpoints serve node certificates, which
-// containerd verifies by osCAs, and read only for a certificate of the OS CA, for which
-// containerd presents nodePEM. containerd reads both files again for every pull, so a renewed
-// node certificate takes effect at the next pull without a restart.
-const (
-	osCAs   = "/state/chalkd/ca.crt"
-	nodePEM = "/state/chalkd/node.pem"
-)
+// clientFile is the node's certificate chain and key that containerd presents to the cluster
+// registry's endpoints, below containerd's config_path, readable by root alone. containerd
+// verifies the endpoints' node certificates by the OS CAs of the node's trust, which chalkd keeps
+// current, and reads both files again for every pull.
+const clientFile = "k8s-registry-client.pem"
 
 // registryHosts returns containerd's hosts.toml of each registry the node's Mirror, Registry and
-// ClusterRegistry documents below runDir name, by its directory below containerd's config_path.
-// The cluster registry's endpoints come first, the one this node serves first of them.
-func registryHosts(runDir string) (map[string]string, error) {
+// ClusterRegistry documents below runDir name, by its directory below containerd's config_path
+// dir. The cluster registry's endpoints come first, the one this node serves first of them; with
+// client, containerd presents dir's clientFile to them.
+func registryHosts(runDir, dir string, client bool) (map[string]string, error) {
 	docs, err := slot.ReadRuntime(runDir)
 	if err != nil {
 		return nil, err
@@ -137,20 +135,44 @@ func registryHosts(runDir string) (map[string]string, error) {
 	}
 	first := map[string][]config.HostEndpoint{}
 	if ok {
+		e := config.HostEndpoint{OverridePath: true, CA: filepath.Join(nodetrust.Dir, nodetrust.OSCAFile)}
+		if client {
+			e.Client = filepath.Join(dir, clientFile)
+		}
 		for host, urls := range cluster.MirrorURLs(clusterregistry.Addrs(config.StaticAddresses(docs))) {
 			for _, u := range urls {
-				first[host] = append(first[host], config.HostEndpoint{URL: u, OverridePath: true, CA: osCAs, Client: nodePEM})
+				e.URL = u
+				first[host] = append(first[host], e)
 			}
 		}
 	}
 	return r.HostsTOML(first), nil
 }
 
+// nodeCredential is the node's certificate chain and key from credentials, a unit's
+// $CREDENTIALS_DIRECTORY granted the pseudo-material node, in one PEM file; empty before the node
+// holds a certificate.
+func nodeCredential(credentials string) ([]byte, error) {
+	var pem []byte
+	for _, name := range []string{nodetrust.CertificateCredential, nodetrust.KeyCredential} {
+		data, err := os.ReadFile(filepath.Join(credentials, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		pem = append(pem, data...)
+	}
+	return pem, nil
+}
+
 // RegistryMirrors writes containerd's hosts.toml files from the node's documents below runDir to
-// dir. The files go to a new directory next to dir that is swapped in for dir in one rename, so
-// containerd never reads a mix of two configs nor finds none; a document that cannot be read
+// dir, and the node's credential from credentials, which containerd presents to the cluster
+// registry. The files go to a new directory next to dir that is swapped in for dir in one rename,
+// so containerd never reads a mix of two configs nor finds none; a document that cannot be read
 // leaves dir as it was.
-func RegistryMirrors(runDir, dir string) error {
+func RegistryMirrors(runDir, dir, credentials string) error {
 	parent := filepath.Dir(dir)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
@@ -161,9 +183,18 @@ func RegistryMirrors(runDir, dir string) error {
 	}
 	// After the swap, tmp holds the old files.
 	defer os.RemoveAll(tmp)
-	files, err := registryHosts(runDir)
+	client, err := nodeCredential(credentials)
 	if err != nil {
 		return err
+	}
+	files, err := registryHosts(runDir, dir, client != nil)
+	if err != nil {
+		return err
+	}
+	if client != nil {
+		if err := os.WriteFile(filepath.Join(tmp, clientFile), client, 0o600); err != nil {
+			return err
+		}
 	}
 	for registry, hosts := range files {
 		if err := os.Mkdir(filepath.Join(tmp, registry), 0o755); err != nil {

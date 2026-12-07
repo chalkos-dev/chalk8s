@@ -1,7 +1,6 @@
 package registry_test
 
 import (
-	"crypto/x509"
 	"io"
 	"net/http"
 	"net/http/httptrace"
@@ -11,12 +10,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/registry"
+	"github.com/chalkos-dev/chalkos/pkg/nodetrust"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/trustlists"
+
+	"github.com/chalkos-dev/chalkos-k8s/pkg/registry"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/registry/registrytest"
 )
 
-// TestWritesVerifiedPerRequest refuses a write of an admin whose OS CA the registry stopped
-// trusting, on the connection whose handshake verified it, and closes that connection.
+// TestWritesVerifiedPerRequest refuses a write of an admin whose OS CA the node's trust no longer
+// holds, on the connection whose handshake the admin made before, and closes that connection.
 func TestWritesVerifiedPerRequest(t *testing.T) {
 	r := startRegistry(t)
 	// One connection: the transport returns the first request's connection to its pool after the
@@ -48,26 +51,40 @@ func TestWritesVerifiedPerRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	roots := x509.NewCertPool()
-	roots.AppendCertsFromPEM([]byte(otherCA.Certificate))
-	r.SetRoots(roots)
+	if err := nodetrust.Write(r.Trust, otherCA.Certificate, trustlists.File{Cluster: "lab", NodeCA: r.NodeCA.Certificate}, ""); err != nil {
+		t.Fatal(err)
+	}
 	status, reused, closed := collect()
 	if status != http.StatusUnauthorized || !reused || !closed {
 		t.Errorf("a write once the OS CA is gone: %d, reused %v, closed %v; want 401 on the same connection, which closes", status, reused, closed)
 	}
 }
 
-// TestNewNeedsCredentials refuses to start without a node certificate, and names the file.
+// TestNewNeedsCredentials refuses to start without the node's credential or its trust.
 func TestNewNeedsCredentials(t *testing.T) {
 	dir := t.TempDir()
-	c := registry.Config{Storage: filepath.Join(dir, "storage"), Certificate: filepath.Join(dir, "node.pem"), CA: filepath.Join(dir, "ca.crt")}
-	if _, err := registry.New(t.Context(), c); err == nil || !strings.Contains(err.Error(), "the node certificate") {
+	c := registry.Config{Storage: filepath.Join(dir, "storage"), Credentials: filepath.Join(dir, "credentials"), Trust: filepath.Join(dir, "trust")}
+	if _, err := registry.New(t.Context(), c); err == nil || !strings.Contains(err.Error(), "the node's credential") {
 		t.Errorf("New without files: %v", err)
 	}
-	if err := os.WriteFile(c.Certificate, []byte("broken"), 0o600); err != nil {
+	now := time.Now()
+	osCA, err := pki.NewOSCA(now)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registry.New(t.Context(), c); err == nil || !strings.Contains(err.Error(), "the node certificate") {
-		t.Errorf("New with a broken certificate: %v", err)
+	nodeCA, err := pki.NewNodeCA(osCA, "lab", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n1"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = registrytest.Files(t, filepath.Join(dir, "n1"), osCA, nodeCA, node, trustlists.File{})
+	if err := os.Remove(filepath.Join(c.Trust, nodetrust.OSCAFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.New(t.Context(), c); err == nil || !strings.Contains(err.Error(), "the node's OS CAs") {
+		t.Errorf("New without the node's trust: %v", err)
 	}
 }
