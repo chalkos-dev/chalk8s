@@ -10,9 +10,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 )
 
-// leaveTimeout bounds a leave of etcd: the removal of the node's member, the stop of its control
-// plane and etcd.
-const leaveTimeout = 5 * time.Minute
+// The budgets of the etcd hooks, each the hook's timeout, which its request to the agent ends
+// before (askWithin):
+//   - etcdMembersTimeout: the agent's members, health and leader, under one request to etcd;
+//   - removeTimeout: the agent's two requests to etcd, the members and the removal;
+//   - leaveTimeout: a leave, the removal of the node's member and the stop of its control plane
+//     and etcd.
+const (
+	etcdMembersTimeout = agent.DefaultEtcdTimeout + 15*time.Second
+	removeTimeout      = 2*agent.DefaultEtcdTimeout + 15*time.Second
+	leaveTimeout       = 5 * time.Minute
+)
 
 // EtcdMembers are the facts of etcd-members: the members of the node's etcd cluster.
 type EtcdMembers struct {
@@ -48,7 +56,7 @@ type RemoveMemberArgs struct {
 // etcdMembers lists the members of the node's etcd cluster, as its own member sees them.
 func (h *Hooks) etcdMembers(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[EtcdMembers] {
 	var list []agent.EtcdMember
-	if err := agent.Ask(ctx, h.o.Socket, http.MethodGet, "/etcd/members", nil, &list); err != nil {
+	if err := askWithin(ctx, etcdMembersTimeout, h.o.Socket, http.MethodGet, "/etcd/members", nil, &list); err != nil {
 		return failed[EtcdMembers](err)
 	}
 	rows := EtcdMembers{Members: []EtcdMemberRow{}}
@@ -61,7 +69,7 @@ func (h *Hooks) etcdMembers(ctx context.Context, _ hook.Call, _ hook.None) hook.
 // etcdLeave takes the node out of etcd.
 func (h *Hooks) etcdLeave(ctx context.Context, c hook.Call, a LeaveArgs) hook.Result[hook.None] {
 	req := agent.LeaveRequest{ThroughOthers: a.ThroughOthers, Leader: a.Leader}
-	if err := agent.Ask(ctx, h.o.Socket, http.MethodPost, "/etcd/leave", req, &struct{}{}); err != nil {
+	if err := askWithin(ctx, leaveTimeout, h.o.Socket, http.MethodPost, "/etcd/leave", req, &struct{}{}); err != nil {
 		return failed[hook.None](err)
 	}
 	return hook.OK(hook.None{}, "%s left etcd; reinstall it to join the cluster again", c.Self)
@@ -71,7 +79,7 @@ func (h *Hooks) etcdLeave(ctx context.Context, c hook.Call, a LeaveArgs) hook.Re
 func (h *Hooks) etcdRemoveMember(ctx context.Context, _ hook.Call, a RemoveMemberArgs) hook.Result[hook.None] {
 	req := agent.RemoveMemberRequest{Member: a.Member, IgnoreQuorum: a.IgnoreQuorum, Leader: a.Leader}
 	var m agent.EtcdMember
-	if err := agent.Ask(ctx, h.o.Socket, http.MethodPost, "/etcd/remove-member", req, &m); err != nil {
+	if err := askWithin(ctx, removeTimeout, h.o.Socket, http.MethodPost, "/etcd/remove-member", req, &m); err != nil {
 		return failed[hook.None](err)
 	}
 	return hook.OK(hook.None{}, "removed the etcd member %s (%s)", m.Name, m.ID)
@@ -84,4 +92,16 @@ func failed[F any](err error) hook.Result[F] {
 		return hook.Denied[F](r.Reason, "%s", r.Message)
 	}
 	return hook.Retry[F](agentRetry, "%v", err)
+}
+
+// agentMargin is what a hook keeps of its budget after its request to the agent ends, to answer
+// a problem or RETRY before chalkd's deadline.
+const agentMargin = 5 * time.Second
+
+// askWithin asks the agent as agent.Ask does, with a deadline agentMargin before the end of the
+// hook's budget.
+func askWithin(ctx context.Context, budget time.Duration, socket, method, endpoint string, in, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, budget-agentMargin)
+	defer cancel()
+	return agent.Ask(ctx, socket, method, endpoint, in, out)
 }

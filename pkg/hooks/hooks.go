@@ -53,10 +53,10 @@ func (h *Hooks) Handlers() []hook.Handler {
 		hook.Read("facts", h.facts),
 		hook.Read("node-health", h.nodeHealth),
 		hook.Write("bootstrap", h.bootstrap, hook.Timeout(bootstrapTimeout)),
-		hook.Read("status", h.status),
-		hook.Read("etcd-members", h.etcdMembers, hook.Reasons(agent.Reasons...)),
+		hook.Read("status", h.status, hook.Timeout(statusTimeout)),
+		hook.Read("etcd-members", h.etcdMembers, hook.Timeout(etcdMembersTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("etcd-leave", h.etcdLeave, hook.Timeout(leaveTimeout), hook.Reasons(agent.Reasons...)),
-		hook.Write("etcd-remove-member", h.etcdRemoveMember, hook.Reasons(agent.Reasons...)),
+		hook.Write("etcd-remove-member", h.etcdRemoveMember, hook.Timeout(removeTimeout), hook.Reasons(agent.Reasons...)),
 	}
 }
 

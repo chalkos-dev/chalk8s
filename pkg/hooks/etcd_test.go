@@ -2,6 +2,7 @@ package hooks
 
 import (
 	"testing"
+	"time"
 
 	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
 
@@ -54,5 +55,26 @@ func TestEtcdHooks(t *testing.T) {
 	}
 	if r := run(t, refusing, "etcd-members"); r.GetResult() != hookv1.RunResponse_RESULT_RETRY {
 		t.Errorf("etcd-members the agent fails: %v", r)
+	}
+}
+
+// The status and etcd hooks declare their budgets, and each ends its request to the agent before
+// its budget, with room for the agent's requests to etcd: one for status and etcd-members, two
+// for etcd-remove-member.
+func TestHookBudgets(t *testing.T) {
+	want := map[string]int{"status": 1, "etcd-members": 1, "etcd-remove-member": 2, "etcd-leave": 2}
+	for _, h := range New(Options{}).Handlers() {
+		requests, ok := want[h.Name()]
+		if !ok {
+			continue
+		}
+		budget := h.Schema().GetTimeout().AsDuration()
+		if ask := budget - agentMargin; ask < time.Duration(requests)*agent.DefaultEtcdTimeout+5*time.Second {
+			t.Errorf("%s: its request to the agent ends after %v, too soon for %d requests to etcd of %v", h.Name(), ask, requests, agent.DefaultEtcdTimeout)
+		}
+		delete(want, h.Name())
+	}
+	if len(want) > 0 {
+		t.Errorf("no hooks %v", want)
 	}
 }

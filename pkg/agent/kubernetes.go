@@ -130,13 +130,16 @@ type Timing struct {
 	Poll time.Duration
 }
 
+// DefaultEtcdTimeout bounds each request of the agent to etcd, unless Timing sets another.
+const DefaultEtcdTimeout = 30 * time.Second
+
 // withDefaults returns t with each zero field but EtcdStatusTimeout set to its default.
 func (t Timing) withDefaults() Timing {
 	t.JoinRetry = cmp.Or(t.JoinRetry, 10*time.Second)
 	t.PromoteTimeout = cmp.Or(t.PromoteTimeout, 10*time.Minute)
 	t.VIPTTL = cmp.Or(t.VIPTTL, vip.DefaultTTL)
 	t.VIPInterval = cmp.Or(t.VIPInterval, vip.DefaultInterval)
-	t.EtcdTimeout = cmp.Or(t.EtcdTimeout, 30*time.Second)
+	t.EtcdTimeout = cmp.Or(t.EtcdTimeout, DefaultEtcdTimeout)
 	t.EtcdRetry = cmp.Or(t.EtcdRetry, time.Second)
 	t.Poll = cmp.Or(t.Poll, 2*time.Second)
 	return t

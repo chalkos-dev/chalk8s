@@ -6,18 +6,22 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 	"github.com/chalkos-dev/chalkos/pkg/hook/display"
 )
 
+// statusTimeout is the status hook's budget: the agent's report, with its one request to etcd.
+const statusTimeout = agent.DefaultEtcdTimeout + 15*time.Second
+
 // status answers the node's section of chalkctl status and its tab on the console: its part in
 // its cluster, the versions it runs, its VIP, its part in etcd and its pods that do not run. An
-// agent that does not answer is a problem block.
+// agent that does not answer within the hook's budget is a problem block.
 func (h *Hooks) status(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[display.Status] {
 	var s agent.StatusAnswer
-	if err := agent.Ask(ctx, h.o.Socket, http.MethodGet, "/status", nil, &s); err != nil {
+	if err := askWithin(ctx, statusTimeout, h.o.Socket, http.MethodGet, "/status", nil, &s); err != nil {
 		return hook.OK(display.Status{Blocks: []display.Block{
 			{Line: "kubernetes: unknown: the agent does not answer: " + err.Error(), Problem: true},
 		}}, "")
