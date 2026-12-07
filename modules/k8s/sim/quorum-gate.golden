@@ -1,0 +1,13 @@
+wave 1: cp-1
+cluster: health OK
+cluster: settle 1m: OK
+cp-1: beforeReboot gate etcd-quorum on cp-2: RETRY 10s "without cp-1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs"
+cp-1: beforeReboot gate etcd-quorum on cp-2: OK "without cp-1 etcd has 2 healthy voters of 3"
+cp-1: beforeReboot action etcd-move-leader on cp-2: OK ""
+cp-1: beforeReboot action drain on cp-1: OK ""
+cp-1: rebooting into 010101010101
+cp-1: ready gate node-ready on cp-1: OK ""
+cp-1: runs 010101010101, found healthy
+cp-1: afterReboot action uncordon on cp-1: OK ""
+cluster: settle 1m: OK
+run Succeeded

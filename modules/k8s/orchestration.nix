@@ -9,17 +9,179 @@
 # each joined once its Node is Ready. The join names no endpoints for chalkctl to check first: a
 # joining node's agent waits for the API server itself, and chalkctl need not reach the API's
 # address, which a lab's host or an operator behind NAT does not.
-{ chalkosLib, config, ... }:
+#
+# Rollout: upgrades, reboots and deliveries take the control planes first, one at a time, while
+# their image or the API server their config names changes. A control plane's reboot, and its API
+# server's restart, wait for etcd's quorum on another control plane, and hand etcd's leadership
+# away first; a node of the cluster is drained before its reboot and uncordoned after it; a change
+# of the API server is planned in stages, the control planes before the other nodes; and the
+# cluster's health reads etcd, the API servers and the Nodes between the waves.
+{
+  chalkosLib,
+  config,
+  lib,
+  ...
+}:
 let
   inherit (chalkosLib) cel on;
   inherit (config.chalkos) hooks;
+  # The control planes that answer for etcd and the API server: those that are etcd members.
+  member = "role.coordinator && node.status.k8s.etcd.member";
+  anyControlPlane = on.anyOf (cel member);
+  anyOtherControlPlane = on.anyOf (cel "${member} && node.name != target.name");
+  # Whether the change gives the target another API server than its running config names, patch
+  # releases included.
+  boundedVersion = ''change.k8s.apiServer != "" && target.status.k8s.versions.apiServer != change.k8s.apiServer'';
+  # The cluster's health degraded by the target alone: its etcd member, API server or Node.
+  targetOnly = ''
+    facts.etcd.voters.filter(v, !v.healthy).all(v, v.name == target.name) &&
+    facts.apiServers.filter(a, !a.ready).all(a, a.node == target.name) &&
+    facts.nodes.filter(n, !n.ready).all(n, n.name == target.name)'';
+  voters = "cluster.nodes.filter(n, n.status.k8s.etcd.voter).size()";
+  # The specs of the documents of a kind on the nodes that hold one.
+  specs =
+    kind:
+    ''cluster.nodes.filter(n, n.desired.config.documents.exists(d, d.kind == "${kind}")).map(n, n.desired.config.documents.filter(d, d.kind == "${kind}")[0].spec)'';
+  sameOnEveryNode = kind: {
+    name = "same-${lib.toLower kind}";
+    rule = cel "cel.bind(specs, ${specs kind}, specs.all(s, s == specs[0]))";
+    message = cel ''"the nodes' ${kind} documents differ; every node of a cluster holds the same ${kind} spec"'';
+  };
+  oncePerNode = kind: {
+    name = "one-${lib.toLower kind}";
+    rule = cel ''cluster.nodes.all(n, n.desired.config.documents.filter(d, d.kind == "${kind}").size() <= 1)'';
+    message = cel ''"a node holds more than one ${kind} document"'';
+  };
 in
 {
   chalkos.orchestration = {
     facts = hooks.facts;
+    plan = hooks.plan;
     status.hook = hooks.status;
-    roles.coordinator = cel ''node.config.documents.exists(d, d.kind == "Node" && d.spec.type == "controlplane")'';
-    health.node = [ hooks.node-health ];
+    roles = {
+      coordinator = cel ''node.config.documents.exists(d, d.kind == "Node" && d.spec.type == "controlplane")'';
+      member = cel ''node.status.k8s.phase in ["bootstrapped", "joined"]'';
+      vipHolder = cel "node.status.k8s.vip.holder";
+    };
+    holdNote = "cordoned";
+    messages.noCoordinator = "%s is drained through a control plane, but the cluster has none to ask; pass --fleet, or give a control plane's address with --address";
+    changes.apiServer = cel ''
+      desired.config.documents.exists(d, d.kind == "Cluster")
+        ? string(imageVersion(desired.config.documents.filter(d, d.kind == "Cluster")[0].spec.images.apiServer))
+        : ""'';
+    order = [
+      {
+        select = cel "role.coordinator";
+        maxParallel = 1;
+        when = cel "change.image || (${boundedVersion})";
+      }
+      { select = cel "true"; }
+    ];
+    health = {
+      node = [ hooks.node-health ];
+      cluster = [
+        (hooks.etcd-health.on anyControlPlane { })
+        (hooks.api-servers.on anyControlPlane { })
+      ];
+      expect = cel ''
+        facts.etcd.voters.all(v, v.healthy) && facts.etcd.learners.size() == 0 && facts.etcd.leader != "" &&
+        facts.apiServers.all(a, a.ready) && facts.nodes.all(n, n.ready)'';
+      settle = "1m";
+      tolerate.maxUnhealthyNodes = 0;
+    };
+    phases = {
+      beforeReboot = {
+        gates = [
+          (hooks.etcd-quorum.on anyOtherControlPlane {
+            when = cel "role.coordinator";
+            args = {
+              node = cel "target.name";
+              reboot = true;
+            };
+            disruptive = {
+              when = cel "target.status.k8s.etcd.voter && ${voters} < 3";
+              reason = cel ''"etcd loses its quorum while " + target.name + " reboots, and the cluster's API is down meanwhile"'';
+            };
+          })
+        ];
+        actions = [
+          (hooks.etcd-move-leader.on anyOtherControlPlane {
+            # A single voter has no one to hand its leadership to.
+            when = cel "role.coordinator && target.status.k8s.etcd.leader && ${voters} > 1";
+            args = {
+              away = cel "target.name";
+              leader = "";
+            };
+          })
+          (hooks.drain.on anyControlPlane {
+            when = cel "role.member";
+            args = {
+              node = cel "target.name";
+              deleteEmptyDir = cel "flags.deleteEmptyDir";
+            };
+          })
+        ];
+        timeout = "1m";
+        onTimeout = "fail";
+        expectDegraded = {
+          when = cel targetOnly;
+          for = "15m";
+        };
+      };
+      ready.gates = [ (hooks.node-ready.on on.target { when = cel "role.member"; }) ];
+      afterReboot.actions = [
+        (hooks.uncordon.on anyControlPlane {
+          when = cel "role.member";
+          completion = true;
+          args.node = cel "target.name";
+        })
+      ];
+      beforeDelivery = {
+        gates = [
+          (hooks.etcd-quorum.on anyOtherControlPlane {
+            when = cel "role.coordinator && (${boundedVersion})";
+            args = {
+              node = cel "target.name";
+              reboot = false;
+            };
+            disruptive = {
+              when = cel "target.status.k8s.etcd.voter && ${voters} < 3";
+              reason = cel ''"the API server of " + target.name + " restarts, and with fewer than three control planes the cluster's API may be unavailable meanwhile"'';
+            };
+          })
+        ];
+        timeout = "1m";
+        onTimeout = "fail";
+      };
+      delivered = {
+        gates = [ (hooks.components-current.on on.target { }) ];
+        expectDegraded = {
+          when = cel targetOnly;
+          for = "5m";
+        };
+      };
+    };
+    flags.deleteEmptyDir = {
+      type = "bool";
+      default = false;
+      help = "evict pods with emptyDir volumes too, deleting their data";
+    };
+    consistency = [
+      (sameOnEveryNode "Cluster")
+      (sameOnEveryNode "Flannel")
+      (oncePerNode "Cluster")
+      (oncePerNode "Flannel")
+    ];
+    status.columns = [
+      {
+        name = "APISERVER";
+        value = cel "node.status.k8s.versions.apiServer";
+      }
+      {
+        name = "KUBELET";
+        value = cel "node.status.k8s.versions.kubelet";
+      }
+    ];
     bootstrap = {
       select = cel "role.coordinator";
       actions = [ (hooks.bootstrap.on on.target { }) ];

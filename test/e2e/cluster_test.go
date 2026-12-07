@@ -76,7 +76,7 @@ func TestKubernetesCluster(t *testing.T) {
 	for _, phase := range []struct {
 		name string
 		run  func(*testing.T)
-	}{{"bring-up", c.bringUp}, {"pods", c.pods}, {"status", c.status}} {
+	}{{"bring-up", c.bringUp}, {"pods", c.pods}, {"status", c.status}, {"reboot", c.reboot}} {
 		if !t.Run(phase.name, phase.run) {
 			return
 		}
@@ -279,4 +279,47 @@ func (c *kubernetesCluster) status(t *testing.T) {
 	if err != nil || !strings.Contains(out, "etcd-members on cp1") || !strings.Contains(out, "members: 1") || strings.Count(out, "cp1") < 2 {
 		t.Errorf("etcd-members: %v\n%s", err, out)
 	}
+}
+
+// reboot reboots w1, then cp1, with chalkctl node reboot, which runs the descriptor's phases: a
+// node is drained through cp1 before its reboot and uncordoned after it. cp1, the one etcd voter,
+// reboots only with --allow-disruption, as etcd and the API are down meanwhile. Both nodes come
+// back Ready and schedulable, and the status shows no problem.
+func (c *kubernetesCluster) reboot(t *testing.T) {
+	ctx := t.Context()
+	for _, step := range []struct {
+		node string
+		args []string
+		want []string
+	}{
+		{"w1", nil, []string{"beforeReboot action drain on cp1: OK", "afterReboot action uncordon on cp1: OK"}},
+		{"cp1", []string{"--allow-disruption"}, []string{"disruptive, allowed", "beforeReboot action drain on cp1: OK", "afterReboot action uncordon on cp1: OK"}},
+	} {
+		start := time.Now()
+		args := append([]string{"node", "reboot", step.node}, step.args...)
+		out, err := labtest.ChalkctlAt(t, nil, c.fleet, args...)
+		if err != nil {
+			t.Fatalf("node reboot %s: %v\n%s", step.node, err, out)
+		}
+		t.Logf("the reboot of %s took %v", step.node, time.Since(start).Round(time.Second))
+		for _, line := range step.want {
+			if !strings.Contains(out, line) {
+				t.Errorf("node reboot %s did not print %q:\n%s", step.node, line, out)
+			}
+		}
+		labtest.WaitFor(t, 5*time.Minute, step.node+" Ready and schedulable", func() error {
+			if err := nodesReady(ctx, c.cs, step.node); err != nil {
+				return err
+			}
+			n, err := c.cs.CoreV1().Nodes().Get(ctx, step.node, metav1.GetOptions{})
+			if err != nil {
+				return err
+			}
+			if n.Spec.Unschedulable {
+				return errors.New(step.node + " is cordoned")
+			}
+			return nil
+		})
+	}
+	c.status(t)
 }
