@@ -31,8 +31,8 @@ github.com/cenkalti/backoff/v5 v5.0.3/go.mod h1:rkhZdG3JZukswDf7f0cwqPNk4K0sa+F9
 github.com/cespare/xxhash/v2 v2.2.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
-github.com/chalkos-dev/chalkos v0.19.2-0.20261207113752-6261d3285da6 h1:AZjRUR2VpGoeQK+LyK6kRLq74OtxZfgCShEMLKIw5FQ=
-github.com/chalkos-dev/chalkos v0.19.2-0.20261207113752-6261d3285da6/go.mod h1:OHP5mRe0exNqPbWl9f4imorEpYfaR9T9g52ypKKTTWM=
+github.com/chalkos-dev/chalkos v0.20.1-0.20261207160442-90ff4633dd86 h1:dgATBjYDgmiedKnDqtwTifbCPY4M9PbWOYbXqRkgdDU=
+github.com/chalkos-dev/chalkos v0.20.1-0.20261207160442-90ff4633dd86/go.mod h1:OHP5mRe0exNqPbWl9f4imorEpYfaR9T9g52ypKKTTWM=
 github.com/chalkos-dev/chalkos-router v0.6.0 h1:Uk1pMfJzHQu5r1g61t0UCqWx0Fmz7FHRl7vuKOFn3Yg=
 github.com/chalkos-dev/chalkos-router v0.6.0/go.mod h1:WLKzPcnyYZMwcg1s9kcnIRIIh9nk9Z6gLDIpajhFlmc=
 github.com/cockroachdb/datadriven v1.0.2 h1:H9MtNqVoVhvd9nCBwOyDjUEdZCREqbIdCJD93PBm/jA=

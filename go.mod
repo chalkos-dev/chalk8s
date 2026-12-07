@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	cel.dev/cel-go v0.33.4
-	github.com/chalkos-dev/chalkos v0.19.2-0.20261207113752-6261d3285da6
+	github.com/chalkos-dev/chalkos v0.20.1-0.20261207160442-90ff4633dd86
 	github.com/chalkos-dev/chalkos-router v0.6.0
 	github.com/coreos/go-systemd/v22 v22.7.0
 	github.com/distribution/distribution/v3 v3.1.3
