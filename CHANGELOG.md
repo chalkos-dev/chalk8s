@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.5.0...v0.6.0) (2026-12-07)
+
+
+### Features
+
+* BGP ([#33](https://github.com/chalkos-dev/chalkos-k8s/issues/33)) ([c53643f](https://github.com/chalkos-dev/chalkos-k8s/commit/c53643f7fb4a6bd1508c8087f6e7733e50106d99))
+* renewals, removal and revocation ([#26](https://github.com/chalkos-dev/chalkos-k8s/issues/26)) ([fa8c08c](https://github.com/chalkos-dev/chalkos-k8s/commit/fa8c08c635d22e011b2c104969af13eb493f2f58))
+* rotations ([#28](https://github.com/chalkos-dev/chalkos-k8s/issues/28)) ([85c23b1](https://github.com/chalkos-dev/chalkos-k8s/commit/85c23b1148dcd0f4d79a81896c079b719604b362))
+* templates and examples ([#39](https://github.com/chalkos-dev/chalkos-k8s/issues/39)) ([fd86ed0](https://github.com/chalkos-dev/chalkos-k8s/commit/fd86ed0c23d79ba8f2ff1c8f4f236cb2c0a8060f))
+* the cluster registry ([#29](https://github.com/chalkos-dev/chalkos-k8s/issues/29)) ([e40cdcd](https://github.com/chalkos-dev/chalkos-k8s/commit/e40cdcdd0e7175d4db3197403b8c3a82a4d6a32b))
+* the cluster registry's operations ([#30](https://github.com/chalkos-dev/chalkos-k8s/issues/30)) ([1be5e4f](https://github.com/chalkos-dev/chalkos-k8s/commit/1be5e4f71917723a00527a90f09150a9a2081e77))
+
 ## [0.5.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.4.0...v0.5.0) (2026-12-07)
 
 
