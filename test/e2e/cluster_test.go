@@ -50,11 +50,41 @@ type kubernetesCluster struct {
 	cfg *rest.Config
 }
 
-// TestKubernetesCluster boots cp1, a control plane of 2048 MiB, and w1, a worker of 1024 MiB,
-// through chalklab, which installs them without materials, and runs the phases below in order; a
-// failed phase stops the rest. The nodes pull every container image from a registry the test
-// serves, which chalklab forwards to 10.0.2.100:5000 on their user-mode NICs.
+// TestKubernetesCluster brings a cluster of cp1 and w1 up, as startCluster does, and runs the
+// phases below in order; a failed phase stops the rest. The reboots run in TestKubernetesReboot,
+// which keeps each test within its budget.
 func TestKubernetesCluster(t *testing.T) {
+	c := startCluster(t)
+	for _, phase := range []struct {
+		name string
+		run  func(*testing.T)
+	}{{"bring-up", c.bringUp}, {"pods", c.pods}, {"status", c.status}, {"registry", c.registry},
+		{"renewals", c.renewals}, {"rotations", c.rotations}, {"remove", c.remove}, {"revoke", c.revoke}} {
+		if !t.Run(phase.name, phase.run) {
+			return
+		}
+	}
+}
+
+// TestKubernetesReboot brings a cluster of cp1 and w1 up, as startCluster does, and reboots w1,
+// then cp1, through the descriptor's phases.
+func TestKubernetesReboot(t *testing.T) {
+	c := startCluster(t)
+	for _, phase := range []struct {
+		name string
+		run  func(*testing.T)
+	}{{"bring-up", c.bringUp}, {"reboot", c.reboot}} {
+		if !t.Run(phase.name, phase.run) {
+			return
+		}
+	}
+}
+
+// startCluster boots cp1, a control plane of 2048 MiB, and w1, a worker of 1024 MiB, through
+// chalklab, which installs them without materials. The nodes pull every container image from a
+// registry the test serves, which chalklab forwards to 10.0.2.100:5000 on their user-mode NICs.
+func startCluster(t *testing.T) *kubernetesCluster {
+	t.Helper()
 	labtest.RequireEnv(t, "CHALKLAB_CHALKLAB", "CHALKLAB_CHALKCTL", "CHALKLAB_SECRETS", "CHALKLAB_FIXTURES", "CHALKOS_K8S_IMAGE_DIR", "CHALKLAB_K8S_IMAGES")
 	dir := labtest.VMDir(t)
 	writableSecrets(t, dir)
@@ -75,16 +105,7 @@ func TestKubernetesCluster(t *testing.T) {
 	if c.apiPort == 0 || c.registryPort == 0 {
 		t.Fatalf("the lab forwards no port to cp1's API server, port %d, or its cluster registry, port %d", apiServerPort, clusterRegistryPort)
 	}
-
-	for _, phase := range []struct {
-		name string
-		run  func(*testing.T)
-	}{{"bring-up", c.bringUp}, {"pods", c.pods}, {"status", c.status}, {"reboot", c.reboot},
-		{"registry", c.registry}, {"renewals", c.renewals}, {"rotations", c.rotations}, {"remove", c.remove}, {"revoke", c.revoke}} {
-		if !t.Run(phase.name, phase.run) {
-			return
-		}
-	}
+	return c
 }
 
 // writableSecrets copies CHALKLAB_SECRETS, which is read-only in the store, into dir, points

@@ -1,0 +1,55 @@
+# Runs every end-to-end check of the flake's legacyPackages e2e each night on main, each in a job
+# of its own, as a pull request's e2e label runs them: the checks that boot VMs take too long to
+# run on every pull request.
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  e2e-checks:
+    if: github.repository == 'chalkos-dev/chalkos-k8s'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      checks: ${{ steps.list.outputs.checks }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@bb0495a1086c46893eee56f32fd192dfe4a15bb9 # v32.0.0
+      - name: List the end-to-end checks
+        id: list
+        run: |
+          checks=$(nix eval --json .#legacyPackages.x86_64-linux.e2e --apply 'e: map (n: "e2e." + n) (builtins.attrNames e)')
+          echo "checks=$checks" >>"$GITHUB_OUTPUT"
+          echo "$checks"
+
+  e2e:
+    needs: e2e-checks
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      # Hestia checks which cached packs GitHub has evicted.
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        check: ${{ fromJSON(needs.e2e-checks.outputs.checks) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Nix with KVM, which the VMs need, and the binary cache.
+      - uses: ./.github/actions/nix
+      - name: Build ${{ matrix.check }}
+        env:
+          CHECK: ${{ matrix.check }}
+        run: nix build --print-build-logs --no-link ".#$CHECK"

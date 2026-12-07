@@ -21,6 +21,12 @@
 - name: e2e
   color: "5319e7"
   description: Runs every end-to-end check
+- name: e2e:cluster
+  color: "5319e7"
+  description: Runs the end-to-end check cluster
+- name: e2e:reboot
+  color: "5319e7"
+  description: Runs the end-to-end check reboot
 # The VM checks of nix/checks, which CI runs on a pull request with their label: vm runs them all,
 # and vm:<check> one.
 - name: vm
