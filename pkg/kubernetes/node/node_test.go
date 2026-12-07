@@ -1209,7 +1209,7 @@ func TestVXLANRule(t *testing.T) {
 	}
 	refuse = true
 	err := VXLANRule(rule)(s.Paths)
-	if err == nil || !strings.HasPrefix(err.Error(), "accept VXLAN to the node's address: ") || !strings.HasSuffix(err.Error(), "; see chalkctl logs w1 --unit chalkos-kubernetes") {
+	if err == nil || !strings.HasPrefix(err.Error(), "accept VXLAN to the node's address: ") || !strings.HasSuffix(err.Error(), "; see chalkctl logs w1 --unit k8s-prepare") {
 		t.Errorf("err = %v", err)
 	}
 }
