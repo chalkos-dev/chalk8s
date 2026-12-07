@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.4.0...v0.5.0) (2026-12-07)
+
+
+### Features
+
+* allow a downgrade that undoes an upgrade ([#23](https://github.com/chalkos-dev/chalkos-k8s/issues/23)) ([c9c6758](https://github.com/chalkos-dev/chalkos-k8s/commit/c9c6758de2f206c4a49ae3ddb72bcbf7b43bd5d6))
+* the kubeconfig operation ([#22](https://github.com/chalkos-dev/chalkos-k8s/issues/22)) ([dab92e6](https://github.com/chalkos-dev/chalkos-k8s/commit/dab92e620104d5aa90a482296c89c1ab37ba4ead))
+
+
+### Bug Fixes
+
+* bootstrap answers once the control plane serves ([#24](https://github.com/chalkos-dev/chalkos-k8s/issues/24)) ([914f5d7](https://github.com/chalkos-dev/chalkos-k8s/commit/914f5d75d1bce1950fb51529c04720b850641f00))
+
 ## [0.4.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.3.0...v0.4.0) (2026-12-07)
 
 
