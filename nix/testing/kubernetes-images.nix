@@ -5,8 +5,9 @@
 # reference, as the e2e clusters name it, to its layout: <name>:<tag>@<digest>, and the workload's
 # busybox, which the test pulls by its tag (pinned false), <name>:<tag>.
 #
-# kubernetes-images.json lists them, which `nix run .#update-pins` keeps up with
-# modules/node/kubernetes/releases.nix. The images marked haStart are the previous patch release
+# kubernetes-images.json lists them, whose control-plane images follow the newest release of
+# modules/k8s/releases.nix: the assertion below fails when they fall behind. The result's layouts
+# hold each layout by its reference, for a check that evaluates them. The images marked haStart are the previous patch release
 # of the control plane's, which the HA test's cluster config names before the test rolls its
 # control plane out through config to the newest.
 { pkgs, kubernetesReleases }:
@@ -50,13 +51,13 @@ let
 in
 assert lib.assertMsg (stale == [ ])
   "nix/testing/kubernetes-images.json pins ${toString stale}, but the test images' kubelet is ${kubelet}: the cluster's components follow it, and those the HA test starts from are an earlier patch release of ${kubeletMinor}; run nix run .#update-pins";
-pkgs.writeTextDir "images.json" (
-  builtins.toJSON (
-    builtins.listToAttrs (
-      map (image: {
-        name = "${image.name}:${image.tag}" + lib.optionalString (image.pinned or true) "@${image.digest}";
-        value = layout image;
-      }) images
-    )
-  )
-)
+let
+  # Each image's layout by its reference.
+  layouts = builtins.listToAttrs (
+    map (image: {
+      name = "${image.name}:${image.tag}" + lib.optionalString (image.pinned or true) "@${image.digest}";
+      value = layout image;
+    }) images
+  );
+in
+pkgs.writeTextDir "images.json" (builtins.toJSON layouts) // { inherit layouts; }

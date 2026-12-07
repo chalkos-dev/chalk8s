@@ -113,9 +113,16 @@
       };
 
       # The checks that boot a VM and the end-to-end checks, which nix flake check leaves out and
-      # CI's labels select: none yet.
+      # CI's labels select: nix build .#vmChecks.node.
       legacyPackages.${system} = {
-        vmChecks = { };
+        vmChecks.node = import ./nix/checks/node {
+          inherit pkgs lib chalk8s;
+          nixos = self.nixosConfigurations.${imageName newest "kvm"};
+          images = import ./nix/testing/kubernetes-images.nix {
+            inherit pkgs;
+            kubernetesReleases = releases;
+          };
+        };
         e2e = { };
       };
 
