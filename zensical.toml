@@ -28,9 +28,11 @@ nav = [
     "k8s/troubleshooting.md",
   ] },
   { "Guides" = [
+    "guides/home-lab.md",
     "guides/air-gapped.md",
     "guides/cluster-on-machines.md",
     "guides/cluster-api.md",
+    "guides/bgp-extension.md",
   ] },
   { "How it works" = [
     "how-it-works/overview.md",

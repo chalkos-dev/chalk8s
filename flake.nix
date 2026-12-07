@@ -69,6 +69,19 @@
     in
     {
       # The flavor, with chalkos-router's FRR, which its BGP runs.
+      # nix flake init -t github:chalkos-dev/chalkos-k8s#lab: a control plane and a worker that
+      # chalklab runs as VMs; #cluster-metal: three control planes on real machines.
+      templates = {
+        lab = {
+          path = ./templates/lab;
+          description = "A chalkos-k8s cluster of a control plane and a worker that chalklab runs on this machine";
+        };
+        cluster-metal = {
+          path = ./templates/cluster-metal;
+          description = "A chalkos-k8s cluster of three control planes on real machines";
+        };
+      };
+
       nixosModules.k8s = {
         imports = [
           ./modules/k8s
@@ -102,6 +115,17 @@
         ${imageName newest "kvm"} = (chalkos.lib.testsOf images).${imageName newest "kvm"};
         # The strict build of the documentation site.
         inherit docs;
+        # The templates' and examples' flakes evaluate against this one.
+        templates = import ./nix/checks/templates.nix {
+          inherit (pkgs) lib;
+          inherit pkgs self chalkos;
+          flakes = [
+            ./templates/lab
+            ./templates/cluster-metal
+            ./examples/homelab
+            ./examples/bgp-extension
+          ];
+        };
       }
       // import ./nix/checks {
         inherit pkgs chalkos-k8s;
