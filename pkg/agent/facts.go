@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/chalkos-dev/chalkos/pkg/imageref"
+
 	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
 )
@@ -18,19 +20,54 @@ type Facts struct {
 	// NodeReady is the status of the Node's Ready condition: True, False or Unknown, or why it
 	// could not be read; empty before the node joined.
 	NodeReady string `json:"nodeReady"`
+	// Versions are the releases the node runs.
+	Versions Versions `json:"versions"`
 	// AddonsApplied is set on a bootstrapped control plane once its loop applied the add-ons.
 	AddonsApplied bool     `json:"addonsApplied"`
 	Etcd          EtcdFact `json:"etcd"`
+	VIP           VIPFact  `json:"vip"`
+	// ControlPlaneCurrent is set on a bootstrapped control plane while its API server and etcd
+	// serve the certificates it holds and its API server answers ready.
+	ControlPlaneCurrent bool `json:"controlPlaneCurrent"`
+}
+
+// Versions are the releases a node runs, as 1.37.3: the API server its running config names, on
+// every node; the controller manager and the scheduler its static pods run, on a control plane;
+// its image's kubelet.
+type Versions struct {
+	APIServer         string `json:"apiServer"`
+	ControllerManager string `json:"controllerManager"`
+	Scheduler         string `json:"scheduler"`
+	Kubelet           string `json:"kubelet"`
+}
+
+// VIPFact is whether the node holds the cluster's VIPs.
+type VIPFact struct {
+	Holder bool `json:"holder"`
 }
 
 // EtcdFact is the node's part in etcd: whether it is a member, a voter or a learner, whether it
-// leads, and the cluster's ID as 16 hex digits.
+// leads and answers, and the cluster's ID as 16 hex digits.
 type EtcdFact struct {
 	Member    bool   `json:"member"`
 	Voter     bool   `json:"voter"`
 	Learner   bool   `json:"learner"`
 	Leader    bool   `json:"leader"`
+	Healthy   bool   `json:"healthy"`
 	ClusterID string `json:"clusterId"`
+}
+
+// release is the release an image reference's tag names, as 1.37.3; "" without one.
+func release(ref string) string {
+	r, err := imageref.Parse(ref)
+	if err != nil {
+		return ""
+	}
+	v, err := r.Version()
+	if err != nil {
+		return ""
+	}
+	return v.Release()
 }
 
 // Facts are the node's facts now. Its part in etcd is asked of its own member on a control plane
@@ -41,7 +78,19 @@ func (a *Agent) Facts(ctx context.Context) (Facts, error) {
 	if err != nil {
 		return Facts{}, err
 	}
-	f := Facts{Kind: st.Kind, Phase: st.Phase, NodeReady: st.NodeReady, AddonsApplied: st.AddonsApplied}
+	f := Facts{Kind: st.Kind, Phase: st.Phase, NodeReady: st.NodeReady, AddonsApplied: st.AddonsApplied,
+		Versions:            Versions{APIServer: st.APIServerVersion, Kubelet: st.KubeletVersion},
+		VIP:                 VIPFact{Holder: st.VIP == "holder"},
+		ControlPlaneCurrent: st.ControlPlaneCurrent,
+	}
+	for _, p := range st.ControlPlaneStaticPods {
+		switch p.Name {
+		case "kube-controller-manager":
+			f.Versions.ControllerManager = release(p.Image)
+		case "kube-scheduler":
+			f.Versions.Scheduler = release(p.Image)
+		}
+	}
 	if st.Kind != k8s.KindControlPlane || (st.Phase != PhaseBootstrapped && st.Phase != PhaseJoining) {
 		return f, nil
 	}
@@ -88,6 +137,7 @@ func (k *side) etcdFact(ctx context.Context) (EtcdFact, error) {
 		Voter:     !own.Learner,
 		Learner:   own.Learner,
 		Leader:    st.Leader == st.Header.MemberId,
+		Healthy:   len(st.Errors) == 0,
 		ClusterID: fmt.Sprintf("%016x", st.Header.ClusterId),
 	}, nil
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd"
 	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
 )
 
 // Reasons of the agent's refusals, which the hooks answer as DENIED.
@@ -37,12 +38,19 @@ const (
 	ReasonMemberSilent = "MEMBER_SILENT"
 	// ReasonRefused: etcd refused the change.
 	ReasonRefused = "REFUSED"
+	// ReasonNoNode: the cluster has no Node of the name, or the name is none.
+	ReasonNoNode = "NO_NODE"
+	// ReasonEmptyDirVolumes: a drain would delete the data of pods' emptyDir volumes.
+	ReasonEmptyDirVolumes = rollout.EmptyDirVolumes
+	// ReasonDrainFailed: a drain's pods did not stop, or their evictions were refused.
+	ReasonDrainFailed = rollout.DrainFailed
 )
 
 // Reasons are the reasons of the agent's refusals.
 var Reasons = []string{
 	ReasonNotControlPlane, ReasonNotEtcdMember, ReasonLeftEtcd, ReasonUnknownMember, ReasonOwnMember,
-	ReasonQuorum, ReasonEtcdSplit, ReasonMemberSilent, ReasonRefused,
+	ReasonQuorum, ReasonEtcdSplit, ReasonMemberSilent, ReasonRefused, ReasonNoNode, ReasonEmptyDirVolumes,
+	ReasonDrainFailed,
 }
 
 // Refusal is an answer of the agent that asking again does not change, which the hooks answer

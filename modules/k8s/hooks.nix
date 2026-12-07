@@ -8,7 +8,10 @@
 #   - status, the node's section of chalkctl status and its tab on the console;
 #   - etcd-members, etcd-leave and etcd-remove-member, which list the members of the node's etcd
 #     cluster, take the node out of it and remove another member, as the operations of
-#     operations.nix run them.
+#     operations.nix run them;
+#   - plan, etcd-quorum, etcd-health, api-servers, node-ready and components-current, which the
+#     rollout reads, and drain, uncordon and etcd-move-leader, which it runs, as orchestration.nix
+#     names them.
 # The hooks run as root without capabilities, which reaches the socket, readable by root alone,
 # and hardened's sandbox allows Unix sockets.
 {
@@ -55,6 +58,23 @@ in
       inherit program;
       role = "admin";
     };
-  };
+  }
+  //
+    lib.genAttrs [ "plan" "etcd-quorum" "etcd-health" "api-servers" "node-ready" "components-current" ]
+      (
+        _:
+        chalkosLib.hook {
+          inherit program;
+          role = "reader";
+        }
+      )
+  # A rollout's steps, which an operator runs.
+  // lib.genAttrs [ "drain" "uncordon" "etcd-move-leader" ] (
+    _:
+    chalkosLib.hook {
+      inherit program;
+      role = "operator";
+    }
+  );
   chalkos.nodeHooks.deliveryCheck = config.chalkos.hooks.check-delivery;
 }

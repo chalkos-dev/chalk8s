@@ -14,6 +14,7 @@ import (
 
 	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
 )
 
 // Socket is where the agent answers the flavor's hooks, which ask it what only it knows.
@@ -123,8 +124,11 @@ func (a *Agent) bootstrap(ctx context.Context) (BootstrapAnswer, error) {
 
 // Serve answers the hooks on the Unix socket path until ctx ends: GET /busy, why a delivery should
 // wait; GET /facts, the node's facts; GET /health, the node's health; GET /status, its status;
-// GET /etcd/members, its etcd cluster's members; POST /bootstrap, the bootstrap of the node;
-// POST /etcd/leave, its leave of etcd; POST /etcd/remove-member, the removal of another member.
+// GET /etcd/members, its etcd cluster's members; GET /etcd/state, their health and leader;
+// GET /api-servers, the API servers and Nodes; POST /bootstrap, the bootstrap of the node;
+// POST /etcd/leave, its leave of etcd; POST /etcd/remove-member, the removal of another member;
+// POST /etcd/move-leader, a hand-off of etcd's leadership; POST /drain and POST /uncordon, a
+// Node's drain and uncordon.
 // The socket is readable by root alone, as the hooks run.
 func (a *Agent) Serve(ctx context.Context, path string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -161,6 +165,41 @@ func (a *Agent) Serve(ctx context.Context, path string) error {
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
 		s, err := a.Report(r.Context())
 		answer(w, s, err)
+	})
+	mux.HandleFunc("GET /etcd/state", func(w http.ResponseWriter, r *http.Request) {
+		st, err := a.EtcdState(r.Context())
+		answer(w, st, err)
+	})
+	mux.HandleFunc("GET /api-servers", func(w http.ResponseWriter, r *http.Request) {
+		f, err := a.APIServers(r.Context())
+		answer(w, f, err)
+	})
+	mux.HandleFunc("POST /etcd/move-leader", func(w http.ResponseWriter, r *http.Request) {
+		var req rollout.MoveLeaderArgs
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			answer(w, nil, err)
+			return
+		}
+		leader, err := a.MoveLeader(r.Context(), req.Away, req.Leader)
+		answer(w, rollout.Moved{Leader: leader}, err)
+	})
+	mux.HandleFunc("POST /drain", func(w http.ResponseWriter, r *http.Request) {
+		var req rollout.DrainArgs
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			answer(w, nil, err)
+			return
+		}
+		d, err := a.Drain(r.Context(), req)
+		answer(w, d, err)
+	})
+	mux.HandleFunc("POST /uncordon", func(w http.ResponseWriter, r *http.Request) {
+		var req rollout.NodeArgs
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			answer(w, nil, err)
+			return
+		}
+		uncordoned, err := a.Uncordon(r.Context(), req.Node)
+		answer(w, rollout.Uncordoned{Uncordoned: uncordoned}, err)
 	})
 	mux.HandleFunc("GET /etcd/members", func(w http.ResponseWriter, r *http.Request) {
 		m, err := a.EtcdMembers(r.Context())

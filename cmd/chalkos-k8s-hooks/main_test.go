@@ -18,7 +18,8 @@ func TestMain(m *testing.M) {
 
 // The program keeps the hook protocol: its description, its answers, and its handling of bad
 // requests and deadlines. Without an agent at its socket, a delivery goes on, the status shows a
-// problem, and the other hooks that ask the agent answer RETRY.
+// problem, etcd-health and api-servers answer this node's member and API server down, and the
+// other hooks that ask the agent answer RETRY.
 func TestConform(t *testing.T) {
 	hooktest.Conform(t, hooktest.Program{
 		Path: os.Args[0],
@@ -34,6 +35,15 @@ func TestConform(t *testing.T) {
 			{Hook: "etcd-members", Want: "RESULT_RETRY"},
 			{Hook: "etcd-leave", Args: map[string]any{"throughOthers": false, "leader": ""}, Want: "RESULT_RETRY"},
 			{Hook: "etcd-remove-member", Args: map[string]any{"member": "cp2", "ignoreQuorum": false, "leader": ""}, Want: "RESULT_RETRY"},
+			{Hook: "plan", Args: map[string]any{"nodes": map[string]any{}}, Want: "RESULT_OK"},
+			{Hook: "etcd-quorum", Args: map[string]any{"node": "cp1", "reboot": true}, Want: "RESULT_RETRY"},
+			{Hook: "etcd-health", Want: "RESULT_OK"},
+			{Hook: "api-servers", Want: "RESULT_OK"},
+			{Hook: "node-ready", Want: "RESULT_RETRY"},
+			{Hook: "components-current", Want: "RESULT_RETRY"},
+			{Hook: "drain", Args: map[string]any{"node": "w1"}, Want: "RESULT_RETRY"},
+			{Hook: "uncordon", Args: map[string]any{"node": "w1"}, Want: "RESULT_RETRY"},
+			{Hook: "etcd-move-leader", Args: map[string]any{"away": "cp1", "leader": ""}, Want: "RESULT_RETRY"},
 		},
 	})
 }
