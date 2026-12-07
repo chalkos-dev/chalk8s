@@ -1,0 +1,26 @@
+chalk8s
+Copyright 2026 Niklas Voss
+
+chalk8s is licensed under the Apache License, Version 2.0, in the file LICENSE.
+
+chalk8s is a flavor of chalkos, https://github.com/chalkos-dev/chalkos, which is licensed under
+the Apache License, Version 2.0 too. The images chalk8s builds also contain third-party free
+software, such as the Linux kernel, systemd, the Kubernetes kubelet and the GNU C Library, each
+under its own licence: among others the GNU GPL, the GNU LGPL and the MIT licence.
+
+The flake.lock of each release fixes the corresponding source of every component, including
+chalkos and the patches that nixpkgs applies, and Nix fetches it; cache.nixos.org and
+tarballs.nixos.org mirror it. For the release vX.Y.Z:
+
+  nix flake archive github:chalkos-dev/chalk8s/vX.Y.Z
+    copies chalk8s's source and every flake input to the Nix store, with nixpkgs, whose
+    expressions hold the build instructions and patches of each component.
+
+  nix build --inputs-from github:chalkos-dev/chalk8s/vX.Y.Z nixpkgs#containerd.src
+    fetches the upstream source of one component, here containerd, from the nixpkgs that the
+    release locks. The kubelet's source is the Kubernetes release of modules/k8s/releases.nix.
+
+For three years after each release, the project also gives anyone who asks the complete
+corresponding source of that release's third-party components, for no more than the cost of
+physically performing the distribution. Ask for it in an issue of
+https://github.com/chalkos-dev/chalk8s/issues.

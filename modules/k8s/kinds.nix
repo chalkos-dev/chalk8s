@@ -1,24 +1,28 @@
-# The node's part in the Kubernetes cluster and the cluster's settings, on images with
-# Kubernetes: the node's type, labels and taints, the cluster's endpoint, ranges and component
-# flags, the Addon manifests and, with flannel as the CNI, flannel's settings.
+# The node's part in the Kubernetes cluster and the cluster's settings, in k8s.chalkos.dev: the
+# node's type, labels and taints, the cluster's endpoint, ranges and component flags, the Addon
+# manifests and, with flannel as the CNI, flannel's settings.
+#
+# The rules that keep a setting once the node holds Kubernetes materials, and the Cluster's state,
+# come back with the core's fact of the materials a node holds.
 {
   chalkosLib,
   config,
+  k8sTypes,
   lib,
   ...
 }:
 let
   inherit (lib) mkOption types;
-  inherit (chalkosLib.internal) builtin;
   inherit (chalkosLib) cel;
-  inherit (chalkosLib.internal.api) groups apiVersions;
-  kubernetes = config.chalkos.kubernetes.enable;
-  flannel = config.chalkos.cni.provider == "flannel";
-  inherit (chalkosLib.internal.kindTypes)
-    kubernetesObject
-    versionedImageReference
+  inherit (k8sTypes) group;
+  flannel = config.chalk8s.cni.provider == "flannel";
+  inherit (chalkosLib.internal.kindTypes) versionedImageReference;
+  inherit (chalkosLib.types)
+    address
+    prefix
+    imageReference
+    embeddedObject
     ;
-  inherit (chalkosLib.types) address prefix imageReference;
   # An image of the cluster, which containerd pulls as written. A Kubernetes component's names its
   # version in its tag, which the image's checker compares with the kubelet's.
   image =
@@ -60,7 +64,7 @@ let
     mkOption {
       type = types.attrsOf types.str;
       default = { };
-      description = "Extra flags of ${component}, named without the leading dashes with letters, digits, `_`, `.` and `-`, starting with a letter or digit; they override chalkos's own, except the flags chalkos protects, which are refused.${note}";
+      description = "Extra flags of ${component}, named without the leading dashes with letters, digits, `_`, `.` and `-`, starting with a letter or digit; they override chalk8s's own, except the flags chalk8s protects, which are refused.${note}";
     };
   taint = types.submodule {
     options = {
@@ -83,138 +87,36 @@ let
       };
     };
   };
-  # The Kubernetes flavor's state on a node: the materials it holds once it bootstrapped or joined a
-  # cluster, from which the fields marked fixed = "node" keep their value.
-  kubernetesState = {
-    fact = "materials";
-    description = "the node holds Kubernetes materials";
-    remedy = "reinstall the node into a new cluster";
-  };
-  # The end of the message of a rule that keeps per-family settings while the node holds materials,
-  # in the words of the rules generated from the kind's state.
-  fixedTail = "they are fixed once ${kubernetesState.description}, so keep them, or ${kubernetesState.remedy}";
-  # A rule that keeps a setting the node registers with once it holds Kubernetes materials. The
-  # message names `what` the config changes and suggests `instead`.
-  # The kubelet applies the node's labels and taints, the control-plane taint among them, only when
-  # it registers the node, and chalkd never changes the Node object after that. A node that holds
-  # Kubernetes materials has registered, or registers with the config it holds.
-  registered =
-    {
-      description,
-      what,
-      instead,
-    }:
-    {
-      inherit description;
-      rule = "facts.materials == null || self == oldSelf";
-      message = "the config changes ${what}; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; ${instead}, or reinstall the node";
-    };
   # The documents of a Kubernetes kind in the delivered config, by name.
-  delivered = kind: cel.documents "config" apiVersions.kubernetes kind;
-  # Binds was and gets to the running and the delivered Cluster spec around expr.
-  bindSpecs =
-    expr:
-    "cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], ${expr}))";
-  # A rule that keeps the Cluster's per-family setting `field` once the node holds Kubernetes
-  # materials: the cluster's certificates, etcd and the ranges its control plane allocated were made
-  # for it. `value s f` is the setting in spec s and family f, compared with == and shown with
-  # string(). The node's one Cluster document is compared with the running config's whatever its
-  # name, over the families both have; the ipFamilies rule refuses a change of the families.
-  fixedRule =
-    {
-      description,
-      field,
-      value,
-    }:
-    {
-      inherit description;
-      rule = "facts.materials == null || size(oldDocuments) == 0 || size(documents) == 0 || ${bindSpecs "was.ipFamilies.filter(f, f in gets.ipFamilies).all(f, ${value "was" "f"} == ${value "gets" "f"})"}";
-      messageExpression = bindSpecs ''
-        cel.bind(families, was.ipFamilies.filter(f, f in gets.ipFamilies),
-          "the config changes the cluster's ${field} from "
-          + families.map(f, f + " " + string(${value "was" "f"})).join(", ") + " to "
-          + families.map(f, f + " " + string(${value "gets" "f"})).join(", ") + "; ${fixedTail}")
-      '';
-    };
-
-  # The cluster DNS's address: the one given, or the 10th of the family's service range.
-  dnsIP =
-    s: f: "(${s}.dnsIPs[${f}] != null ? ip(${s}.dnsIPs[${f}]) : cidr(${s}.serviceCIDRs[${f}]).ip(10))";
+  delivered = kind: cel.documents "config" "${group.group}/${group.version}" kind;
 in
 {
-  config = lib.mkIf kubernetes {
-    # The Kubernetes materials the node holds, null until it has them: rules compare the node's type
-    # with their kind and keep the cluster's settings while there are some, and the kubelet restarts
-    # when they change. The fact keeps the kind and, under materials, each material's digest, so no
-    # rule or message sees a certificate or a private key, and every material the node gains counts.
-    chalkos.facts.materials = {
-      file = "/state/kubernetes/materials.json";
-      fields = [
-        "kind"
-        "materials"
-      ];
-    };
-
+  config = {
     chalkos.kinds = {
-      Node = builtin groups.kubernetes // {
+      Node = group // {
         description = "The node's part in the Kubernetes cluster: its type, the provider ID, labels and taints it registers with, its address, the interface of the VIP and its kubelet's flags.";
-        # The materials' certificates are those of the node's kind, and a control plane's etcd data
-        # stays its own, until the node is reinstalled; materials of another type delivered with the
-        # config change neither.
-        rules = [
-          {
-            description = "The node keeps the type its Kubernetes materials are for.";
-            rule = "facts.materials == null || documents.all(n, documents[n].spec.type == facts.materials.kind)";
-            messageExpression = ''
-              cel.bind(type, documents.map(n, documents[n].spec.type)[0],
-                "the config changes the node's type from \"" + facts.materials.kind + "\" to \"" + type
-                + "\"; a node keeps its type once it holds Kubernetes materials, so keep it, or reinstall the node as a " + type)
-            '';
-          }
-        ];
         spec = {
           type = mkOption {
             type = types.enum [
               "controlplane"
               "worker"
             ];
-            description = "Type of the node in the cluster; it is fixed once the node holds Kubernetes materials.";
+            description = "Type of the node in the cluster.";
           };
           providerID = chalkosLib.mkOption {
             type = types.nullOr types.nonEmptyStr;
             default = null;
-            description = "Provider ID the node registers with, such as kubevirt://w1, by which Cluster API finds the node of a Machine; null registers the node without one. It holds no whitespace, quotes, control characters or backslashes, as it is one of the kubelet's arguments. It is fixed once the node holds Kubernetes materials.";
-            rules = [
-              (registered {
-                description = "The node keeps its provider ID once it holds Kubernetes materials.";
-                what = "the node's provider ID";
-                instead = "keep the provider ID it registered with";
-              })
-            ];
+            description = "Provider ID the node registers with, such as kubevirt://w1, by which Cluster API finds the node of a Machine; null registers the node without one. It holds no whitespace, quotes, control characters or backslashes, as it is one of the kubelet's arguments. The node registers with it, so a change applies to a node that registers after it.";
           };
           labels = chalkosLib.mkOption {
             type = types.attrsOf types.str;
             default = { };
-            description = "Kubernetes labels the node registers with; they are fixed once the node holds Kubernetes materials.";
-            rules = [
-              (registered {
-                description = "The node keeps its labels once it holds Kubernetes materials.";
-                what = "the node's labels";
-                instead = "change the Node object with kubectl label instead";
-              })
-            ];
+            description = "Kubernetes labels the node registers with; a change applies to a node that registers after it.";
           };
           taints = chalkosLib.mkOption {
             type = types.listOf taint;
             default = [ ];
-            description = "Kubernetes taints the node registers with; they are fixed once the node holds Kubernetes materials.";
-            rules = [
-              (registered {
-                description = "The node keeps its taints once it holds Kubernetes materials.";
-                what = "the node's taints";
-                instead = "change the Node object with kubectl taint instead";
-              })
-            ];
+            description = "Kubernetes taints the node registers with; a change applies to a node that registers after it.";
           };
           kubeletExtraArgs = flags "the kubelet" "";
           nodeIP = {
@@ -245,26 +147,8 @@ in
           };
         };
       };
-      Cluster = builtin groups.kubernetes // {
+      Cluster = group // {
         description = "The Kubernetes cluster the node belongs to: its API server's endpoint, its address families and ranges, its VIP, the lifetime of its service-account tokens, the images of its components and the flags of its control-plane components.";
-        state = kubernetesState;
-        rules = [
-          (fixedRule {
-            description = "The pod range of each family both configs have stays once the node holds Kubernetes materials.";
-            field = "podCIDRs";
-            value = s: f: "cidr(${s}.podCIDRs[${f}])";
-          })
-          (fixedRule {
-            description = "The service range of each family both configs have stays once the node holds Kubernetes materials.";
-            field = "serviceCIDRs";
-            value = s: f: "cidr(${s}.serviceCIDRs[${f}])";
-          })
-          (fixedRule {
-            description = "The cluster DNS's address of each family both configs have, by default the 10th of its service range, stays once the node holds Kubernetes materials.";
-            field = "dnsIPs";
-            value = dnsIP;
-          })
-        ];
         spec = {
           endpoint = chalkosLib.mkOption {
             type = types.submodule {
@@ -281,24 +165,14 @@ in
             # take the domain as written, so it is a lower-case name without the root's dot.
             type = types.strMatching "([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?[.])*[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?";
             default = "cluster.local";
-            description = "DNS domain of the cluster, a lower-case DNS name without a trailing dot; it is fixed once the node holds Kubernetes materials.";
+            description = "DNS domain of the cluster, a lower-case DNS name without a trailing dot; it is fixed once the cluster exists.";
             # The service account issuer and every service's name follow the domain.
-            fixed = [
-              "node"
-              "cluster"
-            ];
+            fixed = "cluster";
           };
           allowSchedulingOnControlPlanes = chalkosLib.mkOption {
             type = types.bool;
             default = false;
-            description = "Whether workloads run on control-plane nodes, which otherwise register with the taint `node-role.kubernetes.io/control-plane:NoSchedule`; it is fixed once the node holds Kubernetes materials.";
-            rules = [
-              (registered {
-                description = "Whether workloads run on control planes stays once the node holds Kubernetes materials.";
-                what = "allowSchedulingOnControlPlanes";
-                instead = "add or remove the node-role.kubernetes.io/control-plane:NoSchedule taint with kubectl taint instead";
-              })
-            ];
+            description = "Whether workloads run on control-plane nodes, which otherwise register with the taint `node-role.kubernetes.io/control-plane:NoSchedule`; a change applies to a node that registers after it.";
           };
           ipFamilies = chalkosLib.mkOption {
             type = types.nonEmptyListOf (
@@ -309,17 +183,11 @@ in
             );
             default = [ "ipv4" ];
             description = "Address families of the cluster, the primary one first, each once. They are fixed when the cluster is created.";
-            # kubernetes.Cluster's validation refuses a family twice too, as it also checks the
-            # cluster file the node's units read and the secrets file's settings, which no set
-            # check sees.
             unique = {
               across = "list";
               hint = "name each family once";
             };
-            fixed = [
-              "node"
-              "cluster"
-            ];
+            fixed = "cluster";
           };
           podCIDRs = perFamily {
             type = prefix;
@@ -375,9 +243,7 @@ in
               description = "Way the node holding the VIP makes its addresses reachable: `l2` adds them to an interface and announces them to the neighbours with gratuitous ARP and unsolicited neighbour advertisements; `routed` adds them to an interface as host addresses, /32 or /128, and announces nothing, so a routing daemon on the node announces them. In `routed`, every control plane names its `vip.interface`.";
             };
           };
-          # The API server refuses to start with a cap below an hour or above 2^32 seconds. The
-          # default must equal Go's kubernetes.DefaultMaxTokenExpiration, which counts for a
-          # document without the field; TestMaxTokenExpiration holds them equal.
+          # The API server refuses to start with a cap below an hour or above 2^32 seconds.
           serviceAccount.maxTokenExpirationSeconds = chalkosLib.mkOption {
             type = types.ints.between 3600 4294967296;
             default = 3600;
@@ -427,25 +293,26 @@ in
           };
           extraArgs = {
             etcd = flags "etcd" "";
-            kube-apiserver = flags "the API server" " Every flag chalkos sets on the API server is protected except `kubelet-preferred-address-types`, `profiling` and `tls-min-version`. `enable-admission-plugins` adds to chalkos's plugins, and `disable-admission-plugins` must not name `NodeRestriction` or `ValidatingAdmissionPolicy`.";
+            kube-apiserver = flags "the API server" " Every flag chalk8s sets on the API server is protected except `kubelet-preferred-address-types`, `profiling` and `tls-min-version`. `enable-admission-plugins` adds to chalk8s's plugins, and `disable-admission-plugins` must not name `NodeRestriction` or `ValidatingAdmissionPolicy`.";
             kube-controller-manager = flags "the controller-manager" "";
             kube-scheduler = flags "the scheduler" "";
           };
         };
       };
-      Addon = builtin groups.kubernetes // {
+      Addon = group // {
         multiple = true;
-        # chalkd reads Addon documents from the stored config and applies their objects on control
-        # planes; the objects may hold Secrets, so no service reads them.
+        # The objects may hold Secrets, so the documents reach only the units granted the kind, as
+        # their credentials; the build refuses an embedded object in a kind that is not withheld.
         withheld = true;
         description = "Kubernetes objects that the control planes apply to the cluster.";
         spec.objects = mkOption {
-          type = types.listOf kubernetesObject;
-          description = "Kubernetes objects the control planes apply with server-side apply after chalkos's own, in this order; the objects of several Addon documents in the order of their names. chalkctl delivers them to control planes alone, and a worker applies none.";
+          type = types.listOf embeddedObject;
+          default = [ ];
+          description = "Kubernetes objects the control planes apply as they are with server-side apply after chalk8s's own, in this order; the objects of several Addon documents in the order of their names. A worker applies none.";
         };
       };
       Flannel = lib.mkIf flannel (
-        builtin groups.kubernetes
+        group
         // {
           description = "The settings of flannel, the cluster's CNI, for the VXLAN between the nodes.";
           spec = {

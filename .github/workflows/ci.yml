@@ -1,0 +1,151 @@
+# Runs nix flake check, which builds the image's tests and the lint, on every pull request and
+# every push to main, and the checks that boot VMs on a pull request whose labels name them: the
+# end-to-end checks of the flake's legacyPackages e2e, which e2e names all of and e2e:<check> one,
+# and its VM checks, vmChecks, which vm names all of and vm:<check> one, as .github/labels.yml
+# defines them; adding a label runs the workflow again. There are none of either yet. A
+# pull request's title, which a squash merge makes the subject of its commit on main, must be a
+# Conventional Commit, and each of its commits must carry its author's DCO sign-off. The job
+# result is the one check that branch protection requires.
+name: ci
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, edited, ready_for_review]
+  push:
+    branches: [main]
+
+# A pull request's newer run cancels its older one; every commit on main runs to its end.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      # Hestia checks which cached packs GitHub has evicted.
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Installs Nix with the binary cache in the GitHub Actions cache, which every run reads and
+      # writes what it builds to, in its branch's scope.
+      - uses: ./.github/actions/nix
+      - name: nix flake check
+        run: nix flake check --print-build-logs --keep-going
+
+  # The end-to-end and VM checks the pull request's labels name, each in a job of its own.
+  e2e-checks:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      checks: ${{ steps.list.outputs.checks }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@bb0495a1086c46893eee56f32fd192dfe4a15bb9 # v32.0.0
+      - name: List the checks the labels name
+        id: list
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          all=$(nix eval --json .#legacyPackages.x86_64-linux \
+            --apply 'p: { e2e = builtins.attrNames p.e2e; vm = builtins.attrNames p.vmChecks; }')
+          # Each check by its attribute path: e2e.<check> for e2e and e2e:<check>, vmChecks.<check>
+          # for vm and vm:<check>.
+          checks=$(jq -c --argjson labels "$LABELS" '
+            def pick($group; $attr):
+              [.[$group][] as $n | select($labels | index([$group]) or index([$group + ":" + $n])) | "\($attr).\($n)"];
+            pick("e2e"; "e2e") + pick("vm"; "vmChecks")' <<<"$all")
+          echo "checks=$checks" >>"$GITHUB_OUTPUT"
+          echo "$checks"
+
+  e2e:
+    needs: e2e-checks
+    if: needs.e2e-checks.outputs.checks != '[]'
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      # Hestia checks which cached packs GitHub has evicted.
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        check: ${{ fromJSON(needs.e2e-checks.outputs.checks) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Nix with KVM, which the VMs need, and the binary cache.
+      - uses: ./.github/actions/nix
+      - name: Build ${{ matrix.check }}
+        env:
+          CHECK: ${{ matrix.check }}
+        run: nix build --print-build-logs --no-link ".#$CHECK"
+
+  # A squash merge makes the pull request's title the subject of its commit on main.
+  pr-title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: .github/scripts/pr-title.sh "$TITLE"
+
+  # Each commit of a pull request carries a Signed-off-by trailer of its author, which certifies
+  # the Developer Certificate of Origin; Renovate's commits need none.
+  dco:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check the sign-offs
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: .github/scripts/dco.sh "$BASE" "$HEAD"
+
+  # The jobs of pull requests alone pass on a push when skipped.
+  result:
+    needs: [check, e2e-checks, e2e, pr-title, dco]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every check passed
+        env:
+          EVENT: ${{ github.event_name }}
+          CHECK: ${{ needs.check.result }}
+          E2E_CHECKS: ${{ needs.e2e-checks.result }}
+          E2E: ${{ needs.e2e.result }}
+          PR_TITLE: ${{ needs.pr-title.result }}
+          DCO: ${{ needs.dco.result }}
+        run: |
+          echo "checks: $CHECK, e2e: $E2E_CHECKS $E2E, title: $PR_TITLE, sign-offs: $DCO"
+          passed() { [ "$1" = success ] || { [ "$EVENT" != pull_request ] && [ "$1" = skipped ]; }; }
+          # The e2e job skips when no label names a check.
+          [ "$CHECK" = success ] && passed "$PR_TITLE" && passed "$DCO" && passed "$E2E_CHECKS" &&
+            { [ "$E2E" = success ] || [ "$E2E" = skipped ]; }

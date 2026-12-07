@@ -1,0 +1,30 @@
+# CodeRabbit's reviews of pull requests. frozen/ is the reference tree, which a port moves files out
+# of with git mv; its own diffs are moves and deletions, not code to review.
+language: en-US
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: true
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    - "!frozen/**"
+    - "!flake.lock"
+    - "!go.sum"
+  path_instructions:
+    - path: "**/*.go"
+      instructions: >-
+        Go packages are public under pkg/; there are no internal packages. Tests sync on events,
+        never on sleeps. Renderers are pure functions of their input.
+    - path: "**/*.nix"
+      instructions: >-
+        NixOS modules of the Kubernetes flavor on chalkos. Kinds live in the group k8s.chalkos.dev.
+        Units, paths and options are named chalk8s.
+    - path: "modules/k8s/tests/**"
+      instructions: Cases of the image tests; they hold what the schemas and rules refuse.
+chat:
+  auto_reply: true

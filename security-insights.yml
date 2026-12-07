@@ -1,0 +1,85 @@
+# chalk8s's security practices in the OpenSSF Security Insights format, version 2.2.0
+# (https://github.com/ossf/security-insights-spec), as chalkos keeps them. Update last-updated
+# with each change, and last-reviewed when the file has been checked against the repository.
+header:
+  schema-version: 2.2.0
+  last-updated: "2026-12-06"
+  last-reviewed: "2026-12-06"
+  url: https://raw.githubusercontent.com/chalkos-dev/chalk8s/main/security-insights.yml
+
+project:
+  name: chalk8s
+  homepage: https://github.com/chalkos-dev/chalk8s
+  administrators:
+    - name: Niklas Voss
+      social: https://github.com/trevex
+      primary: true
+  repositories:
+    - name: chalk8s
+      url: https://github.com/chalkos-dev/chalk8s
+      comment: The Kubernetes flavor of chalkos, its NixOS modules, kinds and programs.
+  vulnerability-reporting:
+    reports-accepted: true
+    bug-bounty-available: false
+    policy: https://github.com/chalkos-dev/chalk8s/blob/main/SECURITY.md
+    comment: >-
+      Report a vulnerability through GitHub's private vulnerability reporting at
+      https://github.com/chalkos-dev/chalk8s/security/advisories/new, never in a public issue.
+    in-scope:
+      - The code of the repository
+      - The configuration chalk8s generates for the components it runs
+    out-of-scope:
+      - Vulnerabilities of chalkos, which belong to chalkos's policy
+      - Vulnerabilities of upstream components, which belong to their projects
+  documentation:
+    detailed-guide: https://github.com/chalkos-dev/chalk8s/blob/main/README.md
+    support-policy: https://github.com/chalkos-dev/chalk8s/blob/main/SECURITY.md#supported-versions
+
+repository:
+  url: https://github.com/chalkos-dev/chalk8s
+  status: active
+  accepts-change-request: true
+  accepts-automated-change-request: true
+  core-team:
+    - name: Niklas Voss
+      social: https://github.com/trevex
+      primary: true
+  license:
+    url: https://github.com/chalkos-dev/chalk8s/blob/main/LICENSE
+    expression: Apache-2.0
+  documentation:
+    contributing-guide: https://github.com/chalkos-dev/chalk8s/blob/main/CONTRIBUTING.md
+    security-policy: https://github.com/chalkos-dev/chalk8s/blob/main/SECURITY.md
+  release:
+    automated-pipeline: true
+    changelog: https://github.com/chalkos-dev/chalk8s/releases/tag/v{version}
+    distribution-points:
+      - uri: https://github.com/chalkos-dev/chalk8s/releases
+        comment: The releases release-please tags; their images and assets come later.
+  security:
+    assessments:
+      self:
+        comment: No security assessment of chalk8s has been made yet.
+    tools:
+      - name: OpenSSF Scorecard
+        type: other
+        rulesets: [default]
+        integration:
+          adhoc: true
+          ci: false
+          release: false
+        results: {}
+        comment: >-
+          Runs each week and on each push to main, in .github/workflows/scorecard.yml, and
+          publishes its results at https://scorecard.dev/viewer/?uri=github.com/chalkos-dev/chalk8s.
+      - name: Renovate
+        type: SCA
+        rulesets: [default]
+        integration:
+          adhoc: true
+          ci: false
+          release: false
+        results: {}
+        comment: >-
+          Updates the Go modules, the flake's inputs and the GitHub Actions each week, and opens
+          a pull request for a fixed version of a vulnerable dependency at any time.

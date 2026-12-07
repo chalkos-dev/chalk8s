@@ -1,20 +1,48 @@
 # chalk8s
 
-This repository holds the code of chalkos's Kubernetes flavor as it was in
-[github.com/trevex/chalkos](https://github.com/trevex/chalkos) at commit
-`c6cc34db269f326537716b59de0513544d133b51`. It was split out with its git history and is kept as
-a reference.
+chalk8s is the Kubernetes flavor of [chalkos](https://github.com/chalkos-dev/chalkos): a network OS
+built from NixOS modules, configured through chalkd's API. It runs on a stock chalkd and the stock
+modules of chalkos, as an out-of-tree flavor. Its kinds are in the API group
+`k8s.chalkos.dev/v1alpha1`, and its images carry the flavor `k8s`.
 
-The Kubernetes flavor is being rebuilt in this repository as an out-of-tree flavor, against the
-flavor contract that chalkos defines.
+## Status
 
-The code here does not build on its own. It imports packages of `github.com/trevex/chalkos`, and
-the files that the flavor shared with the rest of chalkos are not part of this repository.
+The flavor is being rebuilt, one feature per pull request. This is what the repository holds now:
 
-## Branches
+| Part | State |
+| --- | --- |
+| The kinds `Node`, `Cluster`, `Addon` and `Flannel` | rebuilt, without the rules that keep settings once a node holds Kubernetes materials |
+| The Kubernetes releases 1.35, 1.36 and 1.37 and their kubelet builds | rebuilt |
+| The images `k8s-<minor>-kvm` and `k8s-<minor>-metal` of each release, and their tests | rebuilt |
+| Node preparation, containerd and the CNI, the agent, bring-up, status and operations, the rollout, renewals and revocation, rotations, the cluster registry, BGP, storage and GPU features | still in `frozen/` |
 
-- `main`: the flavor's files and their history, up to the commit above.
-- `reference/pr22-descriptor` and `reference/pr22b-switch`: the unmerged work of chalkos pull
-  request 22, from the chalkos branches `flavor/22-kubernetes-descriptor` and
-  `flavor/22b-kubernetes-switch`, filtered to the same paths. It moves the Kubernetes rollout
-  into an orchestration descriptor and hooks.
+`frozen/` holds the flavor as it was inside chalkos, at trevex/chalkos `c6cc34db`. It has a
+`go.mod` of its own, so the root module leaves it out, and it does not build. Each port moves the
+files it rebuilds out of `frozen/` with `git mv`, so `git log --follow` keeps their history. The
+last port deletes what is left.
+
+## Build and test
+
+```text
+nix build .#k8s-1-37-kvm       # the image of Kubernetes 1.37 for KVM
+nix build .#kubelet-1-37       # the kubelet of Kubernetes 1.37, built from source
+nix flake check                # the image's tests and the lint
+nix run .#update-pins          # after a change of releases.nix: the hashes of the releases' sources
+```
+
+`flake.nix` pins chalkos to a commit of its main branch and chalknos, the router flavor, to a
+release, whose FRR module chalk8s's BGP uses. `go.mod` requires the same versions once a package
+of chalk8s imports them, and the `lint` check fails when they differ.
+
+## Licence
+
+chalk8s is licensed under the [Apache License 2.0](LICENSE). Its images also contain third-party
+software, each component under its own licence; [NOTICE](NOTICE) says where to get their source.
+
+## Releases
+
+release-please cuts the releases from the Conventional Commits on main. On each push to main, the
+`release` workflow opens or updates a draft release pull request with the next version and its
+changelog. A maintainer marks it ready for review and merges it, and release-please then tags the
+release, `vX.Y.Z`, and creates its GitHub release. `version.nix` holds the version, which
+release-please sets. Publishing images and assets with a release is not set up yet.
