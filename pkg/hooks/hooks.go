@@ -1,0 +1,130 @@
+// Package hooks holds the k8s flavor's hooks, which chalk8s-hooks serves: thin programs that
+// answer chalkd from what a call carries and what the node's agent says on its socket.
+package hooks
+
+import (
+	"context"
+	"crypto/x509"
+	"encoding/pem"
+	"strings"
+	"time"
+
+	"github.com/chalkos-dev/chalk8s/pkg/agent"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/translate"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+)
+
+// Reasons of the hooks' DENIED answers.
+const (
+	// ReasonMaterialsKind: the delivered materials are of another kind of node than the Node
+	// document gives the node.
+	ReasonMaterialsKind = "MATERIALS_KIND"
+	// ReasonMaterialsNode: a worker's kubelet certificate is for another node.
+	ReasonMaterialsNode = "MATERIALS_NODE"
+)
+
+// busyRetry is how long a delivery waits before it asks again while the agent is busy.
+const busyRetry = 5 * time.Second
+
+// Options are what the hooks reach: the agent's socket.
+type Options struct {
+	// Socket is the agent's socket; empty is agent.Socket.
+	Socket string
+}
+
+// Hooks are the k8s flavor's hooks.
+type Hooks struct{ o Options }
+
+// New is the hooks with the options o.
+func New(o Options) *Hooks {
+	if o.Socket == "" {
+		o.Socket = agent.Socket
+	}
+	return &Hooks{o: o}
+}
+
+// Handlers are the hooks chalk8s-hooks serves.
+func (h *Hooks) Handlers() []hook.Handler {
+	return []hook.Handler{
+		hook.DeliveryCheck("check-delivery", h.checkDelivery, hook.Reasons(ReasonMaterialsKind, ReasonMaterialsNode)),
+	}
+}
+
+// checkDelivery checks a delivery before it changes the node. It refuses materials of another kind
+// of node than the delivered config's Node document gives the node, as a worker's materials for a
+// control plane, and a worker's kubelet certificate for another node, outside an install, which
+// carries no materials. It answers RETRY while the agent adds the node's etcd member, which a
+// delivery that restarts the agent would interrupt. An agent that does not answer, as on a node
+// in no cluster yet, keeps no delivery waiting.
+func (h *Hooks) checkDelivery(ctx context.Context, c hook.Call, d hook.Delivery) hook.Result[hook.DeliveryFacts] {
+	if d.Materials != nil && d.Phase != hook.PhaseInstall {
+		config := d.Config
+		if config == nil {
+			config = d.Running
+		}
+		if want := nodeType(config); want != "" {
+			got := materialsKind(d.Materials)
+			if got != want {
+				return hook.Denied[hook.DeliveryFacts](ReasonMaterialsKind, "the materials are a %s's, but the node's Node document gives it the type %s", kindName(got), want)
+			}
+			if node := kubeletNode(d.Materials); got == kubernetes.KindWorker && node != "" && node != c.Self {
+				return hook.Denied[hook.DeliveryFacts](ReasonMaterialsNode, "the kubelet certificate of the materials is for node %s, not %s", node, c.Self)
+			}
+		}
+	}
+	if busy, err := agent.AskBusy(ctx, h.o.Socket); err == nil && busy != "" {
+		return hook.Retry[hook.DeliveryFacts](busyRetry, "%s", busy)
+	}
+	return hook.OK(hook.DeliveryFacts{}, "")
+}
+
+// nodeType is the type the config's Node document gives the node; "" without one.
+func nodeType(c *hook.DeliveryConfig) string {
+	if c == nil {
+		return ""
+	}
+	for _, d := range c.Documents {
+		if d["apiVersion"] == translate.API && d["kind"] == "Node" {
+			spec, _ := d["spec"].(map[string]any)
+			t, _ := spec["type"].(string)
+			return t
+		}
+	}
+	return ""
+}
+
+// materialsKind is the kind of node materials are for: a control plane's hold the Kubernetes CA
+// with its key.
+func materialsKind(m *hook.DeliveryMaterials) string {
+	if ca, ok := m.Items[kpki.MaterialCA]; ok && ca.WithKey {
+		return kubernetes.KindControlPlane
+	}
+	return kubernetes.KindWorker
+}
+
+// kubeletNode is the node a worker's kubelet certificate is for; "" without one.
+func kubeletNode(m *hook.DeliveryMaterials) string {
+	leaf, ok := m.Items[kpki.MaterialKubeletClient]
+	if !ok {
+		return ""
+	}
+	block, _ := pem.Decode([]byte(leaf.Certificate))
+	if block == nil {
+		return ""
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimPrefix(cert.Subject.CommonName, kpki.NodeUserPrefix)
+}
+
+// kindName names a kind of node in a message.
+func kindName(kind string) string {
+	if kind == kubernetes.KindControlPlane {
+		return "control plane"
+	}
+	return kind
+}
