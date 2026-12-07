@@ -15,12 +15,12 @@ metadata: {name: bgp}
 spec: {flavor: k8s}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: bgp}
 spec:
   clusterRef: {name: bgp}
   imageName: k8s-kvm
-  nodes:
+  machines:
     k1: {address: 192.168.101.31, files: [nodes/k1.yaml]}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -29,10 +29,10 @@ metadata: {name: net}
 spec: {flavor: router}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: net}
 spec:
   clusterRef: {name: net}
   imageName: router-kvm
-  nodes:
+  machines:
     r1: {address: 192.168.101.1, files: [nodes/r1.yaml]}

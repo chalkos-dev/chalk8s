@@ -234,12 +234,12 @@ spec:
   files: [router/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: edge}
 spec:
   clusterRef: {name: edge}
   imageName: router-metal
-  nodes:
+  machines:
     router: {address: 192.168.246.2}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -251,23 +251,23 @@ spec:
   files: [cluster/*.yaml, bgp/secrets.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: lab}
 spec:
   clusterRef: {name: lab}
   imageName: node-metal
   files: [bgp/fabric.yaml]
-  nodes:
+  machines:
     node2: {address: "fdc8:a1b2:c3d4:ff::12", files: [nodes/node2.yaml]}
     node3: {address: "fdc8:a1b2:c3d4:ff::13", files: [nodes/node3.yaml]}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: bird}
 spec:
   clusterRef: {name: lab}
   imageName: node-bird-metal
-  nodes:
+  machines:
     node1: {address: "fdc8:a1b2:c3d4:ff::11", files: [nodes/node1-bird.yaml]}
 ```
 

@@ -1,12 +1,12 @@
 {
   description = "chalkos-k8s: the Kubernetes flavor of chalkos, a network OS built from NixOS modules";
 
-  # chalkos pinned to a commit of its main branch, and its nixpkgs, which chalkos-k8s's images and
-  # programs build with. chalkos-router, the router flavor, pinned to a release: its FRR module and
-  # its Go packages of FRR's config and status serve the BGP of chalkos-k8s, on the same chalkos.
+  # chalkos pinned to a release, and its nixpkgs, which chalkos-k8s's images and programs build
+  # with. chalkos-router, the router flavor, pinned to a release too: its FRR module and its Go
+  # packages of FRR's config and status serve the BGP of chalkos-k8s, on the same chalkos.
   # go.mod requires the same versions once a package of chalkos-k8s imports them; they move
   # together.
-  inputs.chalkos.url = "github:chalkos-dev/chalkos/90ff4633dd86e94f1c56a3e5212d9c399fb7a33c";
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.21.0";
   inputs.chalkos-router.url = "github:chalkos-dev/chalkos-router/v0.6.0";
   inputs.chalkos-router.inputs.chalkos.follows = "chalkos";
   inputs.nixpkgs.follows = "chalkos/nixpkgs";
