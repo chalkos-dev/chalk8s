@@ -416,7 +416,8 @@ func TestCollectOverHTTP(t *testing.T) {
 	}
 }
 
-// TestLocal serves reads without a certificate, as the node's socket does, and refuses writes.
+// TestLocal serves reads without a certificate, as the node's socket does, deletes a manifest by
+// its digest and collects garbage, and refuses uploads.
 func TestLocal(t *testing.T) {
 	r := startRegistry(t)
 	img, err := random.Image(1024, 1)
@@ -444,5 +445,31 @@ func TestLocal(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("an upload over the socket: %d, want 405", resp.StatusCode)
+	}
+	digest, err := img.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodDelete, local.URL+"/v2/docker.io/library/local/manifests/"+digest.String(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		t.Errorf("a deletion over the socket: %d, want 202", resp.StatusCode)
+	}
+	resp, err = http.Post(local.URL+registry.GCPath, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var freed registry.GCResult
+	err = json.NewDecoder(resp.Body).Decode(&freed)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || err != nil || freed.FreedBytes == 0 {
+		t.Errorf("a collection over the socket: %d, %+v, %v", resp.StatusCode, freed, err)
 	}
 }

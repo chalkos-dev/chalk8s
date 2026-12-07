@@ -6,7 +6,10 @@
 # grants it the node's certificate and key, and it reads the node's trust from /run/chalkos/node
 # at each request: its port serves reads to a certificate of the OS CA, a node's or a client
 # file's, and writes to an admin's client file alone. Its socket serves reads to its group, as the
-# diagnostic k8s-registry lists its repositories.
+# diagnostic k8s-registry lists its repositories. The hooks registry-catalog, registry-delete and
+# registry-gc reach the socket as members of its group, and the operations registry-list,
+# registry-delete and registry-gc run them on every node: an image is pushed to every endpoint, as
+# nothing copies images between them.
 {
   chalkos-k8s,
   chalkosLib,
@@ -18,7 +21,7 @@
 }:
 let
   inherit (lib) mkOption types;
-  inherit (chalkosLib) cel;
+  inherit (chalkosLib) cel on;
   inherit (chalkosLib.sandbox) hardened;
   inherit (chalkosLib.types) address;
   inherit (k8sTypes) group;
@@ -27,6 +30,22 @@ let
   nodes = cel.documents "config" "${group.group}/${group.version}" "Node";
 
   chalkos-k8s-registry = pkgs.callPackage ../../nix/packages/chalkos-k8s-registry.nix { };
+  chalkos-k8s-hooks = pkgs.callPackage ../../nix/packages/chalkos-k8s-hooks.nix { };
+  inherit (config.chalkos) hooks;
+  # A hook of the cluster registry: chalkos-k8s-hooks as a member of the registry's group, which
+  # reaches its socket.
+  registryHook =
+    role:
+    chalkosLib.hook {
+      program = [ (lib.getExe chalkos-k8s-hooks) ];
+      inherit role;
+      sandbox = hardened // {
+        SupplementaryGroups = [ "k8s-registry" ];
+      };
+    };
+  # Every node of the cluster, each of which answers for the registry it serves, or that it serves
+  # none.
+  everyNode = on.each (cel "true");
   registry = lib.getExe chalkos-k8s-registry;
   nft = lib.getExe pkgs.nftables;
   dir = config.chalkos.outputs.k8s-registry.dir;
@@ -210,6 +229,59 @@ in
     # What the registry's table marks, TCP to its port alone; see firewall.nix for the other
     # marks.
     networking.firewall.extraInputRules = lib.mkIf firewall "meta mark & ${mark} == ${mark} accept";
+
+    chalkos.hooks = {
+      registry-catalog = registryHook "reader";
+      # They change what the registry holds, which an admin does.
+      registry-delete = registryHook "admin";
+      registry-gc = registryHook "admin";
+    };
+
+    chalkos.orchestration.operations = {
+      registry-list = chalkosLib.operation {
+        help = "List the images of the cluster registry on every node that serves it";
+        steps = [
+          (hooks.registry-catalog.on everyNode { })
+          (on.engine.render {
+            name = "list";
+            template = ./registry-list.tmpl;
+            values.catalog = cel ''steps["registry-catalog"]'';
+            output = {
+              name = "images";
+              type = "text";
+            };
+          })
+        ];
+      };
+      registry-delete = chalkosLib.operation {
+        help = "Delete an image, with every tag of its manifest, from the cluster registry on every node that serves it";
+        args.image = mkOption {
+          type = types.str;
+          default = "";
+          description = "The image, <repository>:<tag> or <repository>@<digest>, its repository below the registry's root, such as docker.io/library/busybox:1.37.0.";
+        };
+        steps = [
+          (hooks.registry-delete.on everyNode {
+            args.image = cel "args.image";
+            output = {
+              name = "deleted";
+              type = "text";
+            };
+          })
+        ];
+      };
+      registry-gc = chalkosLib.operation {
+        help = "Free the space of the blobs no image of the cluster registry references, on every node that serves it";
+        steps = [
+          (hooks.registry-gc.on everyNode {
+            output = {
+              name = "freed";
+              type = "text";
+            };
+          })
+        ];
+      };
+    };
 
     chalkos.diagnostics.k8s-registry = {
       description = "Lists the repositories of the cluster registry the node serves, as its catalog does, or says why it does not answer.";

@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -39,19 +40,19 @@ import (
 
 	"github.com/chalkos-dev/chalkos/pkg/nodetrust"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
+
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/clusterregistry"
 )
 
-// GCPath is where an admin's POST collects garbage.
-const GCPath = "/chalkos/v1/gc"
+// GCPath is where an admin's POST, or one over the socket, collects garbage.
+const GCPath = clusterregistry.GCPath
 
 // WriteIdle is how long a write's body may send nothing before the registry ends the request, so
 // that a stalled upload does not keep a collection waiting.
 const WriteIdle = 5 * time.Minute
 
 // GCResult is the answer to a collection.
-type GCResult struct {
-	FreedBytes int64 `json:"freedBytes"`
-}
+type GCResult = clusterregistry.GCResult
 
 // ErrCollecting is a collection asked for while another runs.
 var ErrCollecting = errors.New("the registry is collecting garbage already")
@@ -218,17 +219,32 @@ func (s *Server) client(w http.ResponseWriter, r *http.Request, what string, nee
 	return 0, nil
 }
 
-// Local serves the reads of a Unix socket on the node without a certificate: the socket's file
-// mode decides who connects. It refuses every write.
+// Local serves a Unix socket on the node without a certificate: the socket's file mode decides
+// who connects. It serves reads, the deletion of a manifest by its digest and a collection, as
+// the cluster registry's operations ask for them through their hooks, and refuses uploads, which
+// go over TLS with a client certificate of the admin role.
 func (s *Server) Local() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !read(r) {
-			writeError(w, http.StatusMethodNotAllowed, "UNSUPPORTED", "the registry's socket serves reads alone; write over TLS with a client certificate of the admin role")
-			return
+		switch {
+		case read(r):
+			s.serveRead(w, r)
+		case r.URL.Path == GCPath:
+			s.collect(w, r)
+		case r.Method == http.MethodDelete && manifestByDigest.MatchString(r.URL.Path):
+			if !s.writes.TryRLock() {
+				writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "the registry is collecting garbage; delete again once it finished")
+				return
+			}
+			defer s.writes.RUnlock()
+			s.app.ServeHTTP(w, r)
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "UNSUPPORTED", "the registry's socket serves reads, deletions of manifests by digest and collections; push over TLS with a client certificate of the admin role")
 		}
-		s.serveRead(w, r)
 	})
 }
+
+// manifestByDigest is the path of a manifest named by its digest.
+var manifestByDigest = regexp.MustCompile(`^/v2/.+/manifests/sha256:[0-9a-f]{64}$`)
 
 // idleBody ends a write whose client sends nothing for WriteIdle, which releases the collection
 // that waits for it.
@@ -249,6 +265,15 @@ func (s *Server) serveCollect(w http.ResponseWriter, r *http.Request) {
 	}
 	if status, err := s.client(w, r, "writing to", pki.RoleAdmin); err != nil {
 		writeError(w, status, "DENIED", err.Error())
+		return
+	}
+	s.collect(w, r)
+}
+
+// collect answers a request for a collection with the bytes it freed.
+func (s *Server) collect(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "UNSUPPORTED", "collect garbage with POST")
 		return
 	}
 	// A collection runs to its end once begun, also when the client goes away.

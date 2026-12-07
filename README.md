@@ -26,8 +26,8 @@ The flavor is being rebuilt, one feature per pull request. This is what the repo
 | The rollout: upgrades, reboots and deliveries through the descriptor, control planes first behind etcd's quorum, drain and uncordon, the plan of an API server change under the version skew policy, with `--set k8s.allowDowngrade=true` to undo an upgrade some control planes have not reached, and the cluster's health | rebuilt |
 | Removal and revocation: `chalkctl node remove` drains a node through a control plane, and a control plane leaves etcd, before its name is retired; a retired name is refused by the API server's admission policy and its Node deleted, and the status lists the retired names | rebuilt |
 | Rotations: `chalkctl rotate lab/cas`, `lab/serviceAccountKey` and `lab/encryptionKey`, the control planes in turn, with the kubelets' serving certificates, the add-ons' restart and the encrypted objects' rewrite | rebuilt |
-| The cluster registry: the kind `ClusterRegistry` of `chalkos.k8s.registry`, `chalkos-k8s-registry` in `k8s-registry.service` on the nodes its endpoints name, the output `k8s-registry`, the diagnostic `k8s-registry`, and the registry mirrors that pull from it first | rebuilt |
-| The cluster registry's operations, BGP | still in `frozen/` |
+| The cluster registry: the kind `ClusterRegistry` of `chalkos.k8s.registry`, `chalkos-k8s-registry` in `k8s-registry.service` on the nodes its endpoints name, the output `k8s-registry`, the diagnostic `k8s-registry`, and the registry mirrors that pull from it first; `chalkctl k8s registry-list`, `registry-delete` and `registry-gc`, and pushing with skopeo and an admin client file, as [docs/k8s/cluster-registry.md](docs/k8s/cluster-registry.md) describes | rebuilt |
+| BGP | still in `frozen/` |
 
 `frozen/` holds the flavor as it was inside chalkos, at trevex/chalkos `c6cc34db`. It has a
 `go.mod` of its own, so the root module leaves it out, and it does not build. Each port moves the

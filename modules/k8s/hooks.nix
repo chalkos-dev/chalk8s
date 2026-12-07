@@ -16,6 +16,7 @@
 #     refuses it and its Node is deleted;
 #   - renew-kubelet-serving, restart-addons, reencrypt-secrets, token-secrets, encrypted-current
 #     and rotation-notes, the steps and checks of the rotations of rotations.nix.
+# registry.nix declares the cluster registry's hooks, which ask the registry's socket.
 # The hooks run as root without capabilities, which reaches the socket, readable by root alone,
 # and hardened's sandbox allows Unix sockets.
 {

@@ -17,7 +17,17 @@ const (
 	Kind = "ClusterRegistry"
 	// DefaultPort is the port the kind's schema defaults to.
 	DefaultPort = 5000
+	// Socket is the registry's socket on a node that serves it, which reads, deletes manifests and
+	// collects garbage for the members of its group.
+	Socket = "/run/k8s-registry/registry.sock"
+	// GCPath is where a POST collects the registry's garbage.
+	GCPath = "/chalkos/v1/gc"
 )
+
+// GCResult is the answer to a collection: the bytes it freed.
+type GCResult struct {
+	FreedBytes int64 `json:"freedBytes"`
+}
 
 // Spec is a ClusterRegistry's spec as written.
 type Spec struct {

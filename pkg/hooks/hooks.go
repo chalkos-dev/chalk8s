@@ -13,6 +13,7 @@ import (
 
 	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/clusterregistry"
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/translate"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
@@ -31,10 +32,12 @@ const (
 // busyRetry is how long a delivery waits before it asks again while the agent is busy.
 const busyRetry = 5 * time.Second
 
-// Options are what the hooks reach: the agent's socket.
+// Options are what the hooks reach: the agent's socket and the cluster registry's.
 type Options struct {
 	// Socket is the agent's socket; empty is agent.Socket.
 	Socket string
+	// RegistrySocket is the cluster registry's socket; empty is clusterregistry.Socket.
+	RegistrySocket string
 }
 
 // Hooks are the k8s flavor's hooks.
@@ -42,9 +45,8 @@ type Hooks struct{ o Options }
 
 // New is the hooks with the options o.
 func New(o Options) *Hooks {
-	if o.Socket == "" {
-		o.Socket = agent.Socket
-	}
+	o.Socket = cmp.Or(o.Socket, agent.Socket)
+	o.RegistrySocket = cmp.Or(o.RegistrySocket, clusterregistry.Socket)
 	return &Hooks{o: o}
 }
 
@@ -75,6 +77,9 @@ func (h *Hooks) Handlers() []hook.Handler {
 		hook.Read("token-secrets", h.tokenSecrets, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Read("encrypted-current", h.encryptedCurrent, hook.Timeout(etcdStateTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Read("rotation-notes", h.rotationNotes, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Read("registry-catalog", h.registryCatalog, hook.Timeout(registryTimeout)),
+		hook.Write("registry-delete", h.registryDelete, hook.Timeout(registryTimeout), hook.Reasons(ReasonBadImage)),
+		hook.Write("registry-gc", h.registryCollect, hook.Timeout(collectTimeout)),
 	}
 }
 
