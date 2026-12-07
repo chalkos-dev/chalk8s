@@ -203,7 +203,7 @@ func VXLANRule(rule vxlan.Rule) Firewall {
 			if n, rerr := kubernetes.ReadNode(p.NodeFile); rerr == nil {
 				name = n.Name
 			}
-			return fmt.Errorf("accept VXLAN to the node's address: %w; see chalkctl logs %s --unit chalkos-kubernetes", err, name)
+			return fmt.Errorf("accept VXLAN to the node's address: %w; see chalkctl logs %s --unit k8s-prepare", err, name)
 		}
 		return nil
 	}

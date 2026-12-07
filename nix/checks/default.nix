@@ -1,7 +1,6 @@
 # The repository's checks beside the image's tests: the Go tests and vet, the schemas the Go tests
 # read against the image's, the format of the Go and Nix code, and that go.mod and flake.lock pin
-# the same chalkos and chalkos-router once go.mod requires them. The frozen reference tree is left
-# out of all of them.
+# the same chalkos and chalkos-router once go.mod requires them.
 {
   pkgs,
   chalkos-k8s,
@@ -48,7 +47,7 @@
       }
       ''
         cd ${outPath}
-        go=$(find . -path ./frozen -prune -o -name '*.go' -print)
+        go=$(find . -name '*.go')
         if [ -n "$go" ]; then
           unformatted=$(gofmt -l $go)
           if [ -n "$unformatted" ]; then
@@ -72,7 +71,7 @@
             exit 1
           }
         done
-        nix=$(find . -path ./frozen -prune -o -name '*.nix' -print)
+        nix=$(find . -name '*.nix')
         nixfmt --check $nix
         deadnix --fail $nix
         touch $out

@@ -1,5 +1,4 @@
-# CodeRabbit's reviews of pull requests. frozen/ is the reference tree, which a port moves files out
-# of with git mv; its own diffs are moves and deletions, not code to review.
+# CodeRabbit's reviews of pull requests.
 language: en-US
 reviews:
   profile: chill
@@ -12,7 +11,6 @@ reviews:
     enabled: true
     drafts: false
   path_filters:
-    - "!frozen/**"
     - "!flake.lock"
     - "!go.sum"
   path_instructions:
