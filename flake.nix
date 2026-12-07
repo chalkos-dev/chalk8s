@@ -5,7 +5,7 @@
   # programs build with. chalknos, the router flavor, pinned to a release: its FRR module and its
   # Go packages of FRR's config and status serve the BGP of chalk8s, on the same chalkos. go.mod
   # requires the same versions once a package of chalk8s imports them; they move together.
-  inputs.chalkos.url = "github:chalkos-dev/chalkos/8d37e095590745d4f7e0c03027c6c99b9f2355bb";
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/f7279f2c3466b93d30c190790ad9905b2f21482a";
   inputs.chalknos.url = "github:chalkos-dev/chalknos/v0.4.0";
   inputs.chalknos.inputs.chalkos.follows = "chalkos";
   inputs.nixpkgs.follows = "chalkos/nixpkgs";
@@ -48,6 +48,11 @@
       images = chalkos.lib.mkImages {
         revision = self.rev or self.dirtyRev or null;
         images = imageList;
+      };
+      # The container images the VM checks and the e2e tests serve offline, as OCI layouts.
+      kubernetesImages = import ./nix/testing/kubernetes-images.nix {
+        inherit pkgs;
+        kubernetesReleases = releases;
       };
       # The kubelet of each release, built from its source, such as kubelet-1-37.
       kubelets = lib.mapAttrs' (
@@ -114,17 +119,29 @@
       };
 
       # The checks that boot a VM and the end-to-end checks, which nix flake check leaves out and
-      # CI's labels select: nix build .#vmChecks.node.
+      # CI's labels select: nix build .#vmChecks.node or nix build .#e2e.cluster.
       legacyPackages.${system} = {
         vmChecks.node = import ./nix/checks/node {
           inherit pkgs lib chalk8s;
           nixos = self.nixosConfigurations.${imageName newest "kvm"};
-          images = import ./nix/testing/kubernetes-images.nix {
-            inherit pkgs;
-            kubernetesReleases = releases;
-          };
+          images = kubernetesImages;
         };
-        e2e = { };
+        e2e = import ./nix/e2e.nix {
+          inherit
+            pkgs
+            chalkos
+            chalk8s
+            ;
+          # The newest minor's KVM image, with the test secrets' OS CA, which the e2e tests
+          # install the nodes with.
+          image =
+            (chalkos.lib.mkImages {
+              osCA = ./test/fixtures/secrets/secrets.pub.json;
+              revision = self.rev or self.dirtyRev or null;
+              images = builtins.filter (i: i.name == imageName newest "kvm") imageList;
+            }).${imageName newest "kvm"};
+          inherit kubernetesImages;
+        };
       };
 
       devShells.${system}.default = pkgs.mkShell {

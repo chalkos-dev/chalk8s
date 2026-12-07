@@ -1,0 +1,252 @@
+package e2e
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+
+	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
+
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+)
+
+// clusterLab is the metadata.name of cluster-lab.yaml, by which chalklab keys the lab's state
+// directory.
+const clusterLab = "k8s-cluster"
+
+// clusterName is the fleet's Cluster of cluster.yaml, which the secrets file keys.
+const clusterName = "lab"
+
+// registryGuest is where the nodes reach the test's registry: chalklab forwards it to the host.
+const registryGuest = "10.0.2.100:5000"
+
+// apiServerPort is the API server's port on cp1, which the lab file forwards to the host.
+const apiServerPort = 6443
+
+// busybox is the workload's image, which the test's registry serves through the Mirror of
+// docker.io.
+const busybox = "docker.io/library/busybox:1.37.0@sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4"
+
+// kubernetesCluster is the lab of TestKubernetesCluster.
+type kubernetesCluster struct {
+	*labtest.Lab
+	// fleet is the lab's fleet documents, which name cp1 and w1 at their forwarded ports.
+	fleet string
+	// apiPort is the host's port forwarded to cp1's API server.
+	apiPort int
+	// cs is a cluster-admin client of the cluster, once bring-up made one.
+	cs kubernetes.Interface
+}
+
+// TestKubernetesCluster boots cp1, a control plane of 2048 MiB, and w1, a worker of 1024 MiB,
+// through chalklab, which installs them without materials, and runs the phases below in order; a
+// failed phase stops the rest. The nodes pull every container image from a registry the test
+// serves, which chalklab forwards to 10.0.2.100:5000 on their user-mode NICs.
+func TestKubernetesCluster(t *testing.T) {
+	labtest.RequireEnv(t, "CHALKLAB_CHALKLAB", "CHALKLAB_CHALKCTL", "CHALKLAB_SECRETS", "CHALKLAB_FIXTURES", "CHALK8S_IMAGE_DIR", "CHALKLAB_K8S_IMAGES")
+	dir := labtest.VMDir(t)
+	writableSecrets(t, dir)
+	forward := registryGuest + "=" + startRegistry(t)
+	labtest.StartNTP(t)
+	l := labtest.StartLab(t, dir, clusterLab, filepath.Join(fixtures, "cluster-lab.yaml"), "--guest-forward", forward)
+	c := &kubernetesCluster{Lab: l, fleet: filepath.Join(l.State, "chalkos.yaml")}
+	for _, n := range l.Lab.Nodes {
+		for _, f := range n.Forwards {
+			if n.Name == "cp1" && f.Guest == apiServerPort {
+				c.apiPort = f.Host
+			}
+		}
+	}
+	if c.apiPort == 0 {
+		t.Fatalf("the lab forwards no port to cp1's API server, port %d", apiServerPort)
+	}
+
+	for _, phase := range []struct {
+		name string
+		run  func(*testing.T)
+	}{{"bring-up", c.bringUp}, {"pods", c.pods}} {
+		if !t.Run(phase.name, phase.run) {
+			return
+		}
+	}
+}
+
+// writableSecrets copies CHALKLAB_SECRETS, which is read-only in the store, into dir, points
+// CHALKLAB_SECRETS at the copy and generates the materials the image declares into it, which
+// chalkctl install requires and the bring-up delivers. chalkctl records the cluster's ID there.
+func writableSecrets(t *testing.T, dir string) {
+	t.Helper()
+	data, err := os.ReadFile(os.Getenv("CHALKLAB_SECRETS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "secrets.json")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CHALKLAB_SECRETS", path)
+	if out, err := labtest.ChalkctlAt(t, nil, filepath.Join(fixtures, "cluster.yaml"), "secrets", "sync", "--cluster", clusterName); err != nil {
+		t.Fatalf("secrets sync --cluster %s: %v\n%s", clusterName, err, out)
+	}
+}
+
+// bringUp brings the cluster up with chalkctl config apply: cp1 gets its materials and
+// bootstraps, then w1 joins once its Node is Ready. Both nodes are then Ready, and the secrets
+// file records the cluster's etcd ID.
+func (c *kubernetesCluster) bringUp(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Minute)
+	defer cancel()
+	start := time.Now()
+	out, err := labtest.ChalkctlAtContext(ctx, t, nil, c.fleet, "config", "apply", "--cluster", clusterName)
+	if err != nil {
+		t.Fatalf("config apply --cluster %s: %v\n%s", clusterName, err, out)
+	}
+	t.Logf("bring-up took %v", time.Since(start).Round(time.Second))
+	for _, want := range []string{"bootstrap " + clusterName + " on cp1", "store     " + clusterName + " initialized, cluster ID ", "join w1: joined"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("config apply did not print %q:\n%s", want, out)
+		}
+	}
+	c.cs = c.adminClient(t)
+	labtest.WaitFor(t, 5*time.Minute, "cp1 and w1 Ready", func() error { return nodesReady(ctx, c.cs, "cp1", "w1") })
+	for _, name := range []string{"cp1", "w1"} {
+		out, err := labtest.ChalkctlAt(t, nil, c.fleet, "status", name)
+		if err != nil || strings.Contains(out, "failed unit") {
+			t.Errorf("status of %s: %v\n%s", name, err, out)
+		}
+	}
+}
+
+// adminClient is a cluster-admin client of the API server at its forwarded port, whose
+// certificate the Kubernetes CA of the secrets file issues for this test.
+func (c *kubernetesCluster) adminClient(t *testing.T) kubernetes.Interface {
+	t.Helper()
+	sec, err := labtest.ReadSecrets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := k8ssecrets.Of(sec, clusterName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := kpki.IssueAdmin(k.CA, "e2e", time.Hour, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, err := kubernetes.NewForConfig(&rest.Config{
+		Host: fmt.Sprintf("https://127.0.0.1:%d", c.apiPort),
+		TLSClientConfig: rest.TLSClientConfig{
+			// The API server's certificate names kubernetes, not the host's forwarded address.
+			ServerName: "kubernetes",
+			CAData:     []byte(k.CA.Certificate),
+			CertData:   []byte(admin.Certificate),
+			KeyData:    []byte(admin.Key),
+		},
+		Timeout: 30 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cs
+}
+
+// pods runs an HTTP server pod on cp1 and a client pod on w1, which fetches the server's page by
+// the server pod's IPv4 and IPv6 addresses over flannel's VXLAN and resolves the API server's
+// service through the cluster DNS.
+func (c *kubernetesCluster) pods(t *testing.T) {
+	ctx := t.Context()
+	pods := c.cs.CoreV1().Pods("default")
+	server := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "server"},
+		Spec: corev1.PodSpec{
+			NodeSelector: map[string]string{"kubernetes.io/hostname": "cp1"},
+			Tolerations:  []corev1.Toleration{{Key: "node-role.kubernetes.io/control-plane", Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoSchedule}},
+			Containers: []corev1.Container{{
+				Name: "server", Image: busybox,
+				Command: []string{"sh", "-c", "echo served > /tmp/index.html && exec httpd -f -p 8080 -h /tmp"},
+			}},
+		},
+	}
+	if _, err := pods.Create(ctx, server, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	var ips []string
+	labtest.WaitFor(t, 5*time.Minute, "the server pod running with an address of each family", func() error {
+		p, err := pods.Get(ctx, "server", metav1.GetOptions{})
+		if err != nil {
+			return err
+		}
+		if p.Status.Phase != corev1.PodRunning || len(p.Status.PodIPs) != 2 {
+			return fmt.Errorf("the server pod is %s with the addresses %v: %v", p.Status.Phase, p.Status.PodIPs, p.Status.ContainerStatuses)
+		}
+		ips = nil
+		for _, ip := range p.Status.PodIPs {
+			ips = append(ips, ip.IP)
+		}
+		return nil
+	})
+	script := "set -e; nslookup kubernetes.default.svc.cluster.local"
+	for _, ip := range ips {
+		host := ip
+		if strings.Contains(ip, ":") {
+			host = "[" + ip + "]"
+		}
+		script += fmt.Sprintf("; wget -qO- http://%s:8080/ | grep -q served", host)
+	}
+	client := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "client"},
+		Spec: corev1.PodSpec{
+			NodeSelector:  map[string]string{"kubernetes.io/hostname": "w1"},
+			RestartPolicy: corev1.RestartPolicyOnFailure,
+			Containers:    []corev1.Container{{Name: "client", Image: busybox, Command: []string{"sh", "-c", script}}},
+		},
+	}
+	if _, err := pods.Create(ctx, client, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	labtest.WaitFor(t, 5*time.Minute, "the client pod on w1 reaching the server on cp1", func() error {
+		p, err := pods.Get(ctx, "client", metav1.GetOptions{})
+		if err != nil {
+			return err
+		}
+		if p.Status.Phase != corev1.PodSucceeded {
+			return fmt.Errorf("the client pod is %s: %v", p.Status.Phase, p.Status.ContainerStatuses)
+		}
+		return nil
+	})
+	t.Logf("the client reached the server after %v", time.Since(start).Round(time.Second))
+}
+
+// nodesReady checks that each node of the names is Ready.
+func nodesReady(ctx context.Context, cs kubernetes.Interface, names ...string) error {
+	for _, name := range names {
+		n, err := cs.CoreV1().Nodes().Get(ctx, name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			return fmt.Errorf("node %s is not registered", name)
+		}
+		if err != nil {
+			return err
+		}
+		ready := false
+		for _, c := range n.Status.Conditions {
+			ready = ready || c.Type == corev1.NodeReady && c.Status == corev1.ConditionTrue
+		}
+		if !ready {
+			return errors.New("node " + name + " is not Ready")
+		}
+	}
+	return nil
+}

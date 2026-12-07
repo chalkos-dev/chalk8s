@@ -1,0 +1,37 @@
+# cp1's system disk, links and Node. enp0s2, the user-mode NIC, takes IPv4 from QEMU's DHCP
+# server and reaches the test's registry and NTP server; enp0s3, on the lab's switch, is the
+# cluster network.
+apiVersion: storage.chalkos.dev/v1alpha1
+kind: SystemDisk
+metadata: {name: system}
+spec:
+  disk:
+    path: /dev/vda
+  encryption:
+    fallback: recovery-key
+    mode: tpm2
+  var:
+    encryption:
+      mode: tpm2
+---
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 10-uplink}
+spec:
+  match: {name: enp0s2}
+  network: {dhcp: ipv4, ipv6AcceptRA: false}
+---
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 10-cluster}
+spec:
+  match: {name: enp0s3}
+  network: {address: [192.168.100.11/24, "fd00:100::11/64"], ipv6AcceptRA: false}
+---
+apiVersion: k8s.chalkos.dev/v1alpha1
+kind: Node
+metadata: {name: default}
+spec:
+  type: controlplane
+  nodeIP:
+    addresses: [192.168.100.11, "fd00:100::11"]
