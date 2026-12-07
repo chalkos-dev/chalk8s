@@ -24,6 +24,9 @@ let
     };
 in
 {
-  # A control plane and a worker: bring-up from nothing, then pods across the two nodes.
+  # A control plane and a worker: bring-up from nothing, pods across the two nodes, the status,
+  # renewals, a rotation, the worker's removal and its name's revocation.
   cluster = e2e "cluster" "^TestKubernetesCluster$";
+  # The same two nodes: bring-up, then a reboot of the worker and of the control plane.
+  reboot = e2e "reboot" "^TestKubernetesReboot$";
 }
