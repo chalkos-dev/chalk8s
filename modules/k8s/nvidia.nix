@@ -2,8 +2,7 @@
 # kernel modules, built against the image's kernel and loaded at boot; its GSP firmware; the
 # configuration of NVIDIA's container runtime, which containerd's nvidia handler runs; a unit that
 # writes the CDI specification of the node's GPUs at boot; and a driver root at
-# /usr/local/nvidia, the operator's hostPaths.driverInstallDir. containerd's own module registers
-# the handler with the runtime of chalk8s.nvidia.runtime.
+# /usr/local/nvidia, the operator's hostPaths.driverInstallDir.
 #
 # The driver root holds nvidia-smi and the driver's compute, utility and video libraries as files
 # of its own, without run paths and with nvidia-smi's interpreter at its FHS path, so they run in
@@ -178,6 +177,12 @@ in
 
     # The directory of the specifications units write at boot, which the operator's device plugin
     # writes to as well.
+    # The handler pods select with the runtime class nvidia.
+    chalk8s.containerd.runtimes.nvidia.options = {
+      BinaryName = cfg.runtime;
+      SystemdCgroup = true;
+    };
+
     systemd.tmpfiles.settings.chalk8s-cdi."/run/cdi".d.mode = "0755";
 
     # The control devices first; NVML, which runs as root, makes each GPU's /dev/nvidia<N>.
