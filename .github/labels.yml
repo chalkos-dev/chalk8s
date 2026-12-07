@@ -27,6 +27,9 @@
 - name: e2e:reboot
   color: "5319e7"
   description: Runs the end-to-end check reboot
+- name: e2e:bgp
+  color: "5319e7"
+  description: Runs the end-to-end check bgp
 # The VM checks of nix/checks, which CI runs on a pull request with their label: vm runs them all,
 # and vm:<check> one.
 - name: vm

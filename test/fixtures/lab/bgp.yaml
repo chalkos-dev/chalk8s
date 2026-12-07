@@ -1,0 +1,38 @@
+# The nodes of TestKubernetesBGP: k1, a k8s node in no Kubernetes cluster yet, peers with r1, a
+# chalkos-router router, on the lab's switch.
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
+metadata: {name: k8s-bgp}
+spec:
+  images:
+    k8s-kvm: {source: {directory: images/k8s-kvm}}
+    router-kvm: {source: {directory: images/router-kvm}}
+  files: [cluster/time.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: bgp}
+spec: {flavor: k8s}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: bgp}
+spec:
+  clusterRef: {name: bgp}
+  imageName: k8s-kvm
+  nodes:
+    k1: {address: 192.168.101.31, files: [nodes/k1.yaml]}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: net}
+spec: {flavor: router}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: StaticMachinePool
+metadata: {name: net}
+spec:
+  clusterRef: {name: net}
+  imageName: router-kvm
+  nodes:
+    r1: {address: 192.168.101.1, files: [nodes/r1.yaml]}

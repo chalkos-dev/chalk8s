@@ -87,7 +87,7 @@ func startCluster(t *testing.T) *kubernetesCluster {
 	t.Helper()
 	labtest.RequireEnv(t, "CHALKLAB_CHALKLAB", "CHALKLAB_CHALKCTL", "CHALKLAB_SECRETS", "CHALKLAB_FIXTURES", "CHALKOS_K8S_IMAGE_DIR", "CHALKLAB_K8S_IMAGES")
 	dir := labtest.VMDir(t)
-	writableSecrets(t, dir)
+	writableSecrets(t, dir, filepath.Join(fixtures, "cluster.yaml"), clusterName)
 	forward := registryGuest + "=" + startRegistry(t)
 	labtest.StartNTP(t)
 	l := labtest.StartLab(t, dir, clusterLab, filepath.Join(fixtures, "cluster-lab.yaml"), "--guest-forward", forward)
@@ -109,9 +109,9 @@ func startCluster(t *testing.T) *kubernetesCluster {
 }
 
 // writableSecrets copies CHALKLAB_SECRETS, which is read-only in the store, into dir, points
-// CHALKLAB_SECRETS at the copy and generates the materials the image declares into it, which
-// chalkctl install requires and the bring-up delivers. chalkctl records the cluster's ID there.
-func writableSecrets(t *testing.T, dir string) {
+// CHALKLAB_SECRETS at the copy and generates the materials the images of the clusters of fleet
+// declare into it, which chalkctl install requires and the bring-up delivers. chalkctl records the cluster's ID there.
+func writableSecrets(t *testing.T, dir, fleet string, clusters ...string) {
 	t.Helper()
 	data, err := os.ReadFile(os.Getenv("CHALKLAB_SECRETS"))
 	if err != nil {
@@ -122,8 +122,10 @@ func writableSecrets(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 	t.Setenv("CHALKLAB_SECRETS", path)
-	if out, err := labtest.ChalkctlAt(t, nil, filepath.Join(fixtures, "cluster.yaml"), "secrets", "sync", "--cluster", clusterName); err != nil {
-		t.Fatalf("secrets sync --cluster %s: %v\n%s", clusterName, err, out)
+	for _, cluster := range clusters {
+		if out, err := labtest.ChalkctlAt(t, nil, fleet, "secrets", "sync", "--cluster", cluster); err != nil {
+			t.Fatalf("secrets sync --cluster %s: %v\n%s", cluster, err, out)
+		}
 	}
 }
 
