@@ -1,28 +1,37 @@
-# The node's registries on images that run Kubernetes: containerd's mirrors and the kubelet's
-# registry credentials, both from the Mirror and Registry documents.
+# The node's registries on images that run Kubernetes: containerd's mirrors, from the Mirror and
+# Registry documents and, with the cluster registry, its ClusterRegistry and the node's static
+# addresses, and the kubelet's registry credentials, from the Registry documents.
 {
   chalkos-k8s,
   chalkosLib,
+  config,
   lib,
   ...
 }:
 let
   inherit (chalkosLib) cel;
   oci = "oci.chalkos.dev/v1alpha1";
+  k8s = "k8s.chalkos.dev/v1alpha1";
+  clusterRegistry = config.chalkos.k8s.registry.enable;
 in
 {
   config = {
     # chalkos-k8s renders each registry's hosts.toml from the Mirror and Registry documents, so
     # containerd also reaches a registry over plain HTTP when its Registry allows it. It swaps the
     # files in for /run/containerd/certs.d in one rename, so containerd never reads a mix of two
-    # configs nor finds none; a document it cannot read leaves them as they were.
+    # configs nor finds none; a document it cannot read leaves them as they were. With the cluster
+    # registry, its endpoints come first, the one the node serves first of them, by the node's
+    # static addresses; containerd verifies them by the OS CAs in /run/chalkos/node and presents
+    # the node's certificate, which chalkd grants the unit and renews by restarting it.
     systemd.services.k8s-registry-mirrors = {
       description = "Write containerd's registry hosts from the config";
-      # With the cluster registry, its endpoints and the node's static addresses, so the node
-      # pulls from the endpoint it serves first.
       chalkos.kinds = [
         "Mirror"
         "Registry"
+      ]
+      ++ lib.optionals clusterRegistry [
+        "ClusterRegistry"
+        "Network"
       ];
       wantedBy = [ "containerd.service" ];
       before = [ "containerd.service" ];
@@ -56,10 +65,24 @@ in
       };
     };
 
-    # The registry mirrors read the Mirror and Registry documents when they start; no password
-    # reaches hosts.toml, so a changed Secret alone restarts nothing.
+    chalkos.secrets.grantTo."k8s-registry-mirrors.service" = lib.mkIf clusterRegistry [ "node" ];
+
+    # The registry mirrors read the Mirror and Registry documents when they start, and the
+    # ClusterRegistry and the Network documents, which give the node's static addresses; no
+    # password reaches hosts.toml, so a changed Secret alone restarts nothing.
     chalkos.effects.registry-mirrors = {
-      when = "${cel.specsChanged oci "Mirror"} || ${cel.specsChanged oci "Registry"}";
+      when = lib.concatStringsSep " || " (
+        [
+          (cel.specsChanged oci "Mirror")
+          (cel.specsChanged oci "Registry")
+        ]
+        ++ lib.optionals clusterRegistry [
+          (cel.specsChanged k8s "ClusterRegistry")
+          "(size(${
+            cel.documents "config" k8s "ClusterRegistry"
+          }) > 0 && ${cel.specsChanged "networkd.chalkos.dev/v1alpha1" "Network"})"
+        ]
+      );
       restart = [ "k8s-registry-mirrors.service" ];
     };
     # The kubelet reads its credential provider's config when it starts and caches answers, so a

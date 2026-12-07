@@ -13,6 +13,7 @@ import (
 
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/nodetrust"
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
@@ -67,7 +68,7 @@ func TestRegistryMirrors(t *testing.T) {
 	parent := filepath.Join(t.TempDir(), "containerd")
 	certs := filepath.Join(parent, "certs.d")
 	write(t, filepath.Join(certs, "stale", "hosts.toml"), "server = \"https://stale.example\"\n")
-	if err := RegistryMirrors(runDir, certs); err != nil {
+	if err := RegistryMirrors(runDir, certs, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]string{
@@ -96,7 +97,7 @@ func TestRegistryMirrorsKeepsTheFilesOnAFailure(t *testing.T) {
 	parent := t.TempDir()
 	certs := filepath.Join(parent, "certs.d")
 	write(t, filepath.Join(certs, "docker.io", "hosts.toml"), "old\n")
-	if err := RegistryMirrors(runDir, certs); err == nil {
+	if err := RegistryMirrors(runDir, certs, t.TempDir()); err == nil {
 		t.Fatal("an unreadable document was taken")
 	}
 	if got := tree(t, certs); !maps.Equal(got, map[string]string{"docker.io/hosts.toml": "old\n"}) {
@@ -110,7 +111,7 @@ func TestRegistryMirrorsKeepsTheFilesOnAFailure(t *testing.T) {
 // Without documents, and without an earlier run, registry-mirrors makes the directory empty.
 func TestRegistryMirrorsWithoutDocuments(t *testing.T) {
 	certs := filepath.Join(t.TempDir(), "containerd", "certs.d")
-	if err := RegistryMirrors(t.TempDir(), certs); err != nil {
+	if err := RegistryMirrors(t.TempDir(), certs, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	if entries, err := os.ReadDir(certs); err != nil || len(entries) != 0 {
@@ -119,8 +120,8 @@ func TestRegistryMirrorsWithoutDocuments(t *testing.T) {
 }
 
 // The cluster registry's endpoints come before the Mirror's, the one the node serves first, each
-// below the mirrored host's path, verified by the OS CAs and presented the node certificate, and
-// a mirrored host that no Mirror names gets a hosts.toml.
+// below the mirrored host's path, verified by the OS CAs of the node's trust and presented the
+// node's credential, and a mirrored host that no Mirror names gets a hosts.toml.
 func TestRegistryHostsClusterRegistry(t *testing.T) {
 	runDir := runtimeDocs(t, `apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
@@ -137,11 +138,11 @@ kind: Mirror
 metadata: {name: hub}
 spec: {registry: docker.io, endpoints: ["https://mirror.example"]}
 `)
-	got, err := registryHosts(runDir)
+	got, err := registryHosts(runDir, "/run/containerd/certs.d", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const endpoint = "\n[host.\"https://%s:5000/v2/%s\"]\n  capabilities = [\"pull\", \"resolve\"]\n  override_path = true\n  ca = \"/state/chalkd/ca.crt\"\n  client = \"/state/chalkd/node.pem\"\n"
+	const endpoint = "\n[host.\"https://%s:5000/v2/%s\"]\n  capabilities = [\"pull\", \"resolve\"]\n  override_path = true\n  ca = \"/run/chalkos/node/os-ca.pem\"\n  client = \"/run/containerd/certs.d/k8s-registry-client.pem\"\n"
 	want := map[string]string{
 		"docker.io": "server = \"https://registry-1.docker.io\"\n" +
 			fmt.Sprintf(endpoint, "192.0.2.12", "docker.io") +
@@ -153,6 +154,25 @@ spec: {registry: docker.io, endpoints: ["https://mirror.example"]}
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("hosts = %q, want %q", got, want)
+	}
+}
+
+// With the node's credential granted, registry-mirrors writes its certificate chain and key,
+// readable by root alone, for containerd to present to the cluster registry.
+func TestRegistryMirrorsClientCredential(t *testing.T) {
+	credentials := t.TempDir()
+	write(t, filepath.Join(credentials, nodetrust.CertificateCredential), "CERT\n")
+	write(t, filepath.Join(credentials, nodetrust.KeyCredential), "KEY\n")
+	certs := filepath.Join(t.TempDir(), "certs.d")
+	if err := RegistryMirrors(runtimeDocs(t, mirrors), certs, credentials); err != nil {
+		t.Fatal(err)
+	}
+	client := filepath.Join(certs, clientFile)
+	if data, err := os.ReadFile(client); err != nil || string(data) != "CERT\nKEY\n" {
+		t.Errorf("the client credential = %q, %v", data, err)
+	}
+	if info, err := os.Stat(client); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the client credential: %v, %v", info, err)
 	}
 }
 

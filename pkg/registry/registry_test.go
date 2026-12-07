@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -18,10 +17,10 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/registry"
-	"github.com/trevex/chalkos/pkg/registry/registrytest"
-	"github.com/trevex/chalkos/pkg/trustlists"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/registry"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/registry/registrytest"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/trustlists"
 )
 
 func init() {
@@ -204,8 +203,8 @@ func TestRegistry(t *testing.T) {
 }
 
 // TestRegistryRefusesRevoked checks that the registry refuses, by name, the certificates the
-// node's trust.json refuses, as chalkd does: an admin client issued before its cutoff pushes and
-// pulls nothing, nor does a node of a retired name, while the others go on; a list no OS CA signed
+// node's trust refuses, as chalkd does: an admin client issued before its cutoff pushes and pulls
+// nothing, nor does a node of a retired name, while the others go on; a list no OS CA signed
 // starts no registry.
 func TestRegistryRefusesRevoked(t *testing.T) {
 	now := time.Now()
@@ -231,16 +230,11 @@ func TestRegistryRefusesRevoked(t *testing.T) {
 		}
 		return &trustlists.SignedList{Version: version, List: data, Signature: sig}
 	}
-	trust := func(ca pki.CertKey) []byte {
-		data, err := json.Marshal(trustlists.File{
-			Cluster:     "lab",
+	trust := func(ca pki.CertKey) trustlists.File {
+		return trustlists.File{
 			Revocations: sign(ca, 2, trustlists.Revocations{Version: 2, Entries: []trustlists.Revocation{{Name: "alice", IssuedBefore: cutoff}}}),
 			Retired:     sign(ca, 1, trustlists.Retired{Version: 1, Names: []string{"n1"}}),
-		})
-		if err != nil {
-			t.Fatal(err)
 		}
-		return data
 	}
 	reg := registrytest.StartTrusting(t, osCA, trust(osCA))
 	clients := map[string]http.RoundTripper{"alice": reg.Transport(t, &admin)}
@@ -282,18 +276,12 @@ func TestRegistryRefusesRevoked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	c := registry.Config{Storage: dir, Certificate: dir + "/node.pem", CA: dir + "/ca.crt", Trust: dir + "/trust.json"}
 	node, err := pki.IssueNode(reg.NodeCA, pki.NodeNames{CommonName: "registry"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for path, data := range map[string]string{c.Certificate: node.Certificate + node.Key, c.CA: osCA.Certificate, c.Trust: string(trust(other))} {
-		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := registry.New(context.Background(), c); err == nil || !strings.Contains(err.Error(), "the node's trust: revocations v2: the list's signature does not verify under any trusted OS CA") {
+	c := registrytest.Files(t, t.TempDir(), osCA, reg.NodeCA, node, trust(other))
+	if _, err := registry.New(context.Background(), c); err == nil || !strings.Contains(err.Error(), "the node's lists: revocations v2: the list's signature does not verify under any trusted OS CA") {
 		t.Errorf("a registry with lists of another OS CA: %v", err)
 	}
 }

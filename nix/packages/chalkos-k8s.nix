@@ -19,11 +19,12 @@
       # The documents and schemas the Go tests read, and the VM checks' programs.
       ../../test/fixtures
       ../../test/nodecheck
+      ../../test/registrycheck
       # The end-to-end tests, which nix/e2e.nix builds as a test program.
       ../../test/e2e
     ];
   };
-  vendorHash = "sha256-1EA/mPwW+UuxghIkt/nqVmi9DFJBR9qdYMGLvMdLOa8=";
+  vendorHash = "sha256-964ICaVhLgyyG0rpSG3j89jJeduF1WgiaytsZDFYNUY=";
   subPackages = [ "cmd/chalkos-k8s" ];
   doCheck = false;
   env.CGO_ENABLED = 0;

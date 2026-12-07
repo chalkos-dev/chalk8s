@@ -1,9 +1,11 @@
-// Package registry is chalkos's OCI registry: distribution's registry handlers with its
-// filesystem storage, served over TLS with the node certificate. A certificate of the OS CA reads,
-// a node's or a client's of any role; one of the admin role writes and deletes, and collects
-// garbage, which runs on request alone: nothing deletes an image on its own. A certificate the
-// node's revocation list or retired names refuse does neither, as chalkd refuses it. A Unix
-// socket on the node serves reads without a certificate, to whoever its file mode lets connect.
+// Package registry is the cluster registry of chalkos-k8s: distribution's registry handlers with
+// their filesystem storage, served over TLS with the node certificate. A certificate of the OS CA
+// reads, a node's or a client file's of any role; one of the admin role writes and deletes, and
+// collects garbage, which runs on request alone: nothing deletes an image on its own. A
+// certificate the node's revocation list or retired names refuse does neither, as chalkd refuses
+// it. The registry reads the node's trust from the files chalkd keeps current at each request, so
+// it follows a rotation of the OS CA or a revocation without a restart. A Unix socket on the node
+// serves reads without a certificate, to whoever its file mode lets connect.
 package registry
 
 import (
@@ -35,8 +37,8 @@ import (
 	_ "github.com/distribution/distribution/v3/registry/storage/driver/filesystem"
 	"github.com/sirupsen/logrus"
 
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/trustlists"
+	"github.com/chalkos-dev/chalkos/pkg/nodetrust"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // GCPath is where an admin's POST collects garbage.
@@ -54,16 +56,18 @@ type GCResult struct {
 // ErrCollecting is a collection asked for while another runs.
 var ErrCollecting = errors.New("the registry is collecting garbage already")
 
-// Config is where the registry keeps its images and finds its TLS files.
+// Config is where the registry keeps its images and finds the node's certificate and trust.
 type Config struct {
 	// Storage is the directory of the images.
 	Storage string
-	// Certificate holds the node certificate's chain and its key, as chalkd's node.pem does; CA
-	// the OS CAs client certificates are verified by. Trust is chalkd's trust.json, whose
-	// revocation list and retired names, verified against the OS CAs, refuse certificates by
-	// name as chalkd does; empty, the registry refuses none. The registry reads them once, at
-	// New; its unit restarts it when chalkd replaces one.
-	Certificate, CA, Trust string
+	// Credentials holds the node's key and certificate, as a unit granted the pseudo-material
+	// node gets them in $CREDENTIALS_DIRECTORY. The registry reads them once, at New: a renewal
+	// gives the node a new key, and chalkd restarts the unit with it.
+	Credentials string
+	// Trust holds the node's public trust, nodetrust.Dir on a node: the OS CAs client
+	// certificates verify against, and the revocation list and retired names that refuse
+	// certificates by name as chalkd does. The registry reads it at every request.
+	Trust string
 }
 
 // Server is the registry, an http.Handler served with TLSConfig.
@@ -77,17 +81,20 @@ type Server struct {
 	writes     sync.RWMutex
 	collecting atomic.Bool
 	cert       tls.Certificate
-	// roots are the OS CAs every request's client certificate is verified against again.
-	roots atomic.Pointer[x509.CertPool]
-	// lists refuse the certificates of revoked and retired names.
-	lists trustlists.Lists
+	// trust is the directory of the node's public trust.
+	trust string
 }
 
 // New is the registry of c. Deletion is on, so explicit deletes work. No blob descriptor cache
 // is configured, so a blob a collection removed is uploaded again rather than found in a cache.
 func New(ctx context.Context, c Config) (*Server, error) {
-	cert, roots, lists, err := loadCredentials(c.Certificate, c.CA, c.Trust)
+	cert, err := nodetrust.Credential(c.Credentials)
 	if err != nil {
+		return nil, err
+	}
+	// The node's trust is read again at each request; one it cannot read now fails the start,
+	// rather than every request after it.
+	if _, err := nodetrust.Load(c.Trust); err != nil {
 		return nil, err
 	}
 	cfg := &configuration.Configuration{
@@ -117,20 +124,18 @@ func New(ctx context.Context, c Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{app: app, driver: driver, namespace: namespace, storage: c.Storage, cert: cert, lists: lists}
-	s.roots.Store(roots)
-	return s, nil
+	return &Server{app: app, driver: driver, namespace: namespace, storage: c.Storage, cert: *cert, trust: c.Trust}, nil
 }
 
-// TLSConfig serves the node certificate over HTTP/2 or HTTP/1.1 and verifies a client
-// certificate when a client gives one. A client without one completes the handshake, and
-// ServeHTTP refuses its requests with an answer that says why.
+// TLSConfig serves the node certificate over HTTP/2 or HTTP/1.1 and asks a client for its
+// certificate, which each request verifies against the node's trust of that moment. A client
+// without one completes the handshake, and ServeHTTP refuses its requests with an answer that
+// says why.
 func (s *Server) TLSConfig() *tls.Config {
 	return &tls.Config{
 		MinVersion:   tls.VersionTLS13,
 		Certificates: []tls.Certificate{s.cert},
-		ClientCAs:    s.roots.Load(),
-		ClientAuth:   tls.VerifyClientCertIfGiven,
+		ClientAuth:   tls.RequestClientCert,
 		NextProtos:   []string{"h2", "http/1.1"},
 	}
 }
@@ -175,10 +180,10 @@ func (s *Server) serveRead(w http.ResponseWriter, r *http.Request) {
 
 // client refuses a request, which does what, without a certificate of the OS CA that grants
 // need: pki.RoleReader takes a node's or a client's of any role, pki.RoleAdmin a client's of the
-// admin role alone. It verifies the certificate again, against the OS CAs and at the time of the
-// request, as chalkd does: the handshake's verification would otherwise last as long as the
-// client keeps the connection. On a failure the connection closes, so the client's next one takes
-// a new handshake. pki.ClientRole makes a certificate of the node CA a node's, whatever its
+// admin role alone. It verifies the certificate at the time of the request, against the node's
+// trust as chalkd keeps it then, as chalkd does: a verification at the handshake would last as
+// long as the client keeps the connection. On a failure the connection closes, so the client's
+// next one takes a new handshake. pki.ClientRole makes a certificate of the node CA a node's, whatever its
 // Organization, so no node writes. A certificate the lists refuse, a revoked or retired node's or
 // client's, does nothing.
 func (s *Server) client(w http.ResponseWriter, r *http.Request, what string, need pki.Role) (int, error) {
@@ -189,12 +194,20 @@ func (s *Server) client(w http.ResponseWriter, r *http.Request, what string, nee
 	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
 		return http.StatusUnauthorized, errors.New(needs)
 	}
-	chains, err := pki.VerifyClient(r.TLS.PeerCertificates, s.roots.Load(), time.Now())
+	trust, err := nodetrust.Load(s.trust)
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+	roots := x509.NewCertPool()
+	for _, ca := range trust.OSCAs {
+		roots.AddCert(ca)
+	}
+	chains, err := pki.VerifyClient(r.TLS.PeerCertificates, roots, time.Now())
 	if err != nil {
 		w.Header().Set("Connection", "close")
 		return http.StatusUnauthorized, fmt.Errorf("%s; this one does not verify: %w", needs, err)
 	}
-	if err := s.lists.Refuses(chains[0][0]); err != nil {
+	if err := trust.Lists.Refuses(chains[0][0]); err != nil {
 		w.Header().Set("Connection", "close")
 		return http.StatusForbidden, fmt.Errorf("%s; this one is revoked: %w", needs, err)
 	}

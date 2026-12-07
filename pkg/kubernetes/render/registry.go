@@ -1,39 +1,41 @@
-package main
+package render
 
 import (
-	"github.com/trevex/chalkos/pkg/identity"
-	"github.com/trevex/chalkos/pkg/kubernetes/clusterregistry"
-	"github.com/trevex/chalkos/pkg/refusals"
+	"os"
+	"path/filepath"
+
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/refusals"
+
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/clusterregistry"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/translate"
 )
 
-// renderClusterRegistry writes the environment file of chalkos-registry.service, its port, and
-// its firewall table, whose rule marks the port with mark, when the node serves the cluster
-// registry: when one of the ClusterRegistry's endpoints is one of its static addresses. Without
-// a ClusterRegistry, or on a node that serves none, it writes nothing, and the unit does not
-// start.
-func renderClusterRegistry(mark string, in map[string]any, out string) error {
-	found, err := decodeDocuments[clusterregistry.Spec](in, clusterregistry.Kind)
-	if err != nil || len(found) == 0 {
-		return err
-	}
-	r, err := clusterregistry.New(found[0].Spec)
-	if err != nil {
-		return refusals.Errorf(clusterregistry.Kind, found[0].Metadata.Name, "spec", "%s", err)
-	}
-	networkDocs, err := decodeDocuments[map[string]any](in, "Network")
-	if err != nil {
-		return err
-	}
-	networks := map[string]any{}
-	for _, n := range networkDocs {
-		networks[n.Metadata.Name] = map[string]any{"address": identity.NetworkAddresses(n.Spec)}
-	}
-	static := identity.Identity{Network: map[string]any{"networks": networks}}.StaticAddresses()
-	if _, ok := r.Serving(clusterregistry.Addrs(static)); !ok {
+// Registry writes the output k8s-registry into out when the node serves the cluster registry:
+// when one of the ClusterRegistry's endpoints is one of its static addresses. registry.env holds
+// the port of k8s-registry.service, and registry.nft its firewall table, whose rule marks the port
+// with mark. Without a ClusterRegistry, or on a node that serves none, it writes nothing, and the
+// unit does not start.
+func Registry(in Input, mark, out string) error {
+	found := in.Documents.Of(translate.API, clusterregistry.Kind)
+	if len(found) == 0 {
 		return nil
 	}
-	if err := writeFile(out, "registry.env", []byte(r.Env())); err != nil {
+	var spec clusterregistry.Spec
+	if err := found[0].DecodeSpec(&spec); err != nil {
 		return err
 	}
-	return writeFile(out, "registry.nft", []byte(clusterregistry.Firewall(r.Port, mark)))
+	r, err := clusterregistry.New(spec)
+	if err != nil {
+		return refusals.Errorf(clusterregistry.Kind, found[0].Name, "spec", "%s", err)
+	}
+	if _, ok := r.Serving(clusterregistry.Addrs(config.StaticAddresses(in.Documents))); !ok {
+		return nil
+	}
+	for name, data := range map[string]string{"registry.env": r.Env(), "registry.nft": clusterregistry.Firewall(r.Port, mark)} {
+		if err := os.WriteFile(filepath.Join(out, name), []byte(data), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }

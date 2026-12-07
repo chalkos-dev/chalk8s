@@ -1,12 +1,13 @@
-# The flavor's storage and GPU features, each on or off with its option
-# chalkos.k8s.<feature>.enable: ceph.nix, kubevirt.nix and longhorn.nix the host's part of their
-# storage and virtual machines, nvidia.nix NVIDIA's GPUs. kernel.nix adds the kernel module groups
+# The flavor's features, each on or off with its option chalkos.k8s.<feature>.enable: registry.nix
+# the cluster registry, ceph.nix, kubevirt.nix and longhorn.nix the host's part of their storage
+# and virtual machines, nvidia.nix NVIDIA's GPUs. kernel.nix adds the kernel module groups
 # every Kubernetes image and the features load, and host.nix the links below /usr that the features'
 # host tools take.
 {
   imports = [
     ./kernel.nix
     ./host.nix
+    ./registry.nix
     ./ceph.nix
     ./kubevirt.nix
     ./longhorn.nix

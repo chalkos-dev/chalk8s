@@ -1,44 +1,56 @@
-package main
+package render
 
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/kubernetes/clusterregistry"
-	"github.com/trevex/chalkos/pkg/refusals"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/refusals"
+
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/clusterregistry"
 )
 
-// clusterRegistryInput is the input of the output cluster-registry: a ClusterRegistry of the
-// spec, none when it is nil, and the Network 10-lan of the addresses.
-func clusterRegistryInput(t *testing.T, spec map[string]any, addresses ...any) string {
-	t.Helper()
-	docs := map[string]any{"Network": []any{doc("10-lan", map[string]any{"network": map[string]any{"address": addresses}})}}
+// registryInput is the input of the output k8s-registry: a ClusterRegistry of the spec, none when
+// it is nil, and the Network 10-lan of the addresses.
+func registryInput(spec map[string]any, addresses ...any) Input {
+	docs := config.Documents{config.FromObject(map[string]any{
+		"apiVersion": "networkd.chalkos.dev/v1alpha1", "kind": "Network", "metadata": map[string]any{"name": "10-lan"},
+		"spec": map[string]any{"network": map[string]any{"address": addresses}},
+	})}
 	if spec != nil {
-		docs["ClusterRegistry"] = []any{doc("cluster", spec)}
+		docs = append(docs, config.FromObject(map[string]any{
+			"apiVersion": "k8s.chalkos.dev/v1alpha1", "kind": "ClusterRegistry", "metadata": map[string]any{"name": "cluster"}, "spec": spec,
+		}))
 	}
-	return kubernetesInput(t, docs)
+	return Input{Node: "n1", Documents: docs}
 }
 
 // A node whose static address is an endpoint, spelled otherwise, gets the unit's port and its
 // firewall table.
-func TestClusterRegistryServing(t *testing.T) {
-	input := clusterRegistryInput(t, map[string]any{"mirrors": []string{"docker.io"}, "endpoints": []string{"fd00::11"}, "port": 5001}, "192.0.2.11/24", "fd00:0::11/64")
-	want := "# registry.env\n" + "PORT=5001\n" + "# registry.nft\n" + clusterregistry.Firewall(5001, "0x04000000")
-	if got := renderedFiles(t, []string{"cluster-registry", "0x04000000"}, input); got != want {
-		t.Errorf("rendered %s, want %s", got, want)
+func TestRegistryServing(t *testing.T) {
+	out := t.TempDir()
+	in := registryInput(map[string]any{"mirrors": []any{"docker.io"}, "endpoints": []any{"fd00::11"}, "port": 5001}, "192.0.2.11/24", "fd00:0::11/64")
+	if err := Registry(in, "0x04000000", out); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"registry.env": "PORT=5001\n", "registry.nft": clusterregistry.Firewall(5001, "0x04000000")} {
+		if got, err := os.ReadFile(filepath.Join(out, name)); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v; want %q", name, got, err, want)
+		}
 	}
 }
 
 // A node that serves no endpoint, and one without a ClusterRegistry, get no file, so the unit
 // does not start.
-func TestClusterRegistryElsewhere(t *testing.T) {
-	for name, input := range map[string]string{
-		"elsewhere": clusterRegistryInput(t, map[string]any{"mirrors": []string{"docker.io"}, "endpoints": []string{"fd00::11"}, "port": 5000}, "fd00::12/64"),
-		"none":      clusterRegistryInput(t, nil, "fd00::11/64"),
+func TestRegistryElsewhere(t *testing.T) {
+	for name, in := range map[string]Input{
+		"elsewhere": registryInput(map[string]any{"mirrors": []any{"docker.io"}, "endpoints": []any{"fd00::11"}, "port": 5000}, "fd00::12/64"),
+		"none":      registryInput(nil, "fd00::11/64"),
 	} {
-		out, err := render(t, []string{"cluster-registry", "0x04000000"}, input)
-		if err != nil {
+		out := t.TempDir()
+		if err := Registry(in, "0x04000000", out); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		if entries, _ := os.ReadDir(out); len(entries) != 0 {
@@ -49,9 +61,9 @@ func TestClusterRegistryElsewhere(t *testing.T) {
 
 // A host a repository path cannot start with, which the schema lets through, is refused as the
 // ClusterRegistry's.
-func TestClusterRegistryRefuses(t *testing.T) {
-	input := clusterRegistryInput(t, map[string]any{"mirrors": []string{"a.-b"}, "endpoints": []string{"fd00::11"}, "port": 5000}, "fd00::11/64")
-	_, err := render(t, []string{"cluster-registry", "0x04000000"}, input)
+func TestRegistryRefuses(t *testing.T) {
+	in := registryInput(map[string]any{"mirrors": []any{"a.-b"}, "endpoints": []any{"fd00::11"}, "port": 5000}, "fd00::11/64")
+	err := Registry(in, "0x04000000", t.TempDir())
 	r, ok := errors.AsType[*refusals.Error](err)
 	if !ok || r.Kind != clusterregistry.Kind || r.Name != "cluster" || r.Path != "spec" {
 		t.Fatalf("refused with %v", err)

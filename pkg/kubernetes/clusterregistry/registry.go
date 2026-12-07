@@ -1,6 +1,5 @@
 // Package clusterregistry is the Kubernetes flavor's cluster registry: the ClusterRegistry kind as
-// Go reads it and the endpoints containerd pulls its hosts' images from. It takes the standard
-// library alone, so that chalkos-render can link it.
+// Go reads it and the endpoints containerd pulls its hosts' images from.
 package clusterregistry
 
 import (
@@ -63,7 +62,7 @@ func New(s Spec) (Registry, error) {
 	}
 	r := Registry{Port: cmp.Or(s.Port, DefaultPort)}
 	if r.Port < 1024 || r.Port > 65535 {
-		return Registry{}, fmt.Errorf("port: %d is no TCP port from 1024 to 65535, which chalkos-registry serves on without privileges", r.Port)
+		return Registry{}, fmt.Errorf("port: %d is no TCP port from 1024 to 65535, which chalkos-k8s-registry serves on without privileges", r.Port)
 	}
 	named := map[string]string{}
 	for _, m := range s.Mirrors {
@@ -148,9 +147,9 @@ func (r Registry) Env() string {
 // alone; its clear chain runs after the firewall's, so the mark never outlives it.
 func Firewall(port int, mark string) string {
 	clear := fmt.Sprintf("meta mark & %s == %s meta mark set meta mark ^ %s", mark, mark, mark)
-	return fmt.Sprintf(`table inet chalkos-registry
-delete table inet chalkos-registry
-table inet chalkos-registry {
+	return fmt.Sprintf(`table inet k8s-registry
+delete table inet k8s-registry
+table inet k8s-registry {
   chain input {
     type filter hook input priority filter - 1; policy accept;
     %s

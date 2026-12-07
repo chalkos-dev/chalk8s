@@ -83,9 +83,9 @@ func TestUnitFiles(t *testing.T) {
 	if got := (Registry{Port: 5001}).Env(); got != "PORT=5001\n" {
 		t.Errorf("Env = %q", got)
 	}
-	want := `table inet chalkos-registry
-delete table inet chalkos-registry
-table inet chalkos-registry {
+	want := `table inet k8s-registry
+delete table inet k8s-registry
+table inet k8s-registry {
   chain input {
     type filter hook input priority filter - 1; policy accept;
     meta mark & 0x04000000 == 0x04000000 meta mark set meta mark ^ 0x04000000

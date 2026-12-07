@@ -1,5 +1,5 @@
 // Package registrytest serves pkg/registry on loopback for tests, with a node certificate of an
-// OS CA the test gives, as chalkd keeps it.
+// OS CA the test gives, as chalkd grants it, and the node's trust, as chalkd keeps it.
 package registrytest
 
 import (
@@ -14,8 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/registry"
+	"github.com/chalkos-dev/chalkos/pkg/nodetrust"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/trustlists"
+
+	"github.com/chalkos-dev/chalkos-k8s/pkg/registry"
 )
 
 // Registry is a registry served over TLS on a loopback address.
@@ -25,6 +28,8 @@ type Registry struct {
 	Host string
 	// NodeCA issued the registry's node certificate.
 	NodeCA pki.CertKey
+	// Trust is the directory of the node's trust, which a test may write again.
+	Trust string
 
 	roots  *x509.CertPool
 	server *httptest.Server
@@ -36,17 +41,17 @@ type Registry struct {
 // that breaks or holds some requests does.
 func Start(t testing.TB, osCA pki.CertKey, ipv6 bool, wrap func(http.Handler) http.Handler, ips ...net.IP) *Registry {
 	t.Helper()
-	return start(t, osCA, ipv6, wrap, nil, ips...)
+	return start(t, osCA, ipv6, wrap, trustlists.File{}, ips...)
 }
 
-// StartTrusting is Start on 127.0.0.1 with trust as the node's trust.json, whose lists refuse
+// StartTrusting is Start on 127.0.0.1 with the lists of the node's trust, which refuse
 // certificates.
-func StartTrusting(t testing.TB, osCA pki.CertKey, trust []byte) *Registry {
+func StartTrusting(t testing.TB, osCA pki.CertKey, lists trustlists.File) *Registry {
 	t.Helper()
-	return start(t, osCA, false, nil, trust)
+	return start(t, osCA, false, nil, lists)
 }
 
-func start(t testing.TB, osCA pki.CertKey, ipv6 bool, wrap func(http.Handler) http.Handler, trust []byte, ips ...net.IP) *Registry {
+func start(t testing.TB, osCA pki.CertKey, ipv6 bool, wrap func(http.Handler) http.Handler, lists trustlists.File, ips ...net.IP) *Registry {
 	t.Helper()
 	now := time.Now()
 	nodeCA, err := pki.NewNodeCA(osCA, "lab", now)
@@ -59,20 +64,8 @@ func start(t testing.TB, osCA pki.CertKey, ipv6 bool, wrap func(http.Handler) ht
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	c := registry.Config{Storage: filepath.Join(dir, "storage"), Certificate: filepath.Join(dir, "node.pem"), CA: filepath.Join(dir, "ca.crt")}
-	if err := os.WriteFile(c.Certificate, []byte(cert.Certificate+cert.Key), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(c.CA, []byte(osCA.Certificate), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if trust != nil {
-		c.Trust = filepath.Join(dir, "trust.json")
-		if err := os.WriteFile(c.Trust, trust, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	r := &Registry{NodeCA: nodeCA, roots: x509.NewCertPool()}
+	c := Files(t, dir, osCA, nodeCA, cert, lists)
+	r := &Registry{NodeCA: nodeCA, Trust: c.Trust, roots: x509.NewCertPool()}
 	r.roots.AppendCertsFromPEM([]byte(osCA.Certificate))
 	if r.Server, err = registry.New(context.Background(), c); err != nil {
 		t.Fatal(err)
@@ -97,6 +90,27 @@ func start(t testing.TB, osCA pki.CertKey, ipv6 bool, wrap func(http.Handler) ht
 	t.Cleanup(r.Close)
 	r.Host = r.server.Listener.Addr().String()
 	return r
+}
+
+// Files writes the node's credentials and trust below dir, as chalkd grants and keeps them for a
+// node of nodeCA with the certificate cert, and returns the registry's config of them, which
+// stores below dir too.
+func Files(t testing.TB, dir string, osCA, nodeCA, cert pki.CertKey, lists trustlists.File) registry.Config {
+	t.Helper()
+	c := registry.Config{Storage: filepath.Join(dir, "storage"), Credentials: filepath.Join(dir, "credentials"), Trust: filepath.Join(dir, "trust")}
+	if err := os.MkdirAll(c.Credentials, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{nodetrust.CertificateCredential: cert.Certificate, nodetrust.KeyCredential: cert.Key} {
+		if err := os.WriteFile(filepath.Join(c.Credentials, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lists.Cluster, lists.NodeCA = "lab", nodeCA.Certificate
+	if err := nodetrust.Write(c.Trust, osCA.Certificate, lists, cert.Certificate); err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
 
 // Transport reaches the registry trusting the OS CA, presenting client when it is not nil.

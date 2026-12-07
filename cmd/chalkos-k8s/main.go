@@ -2,6 +2,7 @@
 //
 //	chalkos-k8s render cluster IMAGEFACTS
 //	chalkos-k8s check cluster DIR
+//	chalkos-k8s render registry MARK
 //	chalkos-k8s prepare [--vxlan-rule]
 //	chalkos-k8s vxlan-rule [FILE]
 //	chalkos-k8s controlplane [--firewall-mark MARK]
@@ -14,7 +15,9 @@
 //
 // render cluster renders the output k8s-cluster from the documents on standard input into the
 // directory $OUT: the cluster they give on the image whose flavor facts are IMAGEFACTS, and the
-// node's Kubernetes settings. check cluster checks what it rendered into DIR. prepare picks the
+// node's Kubernetes settings. check cluster checks what it rendered into DIR. render registry
+// renders the output k8s-registry the same way: on a node that serves the cluster registry, the
+// port of k8s-registry.service and the firewall table that marks it with MARK. prepare picks the
 // node's addresses and writes the kubelet's files and, on a control plane, the control plane's
 // certificates and static pods, from the cluster, the node's settings and the materials in
 // $CREDENTIALS_DIRECTORY; with --vxlan-rule it then fills the firewall's VXLAN table from them.
@@ -23,8 +26,9 @@
 // table that marks TCP to 6443, 2379 and 2380 with MARK there, and deletes it on a worker.
 // containerd-config writes the pod sandbox's image of the Cluster document to FILE, which
 // containerd imports. registry-mirrors writes containerd's hosts.toml of each registry the Mirror,
-// Registry and ClusterRegistry documents name. registry-credentials writes the kubelet's
-// credential provider files from the Registry documents and the passwords in
+// Registry and ClusterRegistry documents name, and the node's certificate and key from
+// $CREDENTIALS_DIRECTORY, which containerd presents to the cluster registry.
+// registry-credentials writes the kubelet's credential provider files from the Registry documents and the passwords in
 // $CREDENTIALS_DIRECTORY, and credential-provider is the provider the kubelet runs: it reads a
 // CredentialProviderRequest on standard input and writes the response on standard output. agent
 // runs the node's agent, which on a control plane runs the control plane's loop and its
@@ -51,6 +55,7 @@ import (
 const usage = `usage:
   chalkos-k8s render cluster IMAGEFACTS
   chalkos-k8s check cluster DIR
+  chalkos-k8s render registry MARK
   chalkos-k8s prepare [--vxlan-rule]
   chalkos-k8s vxlan-rule [FILE]
   chalkos-k8s controlplane [--firewall-mark MARK]
@@ -80,6 +85,20 @@ func run(args []string) error {
 			return err
 		}
 		return render.Cluster(in, args[2], out)
+	case len(args) == 3 && args[0] == "render" && args[1] == "registry":
+		out := os.Getenv("OUT")
+		if out == "" {
+			return errors.New("OUT names no directory to render into")
+		}
+		mark, err := units.ParseMark(args[2])
+		if err != nil {
+			return err
+		}
+		in, err := render.ReadInput(os.Stdin)
+		if err != nil {
+			return err
+		}
+		return render.Registry(in, mark, out)
 	case len(args) == 3 && args[0] == "check" && args[1] == "cluster":
 		return render.CheckCluster(args[2])
 	case len(args) >= 1 && args[0] == "prepare" && (len(args) == 1 || len(args) == 2 && args[1] == "--vxlan-rule"):
@@ -107,7 +126,7 @@ func run(args []string) error {
 	case len(args) == 2 && args[0] == "containerd-config":
 		return units.ContainerdConfig(units.RunDir, args[1])
 	case len(args) == 1 && args[0] == "registry-mirrors":
-		return units.RegistryMirrors(units.RunDir, units.CertsDir)
+		return units.RegistryMirrors(units.RunDir, units.CertsDir, os.Getenv("CREDENTIALS_DIRECTORY"))
 	case len(args) == 1 && args[0] == "registry-credentials":
 		return units.RegistryCredentials(units.RunDir, os.Getenv("CREDENTIALS_DIRECTORY"), kubernetes.CredentialProviderDir)
 	case len(args) == 1 && (args[0] == "agent" || args[0] == "vip"):

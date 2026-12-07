@@ -23,6 +23,7 @@
       pkgs = nixpkgs.legacyPackages.${system}.extend chalkos.overlays.default;
       chalkos-k8s = pkgs.callPackage ./nix/packages/chalkos-k8s.nix { };
       chalkos-k8s-hooks = pkgs.callPackage ./nix/packages/chalkos-k8s-hooks.nix { };
+      chalkos-k8s-registry = pkgs.callPackage ./nix/packages/chalkos-k8s-registry.nix { };
       inherit (pkgs) lib;
       releases = import ./modules/k8s/releases.nix;
       minors = lib.attrNames releases;
@@ -70,7 +71,7 @@
         images
         // kubelets
         // {
-          inherit chalkos-k8s chalkos-k8s-hooks;
+          inherit chalkos-k8s chalkos-k8s-hooks chalkos-k8s-registry;
           # Every release's kubelet: nix build .#kubelet-releases.
           kubelet-releases = pkgs.linkFarm "kubelet-releases" (
             lib.mapAttrsToList (name: path: { inherit name path; }) kubelets
@@ -120,11 +121,15 @@
       };
 
       # The checks that boot a VM and the end-to-end checks, which nix flake check leaves out and
-      # CI's labels select: nix build .#vmChecks.node or nix build .#e2e.cluster.
+      # CI's labels select: nix build .#vmChecks.node, .#vmChecks.registry or .#e2e.cluster.
       legacyPackages.${system} = {
         vmChecks.node = import ./nix/checks/node {
           inherit pkgs lib chalkos-k8s;
           nixos = self.nixosConfigurations.${imageName newest "kvm"};
+          images = kubernetesImages;
+        };
+        vmChecks.registry = import ./nix/checks/registry {
+          inherit pkgs lib chalkos-k8s;
           images = kubernetesImages;
         };
         e2e = import ./nix/e2e.nix {

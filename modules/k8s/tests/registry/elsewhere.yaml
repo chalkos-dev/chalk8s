@@ -1,5 +1,5 @@
 # A control plane whose static addresses no endpoint names.
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Node
 metadata: {name: default}
 spec:
@@ -12,7 +12,7 @@ spec:
   match: {name: eth0}
   network: {address: [192.0.2.13/24, "fd00::13/64"]}
 ---
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: ClusterRegistry
 metadata: {name: cluster}
 spec:
