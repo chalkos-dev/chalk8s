@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.3.0...v0.4.0) (2026-12-07)
+
+
+### Features
+
+* status and etcd operations ([#18](https://github.com/chalkos-dev/chalkos-k8s/issues/18)) ([5709bd9](https://github.com/chalkos-dev/chalkos-k8s/commit/5709bd944e816fe418b5fc3d60a712cc4a5b63e3))
+* the rollout ([#20](https://github.com/chalkos-dev/chalkos-k8s/issues/20)) ([e87758b](https://github.com/chalkos-dev/chalkos-k8s/commit/e87758b4f2a00a01d7d34342074f46e3a053fc29))
+* the rollout's hooks ([#19](https://github.com/chalkos-dev/chalkos-k8s/issues/19)) ([4e7bc75](https://github.com/chalkos-dev/chalkos-k8s/commit/4e7bc75315b3e525f7d19d572b89938b20048d45))
+
 ## [0.3.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.2.0...v0.3.0) (2026-12-07)
 
 
