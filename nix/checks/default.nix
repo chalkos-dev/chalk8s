@@ -62,8 +62,8 @@
         for input in chalkos chalkos-router; do
           want=$(grep -oP "github.com/chalkos-dev/$input \Kv\S+" go.mod || true)
           [ -n "$want" ] || continue
-          rev=$(jq -r ".nodes.$input.locked.rev" flake.lock)
-          ref=$(jq -r ".nodes.$input.original.ref // .nodes.$input.original.rev" flake.lock)
+          rev=$(jq -r --arg i "$input" '.nodes[$i].locked.rev' flake.lock)
+          ref=$(jq -r --arg i "$input" '.nodes[$i].original.ref // .nodes[$i].original.rev' flake.lock)
           case $want in
             *-*-*) [ "''${rev:0:12}" = "''${want##*-}" ] ;;
             *) [ "$ref" = "$want" ] ;;
