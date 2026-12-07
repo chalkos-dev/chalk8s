@@ -74,8 +74,8 @@
       # nix build .#nixosConfigurations.k8s-1-37-kvm.config.system.build.chalkosSchemas
       nixosConfigurations = chalkos.lib.nixosOf images;
 
-      # nix flake check: the tests of the newest minor's KVM image, which every image shares, and
-      # the lint.
+      # nix flake check: the tests of the newest minor's KVM image, which every image shares, the
+      # lint and the features' evaluation.
       checks.${system} = {
         ${imageName newest "kvm"} = (chalkos.lib.testsOf images).${imageName newest "kvm"};
       }
@@ -83,6 +83,10 @@
         inherit pkgs chalk8s;
         inherit (self) outPath;
         schemas = self.nixosConfigurations.${imageName newest "kvm"}.config.system.build.chalkosSchemas;
+      }
+      // import ./nix/checks/features.nix {
+        inherit pkgs chalkos;
+        k8s = self.nixosModules.k8s;
       };
 
       # The images a release publishes, as nix/release.nix describes them.

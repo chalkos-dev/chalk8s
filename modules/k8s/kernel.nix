@@ -1,10 +1,8 @@
-# The kernel modules of images that run Kubernetes beyond the base groups every image carries,
-# which hold netfilter, bridges, queueing disciplines, overlayfs and the tunnels and virtual
-# devices of the pod networks: SCTP, for SCTP services, and Open vSwitch, for the pod networks
-# that run on it. The groups are declared on every image, so an image without Kubernetes may add
-# them.
+# The kernel modules of Kubernetes images beyond the base groups every image carries, which hold
+# netfilter, bridges, queueing disciplines, overlayfs and the tunnels and virtual devices of the
+# pod networks: SCTP, for SCTP services, and Open vSwitch, for the pod networks that run on it.
+# The features add the groups of their own: kubevirt KubeVirt's, nvidia the GPUs'.
 {
-  config,
   lib,
   pkgs,
   ...
@@ -24,5 +22,11 @@
       "drivers/vfio"
       "drivers/uio"
     ];
-  chalkos.kernel.moduleGroups = lib.mkIf config.chalkos.kubernetes.enable [ "kubernetes" ];
+  # GPUs, accelerators and their display drivers, which the nvidia feature adds.
+  chalkos.kernel.groups.gpu.directories = [
+    "drivers/gpu"
+    "drivers/accel"
+    "drivers/video"
+  ];
+  chalkos.kernel.moduleGroups = [ "kubernetes" ];
 }

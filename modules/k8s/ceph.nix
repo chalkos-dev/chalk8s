@@ -3,19 +3,17 @@
 # encrypted or metadata devices.
 {
   config,
-  kubernetesLib,
   lib,
   ...
 }:
-let
-  k = config.chalkos.kubernetes;
-in
 {
-  options.chalkos.kubernetes = kubernetesLib.feature "ceph" {
-    carries = "the `rbd`, `ceph` and `nbd` kernel modules, loaded at boot, and LVM for Rook's OSDs";
+  options.chalk8s.ceph.enable = lib.mkOption {
+    type = lib.types.bool;
+    default = true;
+    description = "Whether the image carries what Ceph CSI and Rook need of the host: the `rbd`, `ceph` and `nbd` kernel modules, loaded at boot, and LVM for Rook's OSDs.";
   };
 
-  config = lib.mkIf (k.enable && k.ceph.enable) {
+  config = lib.mkIf config.chalk8s.ceph.enable {
     boot.kernelModules = [
       "rbd"
       "ceph"

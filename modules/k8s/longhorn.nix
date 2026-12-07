@@ -5,13 +5,11 @@
 # Python scripts of the originals, which the copies do not reference.
 {
   config,
-  kubernetesLib,
   lib,
   pkgs,
   ...
 }:
 let
-  k = config.chalkos.kubernetes;
   # iscsiadm's database below its root, /etc/iscsi, which the read-only /etc links to VAR.
   db = "/var/lib/iscsi";
   dbDirs = [
@@ -59,12 +57,13 @@ let
   };
 in
 {
-  options.chalkos.kubernetes = kubernetesLib.feature "longhorn" {
-    carries = "what Longhorn runs on the host: iscsid and iscsiadm, the NFS client, the `iscsi_tcp` and `dm_crypt` kernel modules, loaded at boot, and links for `iscsiadm`, `fstrim`, `cryptsetup`, `dmsetup` and `mount` in `/usr/bin` and `/usr/sbin`";
+  options.chalk8s.longhorn.enable = lib.mkOption {
+    type = lib.types.bool;
     default = false;
+    description = "Whether the image carries what Longhorn runs on the host: iscsid and iscsiadm, the NFS client, the `iscsi_tcp` and `dm_crypt` kernel modules, loaded at boot, and links for `iscsiadm`, `fstrim`, `cryptsetup`, `dmsetup` and `mount` in `/usr/bin` and `/usr/sbin`.";
   };
 
-  config = lib.mkIf (k.enable && k.longhorn.enable) {
+  config = lib.mkIf config.chalk8s.longhorn.enable {
     # Longhorn's node check looks for dm_crypt as loaded; iSCSI's would load on the first login.
     boot.kernelModules = [
       "iscsi_tcp"
@@ -74,7 +73,7 @@ in
     # mount runs mount.nfs from the system path.
     environment.systemPackages = [ nfs ];
 
-    chalkos.kubernetes.hostTools = {
+    chalk8s.hostTools = {
       iscsiadm = "${iscsi}/bin/iscsiadm";
       fstrim = "${pkgs.util-linux}/bin/fstrim";
       cryptsetup = "${lib.getBin pkgs.cryptsetup}/bin/cryptsetup";

@@ -29,6 +29,7 @@ in
   imports = [
     ./kinds.nix
     ./cluster.nix
+    ./features.nix
   ];
 
   options.chalk8s = {
