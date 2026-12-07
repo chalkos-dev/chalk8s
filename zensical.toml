@@ -11,9 +11,37 @@ docs_dir = "docs"
 site_dir = "site"
 nav = [
   { "Home" = "index.md" },
+  { "Get started" = [
+    "get-started/quick-start.md",
+  ] },
   { "Operate" = [
+    "k8s/index.md",
+    "k8s/plan.md",
+    "k8s/configure.md",
+    "k8s/bootstrap.md",
+    "k8s/ha-control-plane.md",
+    "k8s/upgrade-kubernetes.md",
+    "k8s/rotate-kubernetes-cas.md",
+    "k8s/storage-and-gpu.md",
     "k8s/cluster-registry.md",
     "k8s/bgp.md",
+    "k8s/troubleshooting.md",
+  ] },
+  { "Guides" = [
+    "guides/air-gapped.md",
+    "guides/cluster-on-machines.md",
+    "guides/cluster-api.md",
+  ] },
+  { "How it works" = [
+    "how-it-works/overview.md",
+    "how-it-works/control-plane.md",
+    "how-it-works/networking.md",
+    "how-it-works/certificates.md",
+    "how-it-works/upgrades.md",
+  ] },
+  { "Reference" = [
+    "reference/kinds.md",
+    "reference/operations.md",
   ] },
 ]
 
