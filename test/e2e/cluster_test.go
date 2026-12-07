@@ -76,7 +76,7 @@ func TestKubernetesCluster(t *testing.T) {
 	for _, phase := range []struct {
 		name string
 		run  func(*testing.T)
-	}{{"bring-up", c.bringUp}, {"pods", c.pods}} {
+	}{{"bring-up", c.bringUp}, {"pods", c.pods}, {"status", c.status}} {
 		if !t.Run(phase.name, phase.run) {
 			return
 		}
@@ -249,4 +249,34 @@ func nodesReady(ctx context.Context, cs kubernetes.Interface, names ...string) e
 		}
 	}
 	return nil
+}
+
+// status checks the flavor's section of chalkctl status on both nodes, which the status hook
+// answers, and the operation etcd-members, which lists cp1 as etcd's one voter and its leader.
+func (c *kubernetesCluster) status(t *testing.T) {
+	for name, want := range map[string][]string{
+		"cp1": {"kubernetes: control plane, bootstrapped", "node ready: True", "etcd: voter, leader, cluster "},
+		"w1":  {"kubernetes: worker, joined", "node ready: True"},
+	} {
+		labtest.WaitFor(t, 3*time.Minute, "the Kubernetes status of "+name, func() error {
+			out, err := labtest.ChalkctlAt(t, nil, c.fleet, "status", name)
+			if err != nil {
+				return fmt.Errorf("%w\n%s", err, out)
+			}
+			for _, line := range want {
+				if !strings.Contains(out, line) {
+					return fmt.Errorf("no %q in\n%s", line, out)
+				}
+			}
+			if strings.Contains(out, "kubernetes unknown") || strings.Contains(out, "not running") {
+				return errors.New(out)
+			}
+			return nil
+		})
+	}
+	out, err := labtest.ChalkctlAt(t, nil, c.fleet, "k8s", "etcd-members", "--cluster", clusterName)
+	// The trail names the node the hook ran on and its message; the table lists cp1's member.
+	if err != nil || !strings.Contains(out, "etcd-members on cp1") || !strings.Contains(out, "members: 1") || strings.Count(out, "cp1") < 2 {
+		t.Errorf("etcd-members: %v\n%s", err, out)
+	}
 }

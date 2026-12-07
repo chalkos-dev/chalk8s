@@ -30,10 +30,10 @@ var errLeft = errors.New("the node left etcd; reinstall it to join the cluster a
 
 // errMemberRemoved stops the join: an operator removed the member the node started etcd with,
 // and joining again would start etcd with that member's data.
-var errMemberRemoved = errors.New("the node's etcd member was removed while joining; run chalkctl etcd leave and reinstall the node")
+var errMemberRemoved = errors.New("the node's etcd member was removed while joining; run chalkctl k8s etcd-leave and reinstall the node")
 
 // errEarlierData refuses a fresh join: etcd would start with the data of another membership.
-var errEarlierData = errors.New("etcd data from an earlier membership is present on VAR; run chalkctl etcd leave and reinstall the node")
+var errEarlierData = errors.New("etcd data from an earlier membership is present on VAR; run chalkctl k8s etcd-leave and reinstall the node")
 
 // waitingError means the cluster to join is not there yet.
 type waitingError struct{ err error }
@@ -222,7 +222,7 @@ func (k *side) joinOnce(ctx context.Context) error {
 		if name == "" {
 			name = fmt.Sprintf("%x", stale.Member.ID)
 		}
-		k.setJoinStep(fmt.Sprintf("%v; remove it with chalkctl etcd remove-member %s", err, name))
+		k.setJoinStep(fmt.Sprintf("%v; remove it with chalkctl k8s etcd-remove-member --member %s", err, name))
 		return err
 	}
 	if err != nil {

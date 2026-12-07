@@ -53,6 +53,10 @@ func (h *Hooks) Handlers() []hook.Handler {
 		hook.Read("facts", h.facts),
 		hook.Read("node-health", h.nodeHealth),
 		hook.Write("bootstrap", h.bootstrap, hook.Timeout(bootstrapTimeout)),
+		hook.Read("status", h.status),
+		hook.Read("etcd-members", h.etcdMembers, hook.Reasons(agent.Reasons...)),
+		hook.Write("etcd-leave", h.etcdLeave, hook.Timeout(leaveTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Write("etcd-remove-member", h.etcdRemoveMember, hook.Reasons(agent.Reasons...)),
 	}
 }
 
@@ -65,7 +69,7 @@ const bootstrapTimeout = 10 * time.Minute
 // facts answers the node's facts, which the descriptor reads as node.status.k8s.
 func (h *Hooks) facts(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[agent.Facts] {
 	var f agent.Facts
-	if err := agent.Ask(ctx, h.o.Socket, http.MethodGet, "/facts", &f); err != nil {
+	if err := agent.Ask(ctx, h.o.Socket, http.MethodGet, "/facts", nil, &f); err != nil {
 		return hook.Retry[agent.Facts](agentRetry, "the agent does not answer: %v", err)
 	}
 	return hook.OK(f, "%s", f.Phase)
@@ -76,7 +80,7 @@ func (h *Hooks) facts(ctx context.Context, _ hook.Call, _ hook.None) hook.Result
 // while it is not healthy yet or the agent does not answer.
 func (h *Hooks) nodeHealth(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
 	var a agent.HealthAnswer
-	if err := agent.Ask(ctx, h.o.Socket, http.MethodGet, "/health", &a); err != nil {
+	if err := agent.Ask(ctx, h.o.Socket, http.MethodGet, "/health", nil, &a); err != nil {
 		return hook.Retry[hook.None](agentRetry, "the agent does not answer: %v", err)
 	}
 	if a.Problem != "" {
@@ -91,7 +95,7 @@ func (h *Hooks) nodeHealth(ctx context.Context, _ hook.Call, _ hook.None) hook.R
 // bootstrap yet, as one whose preparation has not finished, answers RETRY.
 func (h *Hooks) bootstrap(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[agent.BootstrapAnswer] {
 	var b agent.BootstrapAnswer
-	if err := agent.Ask(ctx, h.o.Socket, http.MethodPost, "/bootstrap", &b); err != nil {
+	if err := agent.Ask(ctx, h.o.Socket, http.MethodPost, "/bootstrap", nil, &b); err != nil {
 		return hook.Retry[agent.BootstrapAnswer](agentRetry, "%v", err)
 	}
 	if b.Already {

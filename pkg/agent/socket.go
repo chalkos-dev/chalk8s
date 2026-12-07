@@ -1,15 +1,18 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"time"
 
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
 )
 
@@ -52,9 +55,51 @@ type BootstrapAnswer struct {
 	ClusterID string `json:"clusterId"`
 }
 
-// errorAnswer is what an endpoint answers that failed.
+// errorAnswer is what an endpoint answers that failed: the error, and the reason of a refusal.
 type errorAnswer struct {
-	Error string `json:"error"`
+	Error  string `json:"error"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// StatusAnswer is what GET /status answers: the node's Kubernetes status and, on a control plane
+// that is or becomes an etcd member, its part in etcd as its member says, or why it could not be
+// asked.
+type StatusAnswer struct {
+	Status
+	Etcd      *EtcdFact `json:"etcd,omitempty"`
+	EtcdError string    `json:"etcdError,omitempty"`
+}
+
+// LeaveRequest is what POST /etcd/leave takes, as EtcdLeave does.
+type LeaveRequest struct {
+	ThroughOthers bool   `json:"throughOthers"`
+	Leader        string `json:"leader"`
+}
+
+// RemoveMemberRequest is what POST /etcd/remove-member takes, as EtcdRemoveMember does.
+type RemoveMemberRequest struct {
+	Member       string `json:"member"`
+	IgnoreQuorum bool   `json:"ignoreQuorum"`
+	Leader       string `json:"leader"`
+}
+
+// Report is the node's Kubernetes status now, with its part in etcd on a control plane that is
+// or becomes a member.
+func (a *Agent) Report(ctx context.Context) (StatusAnswer, error) {
+	k := a.k
+	st, err := k.status(ctx)
+	if err != nil {
+		return StatusAnswer{}, err
+	}
+	s := StatusAnswer{Status: *st}
+	if st.Kind == k8s.KindControlPlane && (st.Phase == PhaseBootstrapped || st.Phase == PhaseJoining) {
+		if e, err := k.etcdFact(ctx); err != nil {
+			s.EtcdError = err.Error()
+		} else {
+			s.Etcd = &e
+		}
+	}
+	return s, nil
 }
 
 // bootstrap bootstraps the node, or tells it is a member already, and gives its cluster's ID.
@@ -77,8 +122,10 @@ func (a *Agent) bootstrap(ctx context.Context) (BootstrapAnswer, error) {
 }
 
 // Serve answers the hooks on the Unix socket path until ctx ends: GET /busy, why a delivery should
-// wait; GET /facts, the node's facts; GET /health, the node's health; POST /bootstrap, the
-// bootstrap of the node. The socket is readable by root alone, as the hooks run.
+// wait; GET /facts, the node's facts; GET /health, the node's health; GET /status, its status;
+// GET /etcd/members, its etcd cluster's members; POST /bootstrap, the bootstrap of the node;
+// POST /etcd/leave, its leave of etcd; POST /etcd/remove-member, the removal of another member.
+// The socket is readable by root alone, as the hooks run.
 func (a *Agent) Serve(ctx context.Context, path string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -111,6 +158,31 @@ func (a *Agent) Serve(ctx context.Context, path string) error {
 		b, err := a.bootstrap(r.Context())
 		answer(w, b, err)
 	})
+	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
+		s, err := a.Report(r.Context())
+		answer(w, s, err)
+	})
+	mux.HandleFunc("GET /etcd/members", func(w http.ResponseWriter, r *http.Request) {
+		m, err := a.EtcdMembers(r.Context())
+		answer(w, m, err)
+	})
+	mux.HandleFunc("POST /etcd/leave", func(w http.ResponseWriter, r *http.Request) {
+		var req LeaveRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			answer(w, nil, err)
+			return
+		}
+		answer(w, struct{}{}, a.EtcdLeave(r.Context(), req.ThroughOthers, req.Leader))
+	})
+	mux.HandleFunc("POST /etcd/remove-member", func(w http.ResponseWriter, r *http.Request) {
+		var req RemoveMemberRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			answer(w, nil, err)
+			return
+		}
+		m, err := a.EtcdRemoveMember(r.Context(), req.Member, req.IgnoreQuorum, req.Leader)
+		answer(w, m, err)
+	})
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()
@@ -122,10 +194,13 @@ func (a *Agent) Serve(ctx context.Context, path string) error {
 	return nil
 }
 
-// answer writes v as JSON, or err with status 500.
+// answer writes v as JSON, a refusal with status 409, or another err with status 500.
 func answer(w http.ResponseWriter, v any, err error) {
 	w.Header().Set("Content-Type", "application/json")
-	if err != nil {
+	if r, ok := errors.AsType[*Refusal](err); ok {
+		w.WriteHeader(http.StatusConflict)
+		v = errorAnswer{Error: r.Message, Reason: r.Reason}
+	} else if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		v = errorAnswer{Error: err.Error()}
 	}
@@ -133,15 +208,24 @@ func answer(w http.ResponseWriter, v any, err error) {
 }
 
 // Ask calls the agent at the socket path with the method on the endpoint, such as GET /facts,
-// and decodes its answer into out. An endpoint that failed is an error with the agent's words.
-func Ask(ctx context.Context, path, method, endpoint string, out any) error {
+// with in as the request's JSON body unless it is nil, and decodes its answer into out. An
+// endpoint that failed is an error with the agent's words, a *Refusal when the agent refused.
+func Ask(ctx context.Context, path, method, endpoint string, in, out any) error {
 	client := &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, "unix", path)
 		},
 	}}
-	req, err := http.NewRequestWithContext(ctx, method, "http://agent"+endpoint, nil)
+	var body io.Reader
+	if in != nil {
+		data, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://agent"+endpoint, body)
 	if err != nil {
 		return err
 	}
@@ -152,8 +236,11 @@ func Ask(ctx context.Context, path, method, endpoint string, out any) error {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		var e errorAnswer
-		if err := json.NewDecoder(resp.Body).Decode(&e); err != nil || e.Error == "" {
+		switch err := json.NewDecoder(resp.Body).Decode(&e); {
+		case err != nil || e.Error == "":
 			return fmt.Errorf("the agent answers %s", resp.Status)
+		case e.Reason != "":
+			return &Refusal{Reason: e.Reason, Message: e.Error}
 		}
 		return errors.New(e.Error)
 	}
@@ -164,6 +251,6 @@ func Ask(ctx context.Context, path, method, endpoint string, out any) error {
 // waiting.
 func AskBusy(ctx context.Context, path string) (string, error) {
 	var b busyAnswer
-	err := Ask(ctx, path, http.MethodGet, "/busy", &b)
+	err := Ask(ctx, path, http.MethodGet, "/busy", nil, &b)
 	return b.Busy, err
 }
