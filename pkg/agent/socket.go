@@ -10,11 +10,11 @@ import (
 	"os"
 	"time"
 
-	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
+	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
 )
 
 // Socket is where the agent answers the flavor's hooks, which ask it what only it knows.
-const Socket = "/run/chalk8s/agent.sock"
+const Socket = "/run/k8s/agent.sock"
 
 // Busy says why a delivery should wait, or "" when none needs to: while the join adds the node's
 // etcd member and promotes it, a delivery that restarts the agent would leave a learner behind.

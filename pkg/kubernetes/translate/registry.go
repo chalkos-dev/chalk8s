@@ -3,7 +3,7 @@ package translate
 import (
 	"fmt"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/clusterregistry"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/clusterregistry"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 

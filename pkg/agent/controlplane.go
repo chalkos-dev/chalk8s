@@ -12,12 +12,12 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/addons"
-	kapply "github.com/chalkos-dev/chalk8s/pkg/kubernetes/apply"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/etcd"
-	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/translate"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/addons"
+	kapply "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/apply"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd"
+	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/translate"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/renewal"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )

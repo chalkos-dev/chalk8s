@@ -10,7 +10,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/manifests"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/manifests"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 

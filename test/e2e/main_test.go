@@ -1,7 +1,7 @@
-// Package e2e holds chalk8s's end-to-end tests, which boot the k8s image in chalklab VMs through
-// chalkos's harness, pkg/lab/labtest. chalkos.lib.e2eCheck runs them in the flake's checks with
-// the variables the harness reads, CHALK8S_IMAGE_DIR, the image, and CHALKLAB_K8S_IMAGES, the
-// container images the test's registry serves.
+// Package e2e holds chalkos-k8s's end-to-end tests, which boot the k8s image in chalklab VMs
+// through chalkos's harness, pkg/lab/labtest. chalkos.lib.e2eCheck runs them in the flake's checks
+// with the variables the harness reads, CHALKOS_K8S_IMAGE_DIR, the image, and CHALKLAB_K8S_IMAGES,
+// the container images the test's registry serves.
 package e2e
 
 import (

@@ -1,12 +1,12 @@
 package pki
 
 import (
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets/k8ssecretstest"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets/k8ssecretstest"
 	"testing"
 	"time"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/chalkos-dev/chalkos/pkg/materials"

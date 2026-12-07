@@ -18,12 +18,12 @@ import (
 	"testing"
 	"time"
 
-	kubernetestest "github.com/chalkos-dev/chalk8s/pkg/agent/agenttest"
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/etcd"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/etcd/etcdtest"
-	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
-	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	kubernetestest "github.com/chalkos-dev/chalkos-k8s/pkg/agent/agenttest"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd/etcdtest"
+	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
+	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )

@@ -57,13 +57,13 @@ let
   };
 in
 {
-  options.chalk8s.longhorn.enable = lib.mkOption {
+  options.chalkos.k8s.longhorn.enable = lib.mkOption {
     type = lib.types.bool;
     default = false;
     description = "Whether the image carries what Longhorn runs on the host: iscsid and iscsiadm, the NFS client, the `iscsi_tcp` and `dm_crypt` kernel modules, loaded at boot, and links for `iscsiadm`, `fstrim`, `cryptsetup`, `dmsetup` and `mount` in `/usr/bin` and `/usr/sbin`.";
   };
 
-  config = lib.mkIf config.chalk8s.longhorn.enable {
+  config = lib.mkIf config.chalkos.k8s.longhorn.enable {
     # Longhorn's node check looks for dm_crypt as loaded; iSCSI's would load on the first login.
     boot.kernelModules = [
       "iscsi_tcp"
@@ -73,7 +73,7 @@ in
     # mount runs mount.nfs from the system path.
     environment.systemPackages = [ nfs ];
 
-    chalk8s.hostTools = {
+    chalkos.k8s.hostTools = {
       iscsiadm = "${iscsi}/bin/iscsiadm";
       fstrim = "${pkgs.util-linux}/bin/fstrim";
       cryptsetup = "${lib.getBin pkgs.cryptsetup}/bin/cryptsetup";
@@ -89,7 +89,7 @@ in
     }
     // lib.listToAttrs (map (d: lib.nameValuePair "iscsi/${d}" { source = "${db}/${d}"; }) dbDirs);
 
-    systemd.tmpfiles.settings.chalk8s-iscsi = {
+    systemd.tmpfiles.settings.k8s-iscsi = {
       ${db}.d.mode = "0700";
       # Written once: %m is the machine ID of the boot that writes it.
       ${initiatorName}.f = {

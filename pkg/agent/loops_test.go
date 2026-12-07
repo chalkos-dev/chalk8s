@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 

@@ -9,8 +9,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/manifests"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/manifests"
 )
 
 // EndpointsFromPods lists the client URLs of the etcd members not at an address in self, from the

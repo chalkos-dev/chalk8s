@@ -9,9 +9,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/etcd"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/etcd/etcdtest"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd/etcdtest"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/poll"
 )

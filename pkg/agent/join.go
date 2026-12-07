@@ -15,10 +15,10 @@ import (
 
 	"k8s.io/client-go/kubernetes"
 
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/etcd"
-	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
-	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd"
+	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
+	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 

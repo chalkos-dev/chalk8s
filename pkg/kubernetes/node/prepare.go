@@ -10,8 +10,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 

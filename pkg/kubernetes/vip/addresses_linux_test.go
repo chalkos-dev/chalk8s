@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 

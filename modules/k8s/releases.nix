@@ -1,9 +1,9 @@
 # The Kubernetes releases an image's kubelet comes from, by minor: Kubernetes's support window of
 # the three newest minors, each pinned to a patch release and the hash of its source, from which
-# kubelet.nix builds the kubelet. chalk8s builds an image of each minor. nixpkgs's own release has
-# no part in it, so a change of nixpkgs leaves the kubelet as it is. After a change of a version,
-# `nix run .#update-pins` sets the hashes, and `nix build .#kubelet-releases` builds every kubelet.
-# The newest minor comes first: Renovate's configuration takes the first for the newest.
+# kubelet.nix builds the kubelet. chalkos-k8s builds an image of each minor. nixpkgs's own release
+# has no part in it, so a change of nixpkgs leaves the kubelet as it is. After a change of a
+# version, `nix run .#update-pins` sets the hashes, and `nix build .#kubelet-releases` builds every
+# kubelet. The newest minor comes first: Renovate's configuration takes the first for the newest.
 {
   "1.37" = {
     version = "1.37.3";

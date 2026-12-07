@@ -7,7 +7,7 @@ import (
 	"net/netip"
 	"slices"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/nodeip"
 )
 
 // Node is this node as its settings describe it.
@@ -33,7 +33,7 @@ type Node struct {
 	Taints     []Taint
 }
 
-// NodeSettings are the node's Kubernetes settings, as the output chalk8s-cluster renders them to
+// NodeSettings are the node's Kubernetes settings, as the output k8s-cluster renders them to
 // NodeFile from its documents.
 type NodeSettings struct {
 	// NodeName is the node's name in the cluster, which its Node object and kubelet

@@ -17,7 +17,7 @@ let
         modules = [
           k8s
           {
-            chalk8s = {
+            chalkos.k8s = {
               longhorn.enable = true;
               nvidia.enable = true;
               kubevirt.iommu = true;
@@ -37,7 +37,7 @@ let
         modules = [
           k8s
           {
-            chalk8s = {
+            chalkos.k8s = {
               ceph.enable = false;
               kubevirt.enable = false;
             };
@@ -62,8 +62,8 @@ let
         has "nvidia"
         && lib.elem "gpu" config.chalkos.kernel.moduleGroups
         && config.chalkos.usr.links ? "local/nvidia"
-        && config.systemd.services ? chalk8s-nvidia-cdi
-        && config.chalk8s.containerd.runtimes ? nvidia;
+        && config.systemd.services ? k8s-nvidia-cdi
+        && config.chalkos.k8s.containerd.runtimes ? nvidia;
       kubernetesGroup = lib.elem "kubernetes" config.chalkos.kernel.moduleGroups;
     };
   want = {
@@ -91,5 +91,5 @@ in
     assert lib.all (n: nixos.${n}.config.system.build.toplevel.drvPath != "") (lib.attrNames want);
     assert lib.assertMsg (got == want)
       "the features add other parts than they should: got ${builtins.toJSON got}, want ${builtins.toJSON want}";
-    pkgs.runCommand "chalk8s-features" { } "touch $out";
+    pkgs.runCommand "chalkos-k8s-features" { } "touch $out";
 }

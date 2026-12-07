@@ -1,6 +1,6 @@
 // Package translate translates a node's config on an image with Kubernetes: it builds the cluster
 // from the Node, Cluster and Flannel documents and the node's Kubernetes settings from its Node,
-// Host, Network and Volume documents, which the output chalk8s-cluster renders, and reads the
+// Host, Network and Volume documents, which the output k8s-cluster renders, and reads the
 // Cluster's sandbox image and the Addon documents' objects.
 package translate
 

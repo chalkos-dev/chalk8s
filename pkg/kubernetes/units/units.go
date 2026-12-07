@@ -15,10 +15,10 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/clusterregistry"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/credprovider"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/translate"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/clusterregistry"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/credprovider"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/translate"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
@@ -38,7 +38,7 @@ const (
 
 // ControlPlaneTable is the nftables table, of the inet family, that marks the control plane's
 // ports on a control plane.
-const ControlPlaneTable = "chalk8s-controlplane"
+const ControlPlaneTable = "k8s-controlplane"
 
 // ParseMark reads a packet mark bit as nft takes it, such as 0x02000000.
 func ParseMark(s string) (string, error) {
@@ -213,7 +213,7 @@ func ContainerdConfig(runDir, file string) error {
 // RegistryCredentials writes the kubelet's credential provider files into dir from the node's
 // Registry documents below runDir, with the passwords among the unit's credentials, which systemd
 // loads into the directory credentials: the unit is granted the Registry kind. The provider is
-// this program, chalk8s credential-provider.
+// this program, chalkos-k8s credential-provider.
 func RegistryCredentials(runDir, credentials, dir string) error {
 	docs, err := slot.ReadRuntime(runDir)
 	if err != nil {

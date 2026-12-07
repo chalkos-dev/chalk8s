@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/kubetest"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/kubetest"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 

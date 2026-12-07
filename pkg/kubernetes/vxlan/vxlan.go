@@ -1,4 +1,4 @@
-// Package vxlan fills the nftables table chalk8s-vxlan, which lets the firewall accept flannel's
+// Package vxlan fills the nftables table k8s-vxlan, which lets the firewall accept flannel's
 // VXLAN only when it is sent to the node's addresses.
 //
 // The NixOS firewall drops what its own input chain does not accept, whatever other tables do, so
@@ -20,8 +20,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/nodeip"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 	"github.com/chalkos-dev/chalkos/pkg/tool"
@@ -29,14 +29,14 @@ import (
 
 const (
 	// tableName is the name of the table, of the inet family.
-	tableName = "chalk8s-vxlan"
+	tableName = "k8s-vxlan"
 	// Mark is the packet mark bit the firewall accepts VXLAN with. kube-proxy (0x4000, 0x8000)
 	// and flannel leave it alone.
 	Mark = "0x01000000"
 	// vxlanPort is flannel's VXLAN port.
 	vxlanPort = 8472
 	// lockFile serialises the runs on a node.
-	lockFile = "/run/chalk8s-vxlan-rule.lock"
+	lockFile = "/run/k8s-vxlan-rule.lock"
 )
 
 // Destination is an address of the node that takes VXLAN.

@@ -23,7 +23,7 @@ reviews:
     - path: "**/*.nix"
       instructions: >-
         NixOS modules of the Kubernetes flavor on chalkos. Kinds live in the group k8s.chalkos.dev.
-        Units, paths and options are named chalk8s.
+        Units and paths on the node are named k8s-*, and the options chalkos.k8s.*.
     - path: "modules/k8s/tests/**"
       instructions: Cases of the image tests; they hold what the schemas and rules refuse.
 chat:

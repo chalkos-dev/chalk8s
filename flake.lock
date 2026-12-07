@@ -21,13 +21,13 @@
         "type": "github"
       }
     },
-    "chalknos": {
+    "chalkos-router": {
       "inputs": {
         "chalkos": [
           "chalkos"
         ],
         "nixpkgs": [
-          "chalknos",
+          "chalkos-router",
           "chalkos",
           "nixpkgs"
         ]
@@ -36,14 +36,14 @@
         "lastModified": 1796621559,
         "narHash": "sha256-NjhJDfJoLzE4sm08sWZ6e+yZS3MvI2l29UME5AMiVyw=",
         "owner": "chalkos-dev",
-        "repo": "chalknos",
+        "repo": "chalkos-router",
         "rev": "af02b31d87ea7aa45fac3dcd7d5eb274480732c5",
         "type": "github"
       },
       "original": {
         "owner": "chalkos-dev",
         "ref": "v0.4.0",
-        "repo": "chalknos",
+        "repo": "chalkos-router",
         "type": "github"
       }
     },
@@ -166,7 +166,7 @@
     },
     "root": {
       "inputs": {
-        "chalknos": "chalknos",
+        "chalkos-router": "chalkos-router",
         "chalkos": "chalkos",
         "nixpkgs": [
           "chalkos",

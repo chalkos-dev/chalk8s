@@ -13,10 +13,10 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
-	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/vip"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
+	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/vip"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/renewal"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
@@ -158,7 +158,7 @@ type Options struct {
 	// ClusterFile is where the cluster the config gives is written; empty is k8s.ClusterFile.
 	// Tests replace it.
 	ClusterFile string
-	// NoVIP leaves the VIP election to another process, chalk8s vip, which holds the
+	// NoVIP leaves the VIP election to another process, chalkos-k8s vip, which holds the
 	// capability to add the VIPs.
 	NoVIP bool
 }

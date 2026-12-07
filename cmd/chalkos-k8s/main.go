@@ -1,18 +1,18 @@
-// chalk8s runs the k8s flavor's commands on a node:
+// chalkos-k8s runs the k8s flavor's commands on a node:
 //
-//	chalk8s render cluster IMAGEFACTS
-//	chalk8s check cluster DIR
-//	chalk8s prepare [--vxlan-rule]
-//	chalk8s vxlan-rule [FILE]
-//	chalk8s controlplane [--firewall-mark MARK]
-//	chalk8s containerd-config FILE
-//	chalk8s registry-mirrors
-//	chalk8s registry-credentials
-//	chalk8s credential-provider
-//	chalk8s agent
-//	chalk8s vip
+//	chalkos-k8s render cluster IMAGEFACTS
+//	chalkos-k8s check cluster DIR
+//	chalkos-k8s prepare [--vxlan-rule]
+//	chalkos-k8s vxlan-rule [FILE]
+//	chalkos-k8s controlplane [--firewall-mark MARK]
+//	chalkos-k8s containerd-config FILE
+//	chalkos-k8s registry-mirrors
+//	chalkos-k8s registry-credentials
+//	chalkos-k8s credential-provider
+//	chalkos-k8s agent
+//	chalkos-k8s vip
 //
-// render cluster renders the output chalk8s-cluster from the documents on standard input into the
+// render cluster renders the output k8s-cluster from the documents on standard input into the
 // directory $OUT: the cluster they give on the image whose flavor facts are IMAGEFACTS, and the
 // node's Kubernetes settings. check cluster checks what it rendered into DIR. prepare picks the
 // node's addresses and writes the kubelet's files and, on a control plane, the control plane's
@@ -39,31 +39,31 @@ import (
 	"os"
 	"time"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/credprovider"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/render"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/units"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/vxlan"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/credprovider"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/render"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/units"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/vxlan"
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
 const usage = `usage:
-  chalk8s render cluster IMAGEFACTS
-  chalk8s check cluster DIR
-  chalk8s prepare [--vxlan-rule]
-  chalk8s vxlan-rule [FILE]
-  chalk8s controlplane [--firewall-mark MARK]
-  chalk8s containerd-config FILE
-  chalk8s registry-mirrors
-  chalk8s registry-credentials
-  chalk8s credential-provider
-  chalk8s agent
-  chalk8s vip`
+  chalkos-k8s render cluster IMAGEFACTS
+  chalkos-k8s check cluster DIR
+  chalkos-k8s prepare [--vxlan-rule]
+  chalkos-k8s vxlan-rule [FILE]
+  chalkos-k8s controlplane [--firewall-mark MARK]
+  chalkos-k8s containerd-config FILE
+  chalkos-k8s registry-mirrors
+  chalkos-k8s registry-credentials
+  chalkos-k8s credential-provider
+  chalkos-k8s agent
+  chalkos-k8s vip`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "chalk8s:", err)
+		fmt.Fprintln(os.Stderr, "chalkos-k8s:", err)
 		os.Exit(1)
 	}
 }

@@ -1,11 +1,11 @@
-# The cluster the node belongs to, as the units of the flavor read it: the output chalk8s-cluster
+# The cluster the node belongs to, as the units of the flavor read it: the output k8s-cluster
 # renders cluster.json, the cluster its Node, Cluster and Flannel documents give on the image, and
 # node.json, the node's Kubernetes settings from its Node, Host, Network and Volume documents.
 # A document that gives no cluster, or settings the kubelet would not start with, fails the render,
-# so the node refuses the delivery. The files are below /run/chalkos/outputs/chalk8s-cluster,
-# where chalk8s's units find them.
+# so the node refuses the delivery. The files are below /run/chalkos/outputs/k8s-cluster,
+# where chalkos-k8s's units find them.
 {
-  chalk8s,
+  chalkos-k8s,
   chalkosLib,
   config,
   ...
@@ -14,7 +14,7 @@ let
   facts = config.environment.etc."chalkos/flavor-facts.json".source;
 in
 {
-  chalkos.outputs.chalk8s-cluster = {
+  chalkos.outputs.k8s-cluster = {
     inputs = [
       "Node"
       "Cluster"
@@ -25,13 +25,13 @@ in
       "Volume"
     ];
     render = [
-      "${chalk8s}/bin/chalk8s"
+      "${chalkos-k8s}/bin/chalkos-k8s"
       "render"
       "cluster"
       "${facts}"
     ];
     check = chalkosLib.check.run [
-      "${chalk8s}/bin/chalk8s"
+      "${chalkos-k8s}/bin/chalkos-k8s"
       "check"
       "cluster"
       "$OUT"

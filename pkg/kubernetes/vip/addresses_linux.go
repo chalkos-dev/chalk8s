@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
-	knode "github.com/chalkos-dev/chalk8s/pkg/kubernetes/node"
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/nodeip"
 )
 
 // announceSpacing is the time between the announcements of an added address.

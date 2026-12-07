@@ -1,8 +1,8 @@
-# chalk8s
+# chalkos-k8s
 
-chalk8s is the Kubernetes flavor of [chalkos](https://github.com/chalkos-dev/chalkos): a network OS
-built from NixOS modules, configured through chalkd's API. It runs on a stock chalkd and the stock
-modules of chalkos, as an out-of-tree flavor. Its kinds are in the API group
+chalkos-k8s is the Kubernetes flavor of [chalkos](https://github.com/chalkos-dev/chalkos): a network
+OS built from NixOS modules, configured through chalkd's API. It runs on a stock chalkd and the
+stock modules of chalkos, as an out-of-tree flavor. Its kinds are in the API group
 `k8s.chalkos.dev/v1alpha1`, and its images carry the flavor `k8s`.
 
 ## Status
@@ -14,12 +14,12 @@ The flavor is being rebuilt, one feature per pull request. This is what the repo
 | The kinds `Node`, `Cluster`, `Addon` and `Flannel`, with the rules that keep settings once a node holds Kubernetes materials | rebuilt |
 | The Kubernetes releases 1.35, 1.36 and 1.37 and their kubelet builds | rebuilt |
 | The images `k8s-<minor>-kvm` and `k8s-<minor>-metal` of each release, and their tests | rebuilt |
-| The cluster model: the output `chalk8s-cluster`, the cluster and the node's settings its documents give, rendered by `chalk8s render cluster` | rebuilt |
-| Storage and GPU features: `chalk8s.ceph`, `kubevirt` and `longhorn`, `chalk8s.nvidia` with containerd's `nvidia` handler, the kernel module groups `kubernetes`, `kubevirt` and `gpu`, and `chalk8s.hostTools` | rebuilt |
-| Node preparation: `chalk8s prepare` in `chalk8s-prepare.service` from the cluster output and the granted materials, the kubelet, the materials' declarations and shares | rebuilt |
+| The cluster model: the output `k8s-cluster`, the cluster and the node's settings its documents give, rendered by `chalkos-k8s render cluster` | rebuilt |
+| Storage and GPU features: `chalkos.k8s.ceph`, `kubevirt` and `longhorn`, `chalkos.k8s.nvidia` with containerd's `nvidia` handler, the kernel module groups `kubernetes`, `kubevirt` and `gpu`, and `chalkos.k8s.hostTools` | rebuilt |
+| Node preparation: `chalkos-k8s prepare` in `k8s-prepare.service` from the cluster output and the granted materials, the kubelet, the materials' declarations and shares | rebuilt |
 | containerd and the CNI (flannel or none), the control plane's ports and the VXLAN rule, the registry mirrors, and the kubelet's registry credentials and credential provider | rebuilt |
-| The agent: `chalk8s agent` (the control plane's loop with the add-ons and the serving-certificate approver, the control-plane certificates' renewal, the join and the bootstrap) and `chalk8s vip`, their units and grants, node certificate renewal through `renewVia` | rebuilt |
-| The delivery check: `check-delivery` of `chalk8s-hooks`, which refuses materials meant for another kind of node or another node, and waits while the agent joins etcd | rebuilt |
+| The agent: `chalkos-k8s agent` (the control plane's loop with the add-ons and the serving-certificate approver, the control-plane certificates' renewal, the join and the bootstrap) and `chalkos-k8s vip`, their units and grants, node certificate renewal through `renewVia` | rebuilt |
+| The delivery check: `check-delivery` of `chalkos-k8s-hooks`, which refuses materials meant for another kind of node or another node, and waits while the agent joins etcd | rebuilt |
 | Bring-up, status and operations, the rollout, renewals and revocation, rotations, the cluster registry, BGP | still in `frozen/` |
 
 `frozen/` holds the flavor as it was inside chalkos, at trevex/chalkos `c6cc34db`. It has a
@@ -36,13 +36,13 @@ nix flake check                # the image's tests, the Go tests and the lint
 nix run .#update-pins          # after a change of releases.nix: the hashes of the releases' sources
 ```
 
-`flake.nix` pins chalkos to a commit of its main branch and chalknos, the router flavor, to a
-release, whose FRR module chalk8s's BGP uses. `go.mod` requires the same versions once a package
-of chalk8s imports them, and the `lint` check fails when they differ.
+`flake.nix` pins chalkos to a commit of its main branch and chalkos-router, the router flavor, to a
+release, whose FRR module chalkos-k8s's BGP uses. `go.mod` requires the same versions once a package
+of chalkos-k8s imports them, and the `lint` check fails when they differ.
 
 ## Licence
 
-chalk8s is licensed under the [Apache License 2.0](LICENSE). Its images also contain third-party
+chalkos-k8s is licensed under the [Apache License 2.0](LICENSE). Its images also contain third-party
 software, each component under its own licence; [NOTICE](NOTICE) says where to get their source.
 
 ## Releases

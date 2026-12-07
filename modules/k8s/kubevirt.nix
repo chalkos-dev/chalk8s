@@ -7,10 +7,10 @@
   ...
 }:
 let
-  cfg = config.chalk8s.kubevirt;
+  cfg = config.chalkos.k8s.kubevirt;
 in
 {
-  options.chalk8s.kubevirt = {
+  options.chalkos.k8s.kubevirt = {
     enable = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -23,7 +23,7 @@ in
         Whether the kernel turns the IOMMU on in passthrough mode and loads `vfio_pci` at boot, as
         KubeVirt needs to pass PCI devices through to virtual machines. AMD's IOMMU is on unless
         the kernel's command line turns it off; this adds `intel_iommu=on iommu=pt`. Only with
-        `chalk8s.kubevirt.enable`.
+        `chalkos.k8s.kubevirt.enable`.
       '';
     };
   };

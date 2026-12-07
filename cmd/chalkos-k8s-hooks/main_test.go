@@ -9,7 +9,7 @@ import (
 
 // TestMain runs the test binary as the hook program when the conformance check runs it.
 func TestMain(m *testing.M) {
-	if os.Getenv("CHALK8S_HOOKS_PROGRAM") == "1" {
+	if os.Getenv("CHALKOS_K8S_HOOKS_PROGRAM") == "1" {
 		main()
 		return
 	}
@@ -22,7 +22,7 @@ func TestMain(m *testing.M) {
 func TestConform(t *testing.T) {
 	hooktest.Conform(t, hooktest.Program{
 		Path: os.Args[0],
-		Env:  []string{"CHALK8S_HOOKS_PROGRAM=1"},
+		Env:  []string{"CHALKOS_K8S_HOOKS_PROGRAM=1"},
 		Calls: []hooktest.Call{
 			{Hook: "check-delivery", Args: map[string]any{"apiVersion": "delivery.chalkos.dev/v1", "phase": "apply", "dryRun": false,
 				"config": nil, "running": nil, "materials": nil, "trust": map[string]any{"cluster": "", "replaced": false, "osCA": ""}, "nodeCertificate": false},

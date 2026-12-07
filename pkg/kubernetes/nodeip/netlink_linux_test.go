@@ -6,7 +6,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/chalkos-dev/chalk8s/pkg/netnstest"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/netnstest"
 )
 
 func TestUsable(t *testing.T) {

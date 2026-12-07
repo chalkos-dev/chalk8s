@@ -1,4 +1,4 @@
-module github.com/chalkos-dev/chalk8s
+module github.com/chalkos-dev/chalkos-k8s
 
 go 1.27.4
 

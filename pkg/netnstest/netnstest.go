@@ -13,11 +13,11 @@ import (
 // outside one, it runs the test again in a new one, as root of it, and returns false.
 func InNamespace(t *testing.T) bool {
 	t.Helper()
-	if os.Getenv("CHALK8S_TEST_NETNS") == "1" {
+	if os.Getenv("CHALKOS_K8S_TEST_NETNS") == "1" {
 		return true
 	}
 	cmd := exec.Command(os.Args[0], "-test.run", "^"+t.Name()+"$", "-test.v")
-	cmd.Env = append(os.Environ(), "CHALK8S_TEST_NETNS=1")
+	cmd.Env = append(os.Environ(), "CHALKOS_K8S_TEST_NETNS=1")
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET,
 		UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},

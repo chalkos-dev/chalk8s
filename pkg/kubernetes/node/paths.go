@@ -4,7 +4,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 )
 
 // Paths are where the node keeps the files of its Kubernetes State; tests point them at temporary
@@ -20,7 +20,7 @@ type Paths struct {
 	Cluster string
 	// Image is the image's Kubernetes facts; it exists exactly on images with Kubernetes.
 	Image string
-	// NodeFile is the node's Kubernetes settings, which the output chalk8s-cluster renders.
+	// NodeFile is the node's Kubernetes settings, which the output k8s-cluster renders.
 	NodeFile string
 	// RunDir receives the kubelet's files, the certificates and the static pods.
 	RunDir string
@@ -35,7 +35,7 @@ type Paths struct {
 // DefaultPaths are the paths on a node.
 func DefaultPaths() Paths {
 	return Paths{
-		StateDir:    "/var/lib/chalk8s",
+		StateDir:    "/var/lib/k8s",
 		Credentials: os.Getenv("CREDENTIALS_DIRECTORY"),
 		Cluster:     kubernetes.ClusterFile,
 		Image:       kubernetes.ImageFile,

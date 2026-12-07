@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	kubernetestest "github.com/chalkos-dev/chalk8s/pkg/agent/agenttest"
-	k8s "github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	kubernetestest "github.com/chalkos-dev/chalkos-k8s/pkg/agent/agenttest"
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 )
 
 // apiClientLab is a bootstrapped control plane that reaches its API server with chalkd's own
