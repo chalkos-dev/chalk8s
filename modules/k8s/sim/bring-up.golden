@@ -1,9 +1,12 @@
 bootstrap lab on cp-1
+  keys      cp-1: ca, encryptionKey, etcdCA, frontProxyCA, kubeletServingCA, nodeCA, serviceAccountKey
   materials cp-1
   bootstrap on cp-1: OK ""
   store     lab initialized, cluster ID 8f3a1c62d0e94b17
+  keys      cp-2: ca, encryptionKey, etcdCA, frontProxyCA, kubeletServingCA, nodeCA, serviceAccountKey
   materials cp-2
 join cp-2: joined
+  keys      w-1: none
   materials w-1
 join w-1: joined
 bring-up done
