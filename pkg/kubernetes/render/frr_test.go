@@ -1,24 +1,87 @@
-package main
+package render
 
 import (
-	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// kubernetesInput is the input of the output bgp for the node k1 with the documents by kind.
-func kubernetesInput(t *testing.T, docs map[string]any) string {
+// kubernetesInput is the input of the output k8s-frr for the node k1 with the documents by kind,
+// each of k8s.chalkos.dev.
+func kubernetesInput(t *testing.T, docs map[string]any) Input {
 	t.Helper()
-	input, err := json.Marshal(map[string]any{"node": map[string]any{"name": "k1"}, "documents": docs})
-	if err != nil {
-		t.Fatal(err)
+	in := Input{Node: "k1"}
+	for kind, list := range docs {
+		for _, d := range list.([]any) {
+			obj := d.(map[string]any)
+			obj["apiVersion"], obj["kind"] = "k8s.chalkos.dev/v1alpha1", kind
+			in.Documents = append(in.Documents, config.FromObject(obj))
+		}
 	}
-	return string(input)
+	config.SortDocuments(in.Documents)
+	return in
 }
 
 // doc is a document of the kind's spec, with its schema's defaults as chalkd fills them in.
 func doc(name string, spec map[string]any) map[string]any {
 	return map[string]any{"metadata": map[string]any{"name": name}, "spec": spec}
+}
+
+// renderInto runs the renderer of args, frr or bfd with its mark, into a new directory, which it
+// returns.
+func renderInto(t *testing.T, args []string, in Input) (string, error) {
+	t.Helper()
+	out := t.TempDir()
+	if args[0] == "frr" {
+		return out, FRR(in, out)
+	}
+	return out, BFD(in, args[1], out)
+}
+
+// renderedFiles are the files the renderer writes, each after a line # <name>, in name order.
+func renderedFiles(t *testing.T, args []string, in Input) string {
+	t.Helper()
+	out, err := renderInto(t, args, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	for _, e := range entries {
+		data, err := os.ReadFile(filepath.Join(out, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.WriteString("# " + e.Name() + "\n" + string(data))
+	}
+	return b.String()
+}
+
+// renderedFile is the file of that name the renderer writes.
+func renderedFile(t *testing.T, args []string, in Input, name string) string {
+	t.Helper()
+	out, err := renderInto(t, args, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(out, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// renderFRR is the error of rendering the output k8s-frr.
+func renderFRR(t *testing.T, in Input) error {
+	t.Helper()
+	_, err := renderInto(t, []string{"frr"}, in)
+	return err
 }
 
 func speaker(spec map[string]any) []any { return []any{doc("bgp", spec)} }
@@ -27,12 +90,12 @@ func speaker(spec map[string]any) []any { return []any{doc("bgp", spec)} }
 // routes in, what the node originates out, the connected routes of the export interface, and
 // router advertisements on both interfaces that offer no default router.
 func TestKubernetesFRRUnnumbered(t *testing.T) {
-	got := renderedFile(t, []string{"kubernetes-frr"}, kubernetesInput(t, map[string]any{
+	got := renderedFile(t, []string{"frr"}, kubernetesInput(t, map[string]any{
 		"BGPSpeaker": speaker(map[string]any{"asn": 65001, "routerID": "0.0.0.11", "export": map[string]any{"interfaces": []string{"node0"}}}),
 		"BGPPeer":    []any{doc("fabric", map[string]any{"asn": 65000, "address": nil, "interfaces": []string{"fabric1", "fabric0"}, "password": nil, "bfd": true, "import": "default"})},
-	}), frrFile)
-	want := `! FRR's config, rendered by chalkos-render kubernetes-frr. frr.service fills in the passwords, and
-! chalkos-frr-reload applies the changes.
+	}), "frr.conf")
+	want := `! FRR's config, rendered by chalkos-k8s render frr. frr.service fills in the passwords, and
+! chalkos-router-frr reload applies the changes.
 frr defaults traditional
 hostname k1
 log syslog informational
@@ -105,7 +168,7 @@ end
 // extended next hops; a password is a placeholder; a speaker without a router ID takes the Node's
 // first IPv4 address.
 func TestKubernetesFRRAddresses(t *testing.T) {
-	got := renderedFile(t, []string{"kubernetes-frr"}, kubernetesInput(t, map[string]any{
+	got := renderedFile(t, []string{"frr"}, kubernetesInput(t, map[string]any{
 		"Node":       []any{doc("default", map[string]any{"nodeIP": map[string]any{"addresses": []string{"2001:db8::11", "192.0.2.11"}}})},
 		"BGPSpeaker": speaker(map[string]any{"asn": 65001, "routerID": nil, "export": map[string]any{"interfaces": []string{"eth0"}}}),
 		"BGPPeer": []any{
@@ -113,16 +176,16 @@ func TestKubernetesFRRAddresses(t *testing.T) {
 			doc("tor-v6", map[string]any{"asn": 65000, "address": "2001:db8::1", "interfaces": []string{"eth0"}, "password": map[string]any{"secretRef": map[string]any{"name": "bgp", "key": "password"}}, "bfd": true, "import": "default"}),
 			doc("tor-b", map[string]any{"asn": 65002, "address": "2001:db8::2", "interfaces": nil, "password": nil, "bfd": true, "import": "default"}),
 		},
-	}), frrFile)
+	}), "frr.conf")
 	for _, want := range []string{
 		"exit\n!\ninterface eth0\n ipv6 nd ra-lifetime 0\nexit\n!\nrouter bgp 65001\n",
 		" bgp router-id 192.0.2.11\n",
 		" neighbor peer-tor-v4 remote-as 65000\n neighbor peer-tor-v4 disable-connected-check\n neighbor peer-tor-v4 timers connect 10\n neighbor 192.0.2.1 peer-group peer-tor-v4\n",
 		" neighbor peer-tor-v6 password @secret_bgp.password@\n neighbor peer-tor-v6 bfd\n neighbor peer-tor-v6 disable-connected-check\n neighbor peer-tor-v6 timers connect 10\n neighbor peer-tor-v6 capability extended-nexthop\n neighbor 2001:db8::1 peer-group peer-tor-v6\n neighbor 2001:db8::1 interface eth0\n",
-		" neighbor peer-tor-b disable-connected-check\n neighbor peer-tor-b timers connect 10\n neighbor 2001:db8::2 peer-group peer-tor-b\n !\n",
+		" neighbor peer-tor-b disable-connected-check\n neighbor peer-tor-b timers connect 10\n neighbor 2001:db8::2 peer-group peer-tor-b\n",
 		"  neighbor peer-tor-v4 activate\n  neighbor peer-tor-v4 route-map import-none in\n",
 		"  neighbor peer-tor-v6 activate\n  neighbor peer-tor-v6 route-map import-ipv4 in\n",
-		" address-family ipv6 unicast\n  redistribute connected route-map export\n  maximum-paths 16\n  neighbor peer-tor-v6 activate\n",
+		" address-family ipv6 unicast\n  redistribute connected route-map export\n  maximum-paths 16\n  neighbor peer-tor-b activate\n",
 		"  neighbor peer-tor-b activate\n  neighbor peer-tor-b route-map import-ipv6 in\n",
 	} {
 		if !strings.Contains(got, want) {
@@ -140,14 +203,14 @@ func TestKubernetesFRRAddresses(t *testing.T) {
 
 // An interface that sessions of several peers run on takes one interface block.
 func TestKubernetesFRRInterfacesOnce(t *testing.T) {
-	got := renderedFile(t, []string{"kubernetes-frr"}, kubernetesInput(t, map[string]any{
+	got := renderedFile(t, []string{"frr"}, kubernetesInput(t, map[string]any{
 		"BGPSpeaker": speaker(map[string]any{"asn": 65001, "routerID": "0.0.0.11", "export": map[string]any{"interfaces": []string{"node0"}}}),
 		"BGPPeer": []any{
 			doc("a", map[string]any{"asn": 65000, "address": "2001:db8::1", "interfaces": []string{"eth1"}, "password": nil, "bfd": true, "import": "default"}),
 			doc("b", map[string]any{"asn": 65000, "address": "2001:db8::2", "interfaces": []string{"eth1"}, "password": nil, "bfd": true, "import": "default"}),
 			doc("c", map[string]any{"asn": 65000, "address": nil, "interfaces": []string{"eth1", "eth0"}, "password": nil, "bfd": true, "import": "default"}),
 		},
-	}), frrFile)
+	}), "frr.conf")
 	if want := "!\ninterface eth0\n ipv6 nd ra-lifetime 0\nexit\ninterface eth1\n ipv6 nd ra-lifetime 0\nexit\n!\nrouter bgp"; !strings.Contains(got, want) || strings.Count(got, "\ninterface eth1\n") != 1 {
 		t.Errorf("frr.conf lacks:\n%s\nonce in:\n%s", want, got)
 	}
@@ -155,11 +218,11 @@ func TestKubernetesFRRInterfacesOnce(t *testing.T) {
 
 // Without a BGPSpeaker the node runs no BGP; BGPPeers without one are an internal error.
 func TestKubernetesFRRWithoutSpeaker(t *testing.T) {
-	got := renderedFile(t, []string{"kubernetes-frr"}, kubernetesInput(t, map[string]any{}), frrFile)
+	got := renderedFile(t, []string{"frr"}, kubernetesInput(t, map[string]any{}), "frr.conf")
 	if !strings.HasSuffix(got, "service integrated-vtysh-config\n!\nend\n") || strings.Contains(got, "router bgp") {
 		t.Errorf("frr.conf without a speaker:\n%s", got)
 	}
-	_, err := render(t, []string{"kubernetes-frr"}, kubernetesInput(t, map[string]any{
+	err := renderFRR(t, kubernetesInput(t, map[string]any{
 		"BGPPeer": []any{doc("fabric", map[string]any{"asn": 65000, "interfaces": []string{"eth0"}, "bfd": true, "import": "default"})},
 	}))
 	if err == nil || !strings.Contains(err.Error(), "internal error: the config holds BGPPeer documents but no BGPSpeaker") {
@@ -195,7 +258,7 @@ func TestKubernetesFRRGuards(t *testing.T) {
 		"an export glob":                 {map[string]any{"asn": 65001, "routerID": "0.0.0.11", "export": map[string]any{"interfaces": []string{"eth*"}}}, peer(nil), "fabric", "is no interface name"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := render(t, []string{"kubernetes-frr"}, kubernetesInput(t, map[string]any{
+			err := renderFRR(t, kubernetesInput(t, map[string]any{
 				"BGPSpeaker": speaker(c.speaker),
 				"BGPPeer":    []any{doc(c.name, c.peer)},
 			}))
@@ -208,21 +271,21 @@ func TestKubernetesFRRGuards(t *testing.T) {
 
 // A speaker leaves the marker FRR's units start on; a node without one gets none.
 func TestKubernetesFRRSpeakerMarker(t *testing.T) {
-	with := renderedFiles(t, []string{"kubernetes-frr"}, kubernetesInput(t, map[string]any{
+	with := renderedFiles(t, []string{"frr"}, kubernetesInput(t, map[string]any{
 		"BGPSpeaker": speaker(map[string]any{"asn": 65001, "routerID": "0.0.0.11", "export": map[string]any{"interfaces": []string{"node0"}}}),
 	}))
 	if !strings.Contains(with, "# speaker\n") {
 		t.Errorf("a speaker's output lacks the marker:\n%s", with)
 	}
-	if without := renderedFiles(t, []string{"kubernetes-frr"}, kubernetesInput(t, map[string]any{})); strings.Contains(without, "# speaker\n") {
+	if without := renderedFiles(t, []string{"frr"}, kubernetesInput(t, map[string]any{})); strings.Contains(without, "# speaker\n") {
 		t.Errorf("an output without a speaker holds the marker:\n%s", without)
 	}
 }
 
-// The BFD table marks UDP 3784 from each peer with bfd alone: by address, on its interface, or on
-// its interfaces for unnumbered sessions. Without a speaker the output holds no table.
+// The BFD table marks UDP 3784 from each peer with bfd alone, in the order of their names: by
+// address, on its interface, or on its interfaces for unnumbered sessions. Without a speaker the output holds no table.
 func TestKubernetesBFD(t *testing.T) {
-	args := []string{"kubernetes-bfd", "0x08000000"}
+	args := []string{"bfd", "0x08000000"}
 	got := renderedFiles(t, args, kubernetesInput(t, map[string]any{
 		"BGPSpeaker": speaker(map[string]any{"asn": 65001, "routerID": "0.0.0.11", "export": map[string]any{"interfaces": []string{"node0"}}}),
 		"BGPPeer": []any{
@@ -233,14 +296,14 @@ func TestKubernetesBFD(t *testing.T) {
 		},
 	}))
 	want := `# bfd.nft
-table inet chalkos-bfd
-delete table inet chalkos-bfd
-table inet chalkos-bfd {
+table inet k8s-bfd
+delete table inet k8s-bfd
+table inet k8s-bfd {
   chain input {
     type filter hook input priority filter - 1; policy accept;
     meta mark & 0x08000000 == 0x08000000 meta mark set meta mark ^ 0x08000000
-    iifname { "fabric1", "fabric0" } udp dport 3784 meta mark set meta mark | 0x08000000 comment "BGPPeer fabric"
     iifname { "eth1" } ip6 saddr 2001:db8::1 udp dport 3784 meta mark set meta mark | 0x08000000 comment "BGPPeer bound"
+    iifname { "fabric1", "fabric0" } udp dport 3784 meta mark set meta mark | 0x08000000 comment "BGPPeer fabric"
     ip saddr 192.0.2.1 udp dport 3784 meta mark set meta mark | 0x08000000 comment "BGPPeer remote"
   }
   chain clear {

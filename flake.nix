@@ -7,7 +7,7 @@
   # go.mod requires the same versions once a package of chalkos-k8s imports them; they move
   # together.
   inputs.chalkos.url = "github:chalkos-dev/chalkos/6261d3285da6312f6f59e0960f2b9f848515f708";
-  inputs.chalkos-router.url = "github:chalkos-dev/chalkos-router/v0.4.0";
+  inputs.chalkos-router.url = "github:chalkos-dev/chalkos-router/v0.6.0";
   inputs.chalkos-router.inputs.chalkos.follows = "chalkos";
   inputs.nixpkgs.follows = "chalkos/nixpkgs";
 
@@ -15,6 +15,7 @@
     {
       self,
       chalkos,
+      chalkos-router,
       nixpkgs,
       ...
     }:
@@ -65,7 +66,13 @@
       ) releases;
     in
     {
-      nixosModules.k8s = ./modules/k8s;
+      # The flavor, with chalkos-router's FRR, which its BGP runs.
+      nixosModules.k8s = {
+        imports = [
+          ./modules/k8s
+          chalkos-router.nixosModules.frr
+        ];
+      };
 
       packages.${system} =
         images
@@ -121,12 +128,17 @@
       };
 
       # The checks that boot a VM and the end-to-end checks, which nix flake check leaves out and
-      # CI's labels select: nix build .#vmChecks.node, .#vmChecks.registry or .#e2e.cluster.
+      # CI's labels select: nix build .#vmChecks.node, .#vmChecks.registry, .#vmChecks.bgp or
+      # .#e2e.cluster.
       legacyPackages.${system} = {
         vmChecks.node = import ./nix/checks/node {
           inherit pkgs lib chalkos-k8s;
           nixos = self.nixosConfigurations.${imageName newest "kvm"};
           images = kubernetesImages;
+        };
+        vmChecks.bgp = import ./nix/checks/bgp {
+          inherit pkgs lib chalkos-k8s;
+          nixos = self.nixosConfigurations.${imageName newest "kvm"};
         };
         vmChecks.registry = import ./nix/checks/registry {
           inherit pkgs lib chalkos-k8s;

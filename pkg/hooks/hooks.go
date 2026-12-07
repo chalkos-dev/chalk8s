@@ -18,6 +18,7 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/translate"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
 // Reasons of the hooks' DENIED answers.
@@ -38,6 +39,11 @@ type Options struct {
 	Socket string
 	// RegistrySocket is the cluster registry's socket; empty is clusterregistry.Socket.
 	RegistrySocket string
+	// Vtysh is FRR's vtysh, which the status asks for the BGP sessions while the file Speaker
+	// exists; empty on an image without FRR.
+	Vtysh, Speaker string
+	// Run runs vtysh; nil is tool.ExecRunner.
+	Run tool.Runner
 }
 
 // Hooks are the k8s flavor's hooks.
@@ -47,6 +53,9 @@ type Hooks struct{ o Options }
 func New(o Options) *Hooks {
 	o.Socket = cmp.Or(o.Socket, agent.Socket)
 	o.RegistrySocket = cmp.Or(o.RegistrySocket, clusterregistry.Socket)
+	if o.Run == nil {
+		o.Run = tool.ExecRunner{}
+	}
 	return &Hooks{o: o}
 }
 

@@ -1,6 +1,6 @@
 # A node with two ports on one link, each with a session bound to it, to one of the router's two
 # addresses, with a password.
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPSpeaker
 metadata: {name: bgp}
 spec:
@@ -8,7 +8,7 @@ spec:
   routerID: 0.0.0.11
   export: {interfaces: [node0]}
 ---
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPPeer
 metadata: {name: router-enp1s0}
 spec:
@@ -17,7 +17,7 @@ spec:
   interfaces: [enp1s0]
   password: {secretRef: {name: bgp, key: password}}
 ---
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPPeer
 metadata: {name: router-enp2s0}
 spec:

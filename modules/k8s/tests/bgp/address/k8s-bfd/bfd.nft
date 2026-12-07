@@ -1,6 +1,6 @@
-table inet chalkos-bfd
-delete table inet chalkos-bfd
-table inet chalkos-bfd {
+table inet k8s-bfd
+delete table inet k8s-bfd
+table inet k8s-bfd {
   chain input {
     type filter hook input priority filter - 1; policy accept;
     meta mark & 0x08000000 == 0x08000000 meta mark set meta mark ^ 0x08000000

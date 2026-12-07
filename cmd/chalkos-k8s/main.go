@@ -3,6 +3,8 @@
 //	chalkos-k8s render cluster IMAGEFACTS
 //	chalkos-k8s check cluster DIR
 //	chalkos-k8s render registry MARK
+//	chalkos-k8s render frr
+//	chalkos-k8s render bfd MARK
 //	chalkos-k8s prepare [--vxlan-rule]
 //	chalkos-k8s vxlan-rule [FILE]
 //	chalkos-k8s controlplane [--firewall-mark MARK]
@@ -17,7 +19,9 @@
 // directory $OUT: the cluster they give on the image whose flavor facts are IMAGEFACTS, and the
 // node's Kubernetes settings. check cluster checks what it rendered into DIR. render registry
 // renders the output k8s-registry the same way: on a node that serves the cluster registry, the
-// port of k8s-registry.service and the firewall table that marks it with MARK. prepare picks the
+// port of k8s-registry.service and the firewall table that marks it with MARK. render frr renders
+// the output k8s-frr, FRR's config of the node's BGPSpeaker and BGPPeers, and render bfd the
+// output k8s-bfd, the firewall table that marks the peers' BFD packets with MARK. prepare picks the
 // node's addresses and writes the kubelet's files and, on a control plane, the control plane's
 // certificates and static pods, from the cluster, the node's settings and the materials in
 // $CREDENTIALS_DIRECTORY; with --vxlan-rule it then fills the firewall's VXLAN table from them.
@@ -56,6 +60,8 @@ const usage = `usage:
   chalkos-k8s render cluster IMAGEFACTS
   chalkos-k8s check cluster DIR
   chalkos-k8s render registry MARK
+  chalkos-k8s render frr
+  chalkos-k8s render bfd MARK
   chalkos-k8s prepare [--vxlan-rule]
   chalkos-k8s vxlan-rule [FILE]
   chalkos-k8s controlplane [--firewall-mark MARK]
@@ -73,6 +79,19 @@ func main() {
 	}
 }
 
+// renderOutput renders an output from the renderer's input on standard input into $OUT.
+func renderOutput(r func(render.Input, string) error) error {
+	out := os.Getenv("OUT")
+	if out == "" {
+		return errors.New("OUT names no directory to render into")
+	}
+	in, err := render.ReadInput(os.Stdin)
+	if err != nil {
+		return err
+	}
+	return r(in, out)
+}
+
 func run(args []string) error {
 	switch {
 	case len(args) == 3 && args[0] == "render" && args[1] == "cluster":
@@ -85,20 +104,17 @@ func run(args []string) error {
 			return err
 		}
 		return render.Cluster(in, args[2], out)
-	case len(args) == 3 && args[0] == "render" && args[1] == "registry":
-		out := os.Getenv("OUT")
-		if out == "" {
-			return errors.New("OUT names no directory to render into")
-		}
+	case len(args) == 3 && args[0] == "render" && (args[1] == "registry" || args[1] == "bfd"):
 		mark, err := units.ParseMark(args[2])
 		if err != nil {
 			return err
 		}
-		in, err := render.ReadInput(os.Stdin)
-		if err != nil {
-			return err
+		if args[1] == "bfd" {
+			return renderOutput(func(in render.Input, out string) error { return render.BFD(in, mark, out) })
 		}
-		return render.Registry(in, mark, out)
+		return renderOutput(func(in render.Input, out string) error { return render.Registry(in, mark, out) })
+	case len(args) == 2 && args[0] == "render" && args[1] == "frr":
+		return renderOutput(render.FRR)
 	case len(args) == 3 && args[0] == "check" && args[1] == "cluster":
 		return render.CheckCluster(args[2])
 	case len(args) >= 1 && args[0] == "prepare" && (len(args) == 1 || len(args) == 2 && args[1] == "--vxlan-rule"):

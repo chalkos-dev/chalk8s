@@ -1,5 +1,5 @@
 # unnumbered.yaml without the BGPSpeaker.
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPPeer
 metadata: {name: fabric}
 spec:

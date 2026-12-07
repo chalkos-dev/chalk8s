@@ -18,16 +18,20 @@ import (
 const statusTimeout = agent.DefaultEtcdTimeout + 15*time.Second
 
 // status answers the node's section of chalkctl status and its tab on the console: its part in
-// its cluster, the versions it runs, its VIP, its part in etcd and its pods that do not run. An
-// agent that does not answer within the hook's budget is a problem block.
+// its cluster, the versions it runs, its VIP, its part in etcd, its pods that do not run and its
+// BGP sessions. An agent that does not answer within the hook's budget is a problem block.
 func (h *Hooks) status(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[display.Status] {
+	var st display.Status
 	var s agent.StatusAnswer
 	if err := askWithin(ctx, statusTimeout, h.o.Socket, http.MethodGet, "/status", nil, &s); err != nil {
-		return hook.OK(display.Status{Blocks: []display.Block{
-			{Line: "kubernetes: unknown: the agent does not answer: " + err.Error(), Problem: true},
-		}}, "")
+		st.Blocks = []display.Block{{Line: "kubernetes: unknown: the agent does not answer: " + err.Error(), Problem: true}}
+	} else {
+		st = StatusBlocks(s)
 	}
-	return hook.OK(StatusBlocks(s), "")
+	if b, ok := h.bgpBlock(ctx); ok {
+		st.Blocks = append(st.Blocks, b)
+	}
+	return hook.OK(st, "")
 }
 
 // StatusBlocks are the display blocks of the node's status. Each problem is a block of its own,

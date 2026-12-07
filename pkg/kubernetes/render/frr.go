@@ -1,32 +1,34 @@
-package main
+package render
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+
+	frrrender "github.com/chalkos-dev/chalkos-router/pkg/frr/render"
+
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/translate"
 )
 
-// The Kubernetes flavor's BGP, which the output bgp renders from the BGPSpeaker, BGPPeer and Node
-// documents into FRR's config.
+// The k8s flavor's BGP, which the output k8s-frr renders from the BGPSpeaker, BGPPeer and Node
+// documents into FRR's config for chalkos-router's nixosModules.frr.
 const (
-	// bgpGroupPrefix starts a BGPPeer's peer group, peer-<name>, whose password line frr.service's
-	// fill of the credentials matches.
-	bgpGroupPrefix = "peer-"
 	// bgpMaxPaths is how many equal paths to a prefix, such as a default route from two sessions,
 	// zebra installs.
 	bgpMaxPaths = 16
 	// bgpConnectRetry is the seconds between FRR's attempts to open a session.
 	bgpConnectRetry = 10
-	// speakerFile is the marker the output bgp holds when the node runs BGP, which FRR's units
+	// SpeakerFile is the marker the output k8s-frr holds when the node runs BGP, which FRR's units
 	// need to start.
-	speakerFile = "speaker"
-	// bfdFile is the firewall table of the output bfd-firewall.
-	bfdFile = "bfd.nft"
-	// bfdTable is the nftables table, of the inet family, that bfdFile loads.
-	bfdTable = "chalkos-bfd"
+	SpeakerFile = "speaker"
+	// BFDFile is the firewall table of the output k8s-bfd.
+	BFDFile = "bfd.nft"
+	// BFDTable is the nftables table, of the inet family, that BFDFile loads.
+	BFDTable = "k8s-bfd"
 )
 
 // bgpLists are the lists every speaker's frr.conf holds: the default routes an import of default
@@ -46,10 +48,8 @@ const bgpImports = "route-map import-ipv4 permit 10\n match ip address prefix-li
 
 // bgpDocument is a document of the input: its name and its spec.
 type bgpDocument[T any] struct {
-	Metadata struct {
-		Name string `json:"name"`
-	} `json:"metadata"`
-	Spec T `json:"spec"`
+	Name string
+	Spec T
 }
 
 type bgpSpeaker struct {
@@ -121,26 +121,27 @@ func bgpInternalf(format string, args ...any) error {
 	return fmt.Errorf("internal error: "+format+"; chalkd checks the config against the schemas and the rules before it renders", args...)
 }
 
-// decodeDocuments decodes the input's documents of the kind; a kind the input lacks has none.
-func decodeDocuments[T any](in map[string]any, kind string) ([]bgpDocument[T], error) {
-	data, err := json.Marshal(documents(in)[kind])
-	if err != nil {
-		return nil, err
-	}
+// decodeDocuments decodes the input's documents of the kind of k8s.chalkos.dev; a kind the input
+// lacks has none.
+func decodeDocuments[T any](in Input, kind string) ([]bgpDocument[T], error) {
 	var docs []bgpDocument[T]
-	if err := json.Unmarshal(data, &docs); err != nil {
-		return nil, fmt.Errorf("read the %s documents: %w", kind, err)
+	for _, d := range in.Documents.Of(translate.API, kind) {
+		var spec T
+		if err := d.DecodeSpec(&spec); err != nil {
+			return nil, fmt.Errorf("read %s: %w", d, err)
+		}
+		docs = append(docs, bgpDocument[T]{Name: d.Name, Spec: spec})
 	}
 	return docs, nil
 }
 
-// renderKubernetesFRR writes frr.conf to out: a BGP instance of the BGPSpeaker's AS with a peer
-// group per BGPPeer, the connected routes of the speaker's export interfaces announced to every
-// peer, and the default routes each peer's import takes. A password is a placeholder,
+// FRR writes the output k8s-frr into out: frr.conf, a BGP instance of the BGPSpeaker's AS with a
+// peer group per BGPPeer, the connected routes of the speaker's export interfaces announced to
+// every peer, and the default routes each peer's import takes. A password is a placeholder,
 // @secret_<secret>.<key>@, that frr.service fills in from its credentials. With a BGPSpeaker it
 // also writes the empty file speaker, without which FRR does not start: a node without one runs
 // no BGP.
-func renderKubernetesFRR(in map[string]any, out string) error {
+func FRR(in Input, out string) error {
 	speakers, err := decodeDocuments[bgpSpeaker](in, "BGPSpeaker")
 	if err != nil {
 		return err
@@ -153,21 +154,19 @@ func renderKubernetesFRR(in map[string]any, out string) error {
 	if err != nil {
 		return err
 	}
-	node, _ := in["node"].(map[string]any)
-	name, _ := node["name"].(string)
-	text, err := kubernetesFRRConfig(name, speakers, peers, nodes)
+	text, err := kubernetesFRRConfig(in.Node, speakers, peers, nodes)
 	if err != nil {
 		return err
 	}
-	if err := writeFile(out, frrFile, []byte(text)); err != nil || len(speakers) == 0 {
+	if err := os.WriteFile(filepath.Join(out, frrrender.File), []byte(text), 0o644); err != nil || len(speakers) == 0 {
 		return err
 	}
-	return writeFile(out, speakerFile, nil)
+	return os.WriteFile(filepath.Join(out, SpeakerFile), nil, 0o644)
 }
 
 func kubernetesFRRConfig(node string, speakers []bgpDocument[bgpSpeaker], peers []bgpDocument[bgpPeer], nodes []bgpDocument[bgpNode]) (string, error) {
 	var b strings.Builder
-	writeFRRHeader(&b, "kubernetes-frr", node)
+	frrrender.Header(&b, "chalkos-k8s render frr", node)
 	switch {
 	case len(speakers) == 0 && len(peers) > 0:
 		return "", bgpInternalf("the config holds BGPPeer documents but no BGPSpeaker")
@@ -196,7 +195,7 @@ func kubernetesFRRConfig(node string, speakers []bgpDocument[bgpSpeaker], peers 
 	b.WriteString(bgpLists)
 	for i, iface := range s.Export.Interfaces {
 		if !bgpInterface.MatchString(iface) {
-			return "", bgpInternalf("BGPSpeaker %s: the export interface %q is no interface name", speakers[0].Metadata.Name, iface)
+			return "", bgpInternalf("BGPSpeaker %s: the export interface %q is no interface name", speakers[0].Name, iface)
 		}
 		fmt.Fprintf(&b, "route-map export permit %d\n match interface %s\nexit\n", 10*(i+1), iface)
 	}
@@ -282,11 +281,11 @@ func bgpRouterID(s bgpSpeaker, nodes []bgpDocument[bgpNode]) (netip.Addr, error)
 // peer group's, its interfaces, its address and its password's Secret and key.
 func bgpSessionOf(d bgpDocument[bgpPeer]) (bgpSession, error) {
 	p := d.Spec
-	what := "BGPPeer " + d.Metadata.Name
-	if !bgpPeerName.MatchString(d.Metadata.Name) {
+	what := "BGPPeer " + d.Name
+	if !bgpPeerName.MatchString(d.Name) {
 		return bgpSession{}, bgpInternalf("%s: the name is no peer group's name", what)
 	}
-	s := bgpSession{group: bgpGroupPrefix + d.Metadata.Name, spec: p}
+	s := bgpSession{group: frrrender.PeerGroup(d.Name), spec: p}
 	for _, iface := range p.Interfaces {
 		if !bgpInterface.MatchString(iface) {
 			return bgpSession{}, bgpInternalf("%s: %q is no interface name", what, iface)
@@ -309,20 +308,20 @@ func bgpSessionOf(d bgpDocument[bgpPeer]) (bgpSession, error) {
 		return bgpSession{}, bgpInternalf("%s: import %q is neither default nor none", what, p.Import)
 	}
 	if pw := p.Password; pw != nil {
-		c, err := credentialOf(pw.SecretRef.Name, pw.SecretRef.Key)
+		placeholder, err := frrrender.Password(pw.SecretRef.Name, pw.SecretRef.Key)
 		if err != nil {
 			return bgpSession{}, bgpInternalf("%s: the password's %w", what, err)
 		}
-		s.password = c + "@"
+		s.password = placeholder
 	}
 	return s, nil
 }
 
-// renderKubernetesBFD writes bfd.nft, the table that marks BFD's single-hop control packets, UDP
+// BFD writes the output k8s-bfd into out: bfd.nft, the table that marks BFD's single-hop control packets, UDP
 // port 3784, with mark, which the NixOS firewall accepts: from each BGPPeer with bfd, by its
 // address, on its interface when it names one, or on its interfaces for unnumbered sessions.
 // Without a BGPSpeaker it writes nothing, as the node runs no FRR.
-func renderKubernetesBFD(mark string, in map[string]any, out string) error {
+func BFD(in Input, mark, out string) error {
 	speakers, err := decodeDocuments[bgpSpeaker](in, "BGPSpeaker")
 	if err != nil || len(speakers) == 0 {
 		return err
@@ -350,9 +349,9 @@ func renderKubernetesBFD(mark string, in map[string]any, out string) error {
 		case s.address.Is6():
 			match = append(match, "ip6 saddr "+s.address.String())
 		}
-		rules = append(rules, fmt.Sprintf(`%s udp dport 3784 meta mark set meta mark | %s comment "BGPPeer %s"`, strings.Join(match, " "), mark, p.Metadata.Name))
+		rules = append(rules, fmt.Sprintf(`%s udp dport 3784 meta mark set meta mark | %s comment "BGPPeer %s"`, strings.Join(match, " "), mark, p.Name))
 	}
-	return writeFile(out, bfdFile, []byte(markTable(bfdTable, mark, rules)))
+	return os.WriteFile(filepath.Join(out, BFDFile), []byte(markTable(BFDTable, mark, rules)), 0o644)
 }
 
 // markTable is the nftables table, replaced in one transaction, whose rules set mark. Its input

@@ -1,31 +1,45 @@
-# The tests of BGP on Kubernetes images: the frr.conf each config renders, with the marker of a
-# speaker, and with the firewall the table that marks BFD, the refusals of the kinds' rules, the
-# reload a new password takes and the restart of FRR a delivery that adds or removes the speaker
-# takes. firewall tells whether the image has the output bfd-firewall.
+# The tests of BGP: the frr.conf each config renders, with the marker of a speaker, and with the
+# firewall the table that marks BFD, the refusals of the kinds' rules, the reload a new password
+# takes and the restart of FRR a delivery that adds or removes the speaker takes. firewall tells
+# whether the image has the output k8s-bfd. A config of tests/bgp that holds a Node gets the
+# cluster of tests/bgp/cluster.yaml, which the output k8s-cluster renders with it.
 { firewall }:
 let
-  # A test of tests/<name>.yaml with the refusals given.
+  # The config of tests/bgp/<name>.yaml.
+  config =
+    name:
+    let
+      file = ./tests/bgp + "/${name}.yaml";
+      text = builtins.readFile file;
+    in
+    if builtins.replaceStrings [ "kind: Node\n" ] [ "" ] text != text then
+      builtins.toFile "k8s-bgp-${name}.yaml" (builtins.readFile ./tests/bgp/cluster.yaml + "---\n" + text)
+    else
+      file;
+  # A test of tests/bgp/<name>.yaml with the refusals given.
   refused = name: refusals: {
-    "kubernetes-bgp-${name}" = {
-      config = ./tests + "/${name}.yaml";
+    "k8s-bgp-${name}" = {
+      config = config name;
+      node = "r1";
       inherit refusals;
     };
   };
   unconfigured = i: what: "${i} has no Network document whose [Match] Name= names it; ${what}";
   sessions = "FRR runs sessions on interfaces the node configures";
-  # A test of tests/<name>.yaml whose output bgp renders tests/<name>/bgp and, with the firewall,
-  # whose output bfd-firewall renders tests/<name>/bfd-firewall where that exists.
+  # A test of tests/bgp/<name>.yaml whose output k8s-frr renders tests/bgp/<name>/k8s-frr and,
+  # with the firewall, whose output k8s-bfd renders tests/bgp/<name>/k8s-bfd where that exists.
   rendered = name: {
-    "kubernetes-bgp-${name}" = {
-      config = ./tests + "/${name}.yaml";
+    "k8s-bgp-${name}" = {
+      config = config name;
+      node = "r1";
       outputs = {
-        bgp = ./tests + "/${name}/bgp";
+        k8s-frr = ./tests/bgp + "/${name}/k8s-frr";
       }
       // (
         let
-          bfd = ./tests + "/${name}/bfd-firewall";
+          bfd = ./tests/bgp + "/${name}/k8s-bfd";
         in
-        if firewall && builtins.pathExists bfd then { bfd-firewall = bfd; } else { }
+        if firewall && builtins.pathExists bfd then { k8s-bfd = bfd; } else { }
       );
     };
   };
@@ -39,36 +53,40 @@ rendered "unnumbered"
 // {
   # A new password leaves frr.conf as it was, which names the credential alone, and FRR reloads to
   # load the credential anew.
-  kubernetes-bgp-new-password = {
-    before = ./tests/address-interface.yaml;
-    config = ./tests/address-interface-new-password.yaml;
-    outputs.bgp = ./tests/address-interface/bgp;
-    effects = [ "bgp" ];
+  k8s-bgp-new-password = {
+    node = "r1";
+    before = config "address-interface";
+    config = config "address-interface-new-password";
+    outputs.k8s-frr = ./tests/bgp/address-interface/k8s-frr;
+    effects = [ "k8s-frr" ];
   };
   # The first speaker restarts frr.service, which then finds the marker and starts FRR; a config
   # without one leaves no marker, and the restart stops FRR.
-  kubernetes-bgp-add-speaker = {
-    before = ./tests/unnumbered-without-speaker.yaml;
-    config = ./tests/unnumbered.yaml;
-    outputs.bgp = ./tests/unnumbered/bgp;
+  k8s-bgp-add-speaker = {
+    node = "r1";
+    before = config "unnumbered-without-speaker";
+    config = config "unnumbered";
+    outputs.k8s-frr = ./tests/bgp/unnumbered/k8s-frr;
     effects = [
-      "bgp"
-      "bgp-speaker"
+      "k8s-bgp-speaker"
+      "k8s-frr"
     ];
   };
-  kubernetes-bgp-remove-speaker = {
-    before = ./tests/unnumbered.yaml;
-    config = ./tests/unnumbered-without-speaker.yaml;
-    outputs.bgp = ./tests/none/bgp;
+  k8s-bgp-remove-speaker = {
+    node = "r1";
+    before = config "unnumbered";
+    config = config "unnumbered-without-speaker";
+    outputs.k8s-frr = ./tests/bgp/none/k8s-frr;
     effects = [
-      "bgp"
-      "bgp-speaker"
+      "k8s-bgp-speaker"
+      "k8s-frr"
     ];
   };
   # A speaker keeps its AS number.
-  kubernetes-bgp-new-asn = {
-    before = ./tests/unnumbered.yaml;
-    config = ./tests/new-asn.yaml;
+  k8s-bgp-new-asn = {
+    node = "r1";
+    before = config "unnumbered";
+    config = config "new-asn";
     refusals = [
       {
         kind = "BGPSpeaker";
@@ -79,9 +97,10 @@ rendered "unnumbered"
     ];
   };
   # A peer keeps its AS number.
-  kubernetes-bgp-new-peer-asn = {
-    before = ./tests/unnumbered.yaml;
-    config = ./tests/new-peer-asn.yaml;
+  k8s-bgp-new-peer-asn = {
+    node = "r1";
+    before = config "unnumbered";
+    config = config "new-peer-asn";
     refusals = [
       {
         kind = "BGPPeer";

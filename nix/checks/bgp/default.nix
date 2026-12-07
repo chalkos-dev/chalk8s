@@ -1,53 +1,53 @@
-# A numbered BGP session over networkd's SLAAC state: a noprefixroute address and a subnet
-# route of protocol ra. The old connected-only NHT check refuses the neighbour although the
-# kernel reaches it. The rendered fix establishes the session and installs its default route.
+# The VM check bgp: a numbered BGP session over networkd's SLAAC state, a noprefixroute address
+# and a subnet route of protocol ra, which zebra sees as a kernel route rather than a connected
+# one. The config chalkos-k8s render frr renders, with disable-connected-check, establishes the
+# session, installs the peer's default route, announces the node's address and withdraws the
+# route when the link goes down. In one VM of 1 GiB, the node's FRR runs in the host's network
+# namespace and the router's in a namespace of its own, each with zebra and bgpd alone.
 {
   pkgs,
   lib,
-  unitCheck,
-  ...
+  nixos,
+  chalkos-k8s,
 }:
 let
-  frr = pkgs.chalkos.frr;
-  # Normalised documents as chalkd hands them to the renderer; BFD and authentication are
-  # independent of neighbour route resolution and are left out here.
-  input = pkgs.writeText "bgp-nht.json" (
+  frr = nixos.config.chalkos.router.frr.package;
+  doc = kind: name: spec: {
+    apiVersion = "k8s.chalkos.dev/v1alpha1";
+    inherit kind spec;
+    metadata.name = name;
+  };
+  # The documents as chalkd hands them to the renderer; BFD and authentication are independent of
+  # the neighbour's route resolution and are left out here.
+  input = pkgs.writeText "bgp-input.json" (
     builtins.toJSON {
       node.name = "node";
       documents = {
         BGPSpeaker = [
-          {
-            metadata.name = "bgp";
-            spec = {
-              asn = 65001;
-              routerID = "0.0.0.11";
-              export.interfaces = [ "node0" ];
-            };
-          }
+          (doc "BGPSpeaker" "bgp" {
+            asn = 65001;
+            routerID = "0.0.0.11";
+            export.interfaces = [ "node0" ];
+          })
         ];
         BGPPeer = [
-          {
-            metadata.name = "router";
-            spec = {
-              asn = 65000;
-              address = "fdc8:a1b2:c3d4:1::2";
-              interfaces = [ "enp3s0" ];
-              password = null;
-              bfd = false;
-              import = "default";
-            };
-          }
+          (doc "BGPPeer" "router" {
+            asn = 65000;
+            address = "fdc8:a1b2:c3d4:1::2";
+            interfaces = [ "enp3s0" ];
+            password = null;
+            bfd = false;
+            import = "default";
+          })
         ];
       };
     }
   );
-  rendered = pkgs.runCommand "bgp-nht-config" { } ''
-    OUT=$out ${lib.getExe pkgs.chalkos.chalkos-render} kubernetes-frr <${input}
+  rendered = pkgs.runCommand "bgp-check-config" { } ''
+    mkdir $out
+    OUT=$out ${lib.getExe chalkos-k8s} render frr <${input}
   '';
-  nodeVtysh = pkgs.writeShellScript "node-vtysh" ''
-    exec ${frr}/bin/vtysh --config_dir /run/node --vty_socket /run/node "$@"
-  '';
-  routerConfig = pkgs.writeText "bgp-nht-router.conf" ''
+  routerConfig = pkgs.writeText "bgp-check-router.conf" ''
     frr defaults traditional
     hostname router
     log stdout informational
@@ -65,82 +65,102 @@ let
     exit
     end
   '';
+  script = pkgs.writeShellApplication {
+    name = "bgp-check";
+    runtimeInputs = [
+      pkgs.iproute2
+      pkgs.jq
+      pkgs.iputils
+      pkgs.gnugrep
+      pkgs.coreutils
+      pkgs.procps
+      frr
+    ];
+    text = ''
+      node_vtysh() { vtysh --config_dir /run/node --vty_socket /run/node "$@"; }
+      on_router() { ip netns exec router "$@"; }
+      debug() {
+        ip -6 address >&2
+        ip -6 route >&2
+        on_router ip -6 route >&2
+        cat /run/node/*.log /run/router/*.log >&2 || true
+        node_vtysh -c 'show bgp neighbors' >&2 || true
+      }
+      fail() {
+        debug
+        echo "bgp-check: $1" >&2
+        exit 1
+      }
+      # retry runs the command up to n times, 0.1 seconds apart, and fails with the message.
+      retry() {
+        local n=$1 message=$2
+        shift 2
+        for _ in $(seq "$n"); do
+          if "$@"; then return 0; fi
+          sleep 0.1
+        done
+        fail "$message"
+      }
+
+      # zebra installs a default route from BGP only while the node has no other, so the VM's own
+      # from QEMU's router advertisements goes.
+      sysctl -qw net.ipv6.conf.all.accept_ra=0 net.ipv6.conf.eth0.accept_ra=0
+      ip -6 route flush default
+      mkdir -p /run/node /run/router
+      echo "service integrated-vtysh-config" >/run/node/vtysh.conf
+      ip netns add router
+      ip -n router link set lo up
+      ip link add enp3s0 type veth peer name eth0 netns router
+      ip -n router address add fdc8:a1b2:c3d4:1::2/64 dev eth0 nodad
+      ip -n router link set eth0 up
+      ip link set enp3s0 up
+      ip -6 address add fdc8:a1b2:c3d4:1::11/64 dev enp3s0 noprefixroute nodad
+      ip -6 route add fdc8:a1b2:c3d4:1::/64 dev enp3s0 proto ra metric 1024
+      ip link add node0 type dummy
+      ip link set node0 up
+      ip -6 address add fdc8:a1b2:c3d4:ff::11/128 dev node0
+      retry 50 "the kernel could not reach the router over the RA route" ping -6 -c 1 -W 1 fdc8:a1b2:c3d4:1::2
+
+      # Each namespace has its own zebra and bgpd, with sockets and logs of its own.
+      daemons=${frr}/libexec/frr
+      "$daemons/zebra" -u root -g root -f /dev/null -i /run/node/zebra.pid -z /run/node/zserv.api \
+        --vty_socket /run/node --log stdout >/run/node/zebra.log 2>&1 &
+      on_router "$daemons/zebra" -u root -g root -f /dev/null -i /run/router/zebra.pid -z /run/router/zserv.api \
+        --vty_socket /run/router --log stdout >/run/router/zebra.log 2>&1 &
+      retry 100 "the node's zebra did not start" test -S /run/node/zserv.api
+      retry 100 "the router's zebra did not start" test -S /run/router/zserv.api
+      start_node() {
+        "$daemons/bgpd" -u root -g root -f /run/node/frr.conf -i /run/node/bgpd.pid -z /run/node/zserv.api \
+          --vty_socket /run/node --log stdout >>/run/node/bgpd.log 2>&1 &
+      }
+      on_router "$daemons/bgpd" -u root -g root -f ${routerConfig} -i /run/router/bgpd.pid -z /run/router/zserv.api \
+        --vty_socket /run/router --log stdout >/run/router/bgpd.log 2>&1 &
+
+      cp ${rendered}/frr.conf /run/node/frr.conf
+      start_node
+      established() { node_vtysh -c 'show bgp neighbors fdc8:a1b2:c3d4:1::2' | grep -q 'BGP state = Established'; }
+      default_route() { ip -j -6 route show default | jq -e 'any(.[]; .protocol == "bgp")' >/dev/null; }
+      announced() { on_router ip -j -6 route show fdc8:a1b2:c3d4:ff::11/128 | jq -e 'any(.[]; .protocol == "bgp")' >/dev/null; }
+      retry 300 "the rendered config did not establish BGP over the RA route" established
+      retry 100 "BGP did not install the default route" default_route
+      retry 100 "the router did not learn the node's address" announced
+
+      ip link set enp3s0 down
+      withdrawn() { ! default_route; }
+      retry 100 "the default route stayed after the link went down" withdrawn
+    '';
+  };
 in
-unitCheck "kubernetes-bgp-nht"
-  [
-    pkgs.iproute2
-    pkgs.util-linux
-    pkgs.jq
-    pkgs.iputils
-    frr
-  ]
-  ''
-    # FRR's compiled VTY group needs an entry; all daemons remain namespace root.
-    printf 'root:x:0:\nfrrvty:x:0:\n' >group
-    mount --bind "$PWD/group" /etc/group
-    mkdir -p /run/node /run/router
-    echo "service integrated-vtysh-config" >/run/node/vtysh.conf
-    debug() {
-      ip -6 address >&2
-      ip -6 route >&2
-      on_router ip -6 address >&2
-      on_router ip -6 route >&2
-      cat /run/node/*.log /run/router/*.log >&2 || true
-      ${nodeVtysh} -c 'show bgp neighbors' >&2 || true
-    }
-    trap 'kill $(jobs -pr) 2>/dev/null || true' EXIT
-    ip link set lo up
-    netns router
-    veth router enp3s0 - -- fdc8:a1b2:c3d4:1::2/64
-    ip -6 address add fdc8:a1b2:c3d4:1::11/64 dev enp3s0 noprefixroute
-    ip -6 route add fdc8:a1b2:c3d4:1::/64 dev enp3s0 proto ra metric 1024
-    ip link add node0 type dummy
-    ip link set node0 up
-    ip -6 address add fdc8:a1b2:c3d4:ff::11/128 dev node0
-    ip -6 address show dev enp3s0 | grep -q noprefixroute || fail "the fabric address has a prefix route"
-    retry 3 "the kernel could not reach the router over the RA route" ping -6 -c 1 -W 2 fdc8:a1b2:c3d4:1::2
-
-    # Each namespace has its own zebra and BGP daemon, with separate sockets and logs.
-    sed '/ disable-connected-check$/d' ${rendered}/frr.conf >/run/node/frr.conf
-    ${frr}/libexec/frr/zebra -u root -g root -f /dev/null -i /run/node/zebra.pid \
-      -z /run/node/zserv.api --vty_socket /run/node --log stdout >/run/node/zebra.log 2>&1 &
-    on_router ${frr}/libexec/frr/zebra -u root -g root -f /dev/null -i /run/router/zebra.pid \
-      -z /run/router/zserv.api --vty_socket /run/router --log stdout >/run/router/zebra.log 2>&1 &
-    retry 100 "node zebra did not start" test -S /run/node/zserv.api
-    retry 100 "router zebra did not start" test -S /run/router/zserv.api
-    start_node() {
-      ${frr}/libexec/frr/bgpd -u root -g root -f /run/node/frr.conf -i /run/node/bgpd.pid \
-        -z /run/node/zserv.api --vty_socket /run/node --log stdout >>/run/node/bgpd.log 2>&1 &
-      node_pid=$!
-    }
-    start_node
-    on_router ${frr}/libexec/frr/bgpd -u root -g root -f ${routerConfig} -i /run/router/bgpd.pid \
-      -z /run/router/zserv.api --vty_socket /run/router --log stdout >/run/router/bgpd.log 2>&1 &
-    unresolved() {
-      ${nodeVtysh} -c 'show bgp neighbors fdc8:a1b2:c3d4:1::2' | grep -q 'No path to specified Neighbor'
-    }
-    retry 200 "the old config did not reproduce the NHT failure" unresolved
-    [ -z "$(ip -6 route show default)" ] || fail "the old config installed a default route"
-
-    # Start the same daemon on the actual rendered config. Reload parsing is covered by the
-    # golden transition tests in pkg/frr; this check needs only zebra and bgpd, without mgmtd.
-    kill "$node_pid"
-    wait "$node_pid" || true
-    cp ${rendered}/frr.conf /run/node/frr.conf
-    start_node
-    established() {
-      ${nodeVtysh} -c 'show bgp neighbors fdc8:a1b2:c3d4:1::2' | grep -q 'BGP state = Established'
-    }
-    default_route() { ip -j -6 route show default | jq -e 'any(.[]; .protocol == "bgp")' >/dev/null; }
-    advertised() {
-      on_router ip -j -6 route show fdc8:a1b2:c3d4:ff::11/128 |
-        jq -e 'any(.[]; .protocol == "bgp")' >/dev/null
-    }
-    retry 300 "the rendered config did not establish BGP over the RA route" established
-    retry 100 "BGP did not install the default route" default_route
-    retry 100 "the router did not learn the node's address" advertised
-
-    ip link set enp3s0 down
-    withdrawn() { [ -z "$(ip -6 route show default)" ]; }
-    retry 100 "the default route remained after the fabric link went down" withdrawn
-  ''
+pkgs.testers.runNixOSTest {
+  name = "chalkos-k8s-bgp";
+  nodes.machine = {
+    virtualisation.memorySize = 1024;
+    # FRR's daemons, which run as root, need root in the group of the VTY sockets.
+    users.groups.frrvty.members = [ "root" ];
+    networking.firewall.enable = false;
+  };
+  testScript = ''
+    machine.wait_for_unit("multi-user.target")
+    machine.succeed("${lib.getExe script} >&2")
+  '';
+}

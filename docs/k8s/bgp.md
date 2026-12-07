@@ -6,13 +6,13 @@ description: "Announce a Kubernetes node's addresses and the routed VIP with the
 # Announce addresses with BGP
 
 This page shows how to announce a Kubernetes node's addresses to the routers of its network over
-BGP. Each node runs FRR, the Kubernetes flavor's BGP speaker. It announces the addresses of the
+BGP. Each node runs FRR, as chalkos-router's `nixosModules.frr` runs it, which the k8s flavor's images carry. It announces the addresses of the
 interfaces its config names, such as the node's own address on a dummy interface and the API's VIP
 while the node holds it, and can take the default route its peers send. Use it when the nodes sit
 on a routed fabric instead of one layer-2 segment, when a node's address should stay reachable
 over whichever of its ports works, or when the VIP runs in the `routed` mode.
 
-Images with the Kubernetes flavor carry the speaker by default. FRR does not run until the node's
+Images of the k8s flavor carry the speaker by default. FRR does not run until the node's
 config holds a `BGPSpeaker`, and the firewall opens BFD's port to the `BGPPeer`s with `bfd`
 alone.
 
@@ -20,13 +20,11 @@ alone.
 
 You need:
 
-- nodes installed with an image with the Kubernetes flavor, and their files, as
-  [Bootstrap a cluster](bootstrap.md) sets them up;
+- nodes installed with an image of the k8s flavor, and their fleet documents;
 - an AS number for the nodes, and the AS numbers and addresses of the routers they peer with;
-- routers that accept the nodes' sessions. A chalkos router does so with a `BGPPeer` of its own,
-  as [Route with BGP](../router/bgp.md) describes;
-- for a routed VIP, the `Cluster` of
-  [Run a highly available control plane](ha-control-plane.md#announce-the-vip-over-bgp).
+- routers that accept the nodes' sessions. A chalkos-router router does so with a `BGPPeer` of its
+  own, as chalkos-router's BGP guide describes;
+- for a routed VIP, a `Cluster` whose `vip.mode` is `routed`.
 
 ## Declare the node's speaker
 
@@ -35,7 +33,7 @@ interfaces whose addresses FRR announces to every peer. This node's address sits
 interface `node0`:
 
 ```yaml title="nodes/cp1.yaml"
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPSpeaker
 metadata: {name: bgp}
 spec:
@@ -84,7 +82,7 @@ Unnumbered sessions need no addresses on the links. This peer runs a session on 
 two ports:
 
 ```yaml
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPPeer
 metadata: {name: fabric}
 spec:
@@ -104,7 +102,7 @@ A peer with an address alone suits a router on a subnet of the node. This peer i
 at `fd00:300::1`:
 
 ```yaml title="nodes/k1.yaml"
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPPeer
 metadata: {name: r1}
 spec:
@@ -122,7 +120,7 @@ spec:
 `asn` is the neighbour's AS number, which the node refuses to change in place; a neighbour in
 another AS is a peer of another name. `password` names a key of a `Secret` that holds the
 sessions' TCP MD5 password, of 1 to 80 printable characters without white space.
-[Keep the services' secrets in Secret documents](../operate/secrets.md#keep-the-services-secrets-in-secret-documents)
+Keep the services' secrets in Secret documents
 shows the homelab's. `bfd`, on by default, ends a session within about a second of its link
 failing.
 `import` sets what the node takes from the neighbour: `default`, the default, takes its default
@@ -161,7 +159,7 @@ A routed VIP moves between control planes, and the speaker of the holder announc
 in each control plane's `Node`:
 
 ```yaml title="nodes/cp1.yaml"
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Node
 metadata: {name: default}
 spec:
@@ -183,7 +181,8 @@ chalkctl validate
 chalkctl config apply cp1 --secrets=secrets.age
 ```
 
-The console's Network tab lists the configured speaker's BGP sessions. Four diagnostics show
+`chalkctl status k1` lists the speaker's BGP sessions in the node's `bgp:` block, a problem
+while one is not established, as the console's tab does. Four diagnostics show
 FRR's state: `bgp-summary` the sessions, `bgp-neighbor` one session in detail, `bfd-peers` the BFD
 sessions and `bgp-route` the paths to a prefix. The output below comes from the node `k1`, which
 peers with `r1` through the peer `r1` above and announces its address and the VIP from the dummy
@@ -290,39 +289,36 @@ k1: config 2 added, 0 removed, 1 changed
 + NetDev "20-lb0"
 + Network "20-lb0"
 k1: config dd1465db… → 9a461558…
-  outputs:  bgp, networkd
-  effects:  bgp: reload frr.service (output bgp)
-            kubernetes: restart chalkos-kubernetes.service kubelet.service (rule)
+  outputs:  k8s-cluster, k8s-frr, networkd
+  effects:  k8s-frr: reload frr.service (output k8s-frr)
             networkd: reload systemd-networkd.service (output networkd)
   storage:  none
 ```
 
-The effect `bgp` reloads FRR. The kubelet restarts because `lb0`'s static address changes the
-node's addresses. The `BGPSpeaker`'s change takes FRR's reload alone.
+The effect `k8s-frr` reloads FRR; the other effects of `lb0`'s static address depend on what else
+the node runs. The `BGPSpeaker`'s change takes FRR's reload alone.
 
-The reload runs `chalkos-frr-reload`, which compares the new config with the one FRR runs and
+The reload runs `chalkos-router-frr reload`, which compares the new config with the one FRR runs and
 applies the difference in place. Sessions the change leaves alone stay up. The journal of
 `frr.service`, which `chalkctl logs k1 --unit=frr.service` shows, lists the commands it applied:
 
 ```text
 k1 systemd[1]: Reloading frr.service - FRR's config and daemons...
-k1 chalkos-frr-reload[2501]: chalkos-frr-reload: pass 1 applies:
-k1 chalkos-frr-reload[2501]: hostname k1
-k1 chalkos-frr-reload[2501]: route-map export permit 20
-k1 chalkos-frr-reload[2501]:  match interface lb0
-k1 chalkos-frr-reload[2501]: exit
-k1 chalkos-frr-reload[2501]: chalkos-frr-reload: FRR runs frr.conf
+k1 chalkos-router-frr[2501]: chalkos-router-frr: pass 1 applies:
+k1 chalkos-router-frr[2501]: route-map export permit 20
+k1 chalkos-router-frr[2501]:  match interface lb0
+k1 chalkos-router-frr[2501]: exit
+k1 chalkos-router-frr[2501]: chalkos-router-frr: FRR runs frr.conf
 k1 systemd[1]: Reloaded frr.service - FRR's config and daemons.
 ```
 
 A reload that fails fails the delivery, with the config stored, and a restart of `frr.service`
 loads the config whole.
 
-A delivery that adds the node's first `BGPSpeaker`, or removes it, takes the effect `bgp-speaker`
-too, which restarts `frr.service` in place of the reload: FRR starts with the speaker and stops
+A delivery that adds the node's first `BGPSpeaker`, or removes it, takes the effect
+`k8s-bgp-speaker` too, which restarts `frr.service` in place of the reload: FRR starts with the speaker and stops
 without it, which ends every session.
-[A delivery reloads FRR](../how-it-works/router/bgp.md#a-delivery-reloads-frr)
-explains the reload, which routers share.
+chalkos-router's guide to BGP explains the reload, which routers share.
 
 ## Fix a refused delivery
 
@@ -346,20 +342,17 @@ which ends the sessions, and then with the new number.
 
 ## Leave BGP out of an image
 
-An image whose modules set
-[`chalkos.kubernetes.bgp.enable`](../reference/image-options.md#chalkoskubernetesbgpenable) to
-`false` carries no FRR. Its nodes refuse the kinds `BGPSpeaker` and `BGPPeer`, and it has no
-outputs `bgp` and `bfd-firewall`, no effects `bgp` and `bgp-speaker`, and no diagnostics
+An image whose modules set `chalkos.k8s.bgp.enable` to `false` carries no FRR. Its nodes refuse
+the kinds `BGPSpeaker` and `BGPPeer`, and it has no outputs `k8s-frr` and `k8s-bfd`, no effects
+`k8s-frr` and `k8s-bgp-speaker`, and no diagnostics
 `bgp-summary`, `bgp-neighbor`, `bgp-route` or `bfd-peers`. Its firewall leaves BFD's port closed.
 Use such an image for nodes that need no BGP, or that run another routing daemon an extension
 adds.
-[Write a BGP extension](../guides/bgp-extension.md)
+Write a BGP extension
 builds such an image with bird in place of FRR.
 
 ## Limits
 
-- `chalkctl status` lists no Kubernetes BGP sessions. The console's Network tab and the
-  diagnostics show them.
 - The speaker announces the addresses of interfaces alone: no pod ranges, no LoadBalancer
   addresses and no routing policy beyond `import`.
 - A peer's address must be on a subnet of one of the node's interfaces: eBGP runs with a TTL of
@@ -376,9 +369,5 @@ builds such an image with bird in place of FRR.
 
 ## What next
 
-- [Run a highly available control plane](ha-control-plane.md) sets up the routed VIP.
-- [Kubernetes networking](../how-it-works/kubernetes/networking.md#the-bgp-speaker-announces-interfaces)
-  explains how the VIP moves and what FRR announces.
-- [Config kinds](../reference/kinds.md#bgpspeaker) lists every field of `BGPSpeaker` and
-  [`BGPPeer`](../reference/kinds.md#bgppeer-kubernetes).
-- [Build a home lab](../guides/home-lab.md) runs the speaker on a fabric of two ports per node.
+- [Run an air-gapped cluster with the cluster registry](cluster-registry.md) serves the cluster's
+  images from its own nodes, which BGP's routes reach.

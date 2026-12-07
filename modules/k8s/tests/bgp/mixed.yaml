@@ -1,6 +1,6 @@
 # A node with an unnumbered session on fabric0, a session bound to enp1s0 at a router's address,
 # and a session to a switch on enp2s0's subnet, which carries IPv6 alone.
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPSpeaker
 metadata: {name: bgp}
 spec:
@@ -8,14 +8,14 @@ spec:
   routerID: 0.0.0.11
   export: {interfaces: [node0]}
 ---
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPPeer
 metadata: {name: fabric}
 spec:
   asn: 65000
   interfaces: [fabric0]
 ---
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPPeer
 metadata: {name: router}
 spec:
@@ -23,7 +23,7 @@ spec:
   address: "fdc8:a1b2:c3d4:1::1"
   interfaces: [enp1s0]
 ---
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPPeer
 metadata: {name: switch}
 spec:

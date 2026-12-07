@@ -1,14 +1,16 @@
-# The kinds of BGP on Kubernetes images: the node's BGPSpeaker, which names the interfaces whose
-# addresses FRR announces, and its BGPPeers, the neighbours FRR runs sessions with.
-{ chalkosLib, lib }:
+# The kinds of BGP on k8s images: the node's BGPSpeaker, which names the interfaces whose addresses
+# FRR announces, and its BGPPeers, the neighbours FRR runs sessions with.
+{
+  chalkosLib,
+  group,
+  lib,
+}:
 let
   inherit (lib) mkOption types;
-  inherit (chalkosLib.internal) builtin;
   inherit (chalkosLib) cel;
-  inherit (chalkosLib.internal.api) groups apiVersions;
   inherit (chalkosLib.types) address secretRef;
-  # The documents of a Kubernetes kind in the delivered config, by name.
-  delivered = kind: cel.documents "config" apiVersions.kubernetes kind;
+  # The documents of a k8s kind in the delivered config, by name.
+  delivered = kind: cel.documents "config" "${group.group}/${group.version}" kind;
   # An interface's name as frr.conf writes it, unquoted: the characters of a Linux interface name,
   # 15 at most, without globs.
   interfaceName = types.strMatching "[A-Za-z0-9_.-]{1,15}";
@@ -38,7 +40,7 @@ let
   nodeIPv4 = ''cel.bind(nodes, ${delivered "Node"}, nodes.exists(n, has(nodes[n].spec.nodeIP) && has(nodes[n].spec.nodeIP.addresses) && nodes[n].spec.nodeIP.addresses != null && nodes[n].spec.nodeIP.addresses.exists(a, ip(a).family() == "ipv4")))'';
 in
 {
-  BGPSpeaker = builtin groups.kubernetes // {
+  BGPSpeaker = group // {
     description = "The node's side of its BGP sessions: its AS number, its router ID and the interfaces whose addresses FRR announces to every BGPPeer.";
     specRules = [
       {
@@ -96,7 +98,7 @@ in
     };
   };
 
-  BGPPeer = builtin groups.kubernetes // {
+  BGPPeer = group // {
     multiple = true;
     description = "A BGP neighbour of the node: its AS number, the address or interfaces of its sessions, their password and BFD, and the routes the node takes from it.";
     specRules = [

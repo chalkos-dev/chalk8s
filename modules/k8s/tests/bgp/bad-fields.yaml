@@ -1,7 +1,7 @@
 # A speaker and peers whose fields each break a rule: a router ID of 0.0.0.0, a peer with neither
 # address nor interfaces, one at a link-local address, one on an interface named like an IPv4
 # address, and one whose password's key is no credential's name.
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPSpeaker
 metadata: {name: bgp}
 spec:
@@ -9,27 +9,27 @@ spec:
   routerID: 0.0.0.0
   export: {interfaces: [node0]}
 ---
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPPeer
 metadata: {name: empty}
 spec:
   asn: 65000
 ---
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPPeer
 metadata: {name: link-local}
 spec:
   asn: 65000
   address: "fe80::1"
 ---
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPPeer
 metadata: {name: dotted}
 spec:
   asn: 65000
   interfaces: [10.0.0.1]
 ---
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPPeer
 metadata: {name: password}
 spec:

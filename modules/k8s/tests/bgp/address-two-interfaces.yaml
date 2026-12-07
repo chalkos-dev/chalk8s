@@ -1,5 +1,5 @@
 # A peer at an address on two interfaces, which FRR cannot bind one session to.
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPSpeaker
 metadata: {name: bgp}
 spec:
@@ -7,7 +7,7 @@ spec:
   routerID: 0.0.0.11
   export: {interfaces: [enp1s0]}
 ---
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPPeer
 metadata: {name: router}
 spec:
