@@ -17,7 +17,7 @@ The flavor is being rebuilt, one feature per pull request. This is what the repo
 | The cluster model: the output `chalk8s-cluster`, the cluster and the node's settings its documents give, rendered by `chalk8s render cluster` | rebuilt |
 | Storage and GPU features: `chalk8s.ceph`, `kubevirt` and `longhorn`, `chalk8s.nvidia` without containerd's `nvidia` handler, which comes with containerd, the kernel module groups `kubernetes`, `kubevirt` and `gpu`, and `chalk8s.hostTools` | rebuilt |
 | Node preparation: `chalk8s prepare` in `chalk8s-prepare.service` from the cluster output and the granted materials, the kubelet, the materials' declarations and shares | rebuilt |
-| Containerd and the CNI, containerd and the CNI, the agent, bring-up, status and operations, the rollout, renewals and revocation, rotations, the cluster registry, BGP | still in `frozen/` |
+| Containerd and the CNI, the agent, bring-up, status and operations, the rollout, renewals and revocation, rotations, the cluster registry, BGP | still in `frozen/` |
 
 `frozen/` holds the flavor as it was inside chalkos, at trevex/chalkos `c6cc34db`. It has a
 `go.mod` of its own, so the root module leaves it out, and it does not build. Each port moves the
