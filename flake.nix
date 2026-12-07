@@ -6,7 +6,7 @@
   # its Go packages of FRR's config and status serve the BGP of chalkos-k8s, on the same chalkos.
   # go.mod requires the same versions once a package of chalkos-k8s imports them; they move
   # together.
-  inputs.chalkos.url = "github:chalkos-dev/chalkos/f7279f2c3466b93d30c190790ad9905b2f21482a";
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/e3a365bb824d2253add8b98ed590970e238647d3";
   inputs.chalkos-router.url = "github:chalkos-dev/chalkos-router/v0.4.0";
   inputs.chalkos-router.inputs.chalkos.follows = "chalkos";
   inputs.nixpkgs.follows = "chalkos/nixpkgs";

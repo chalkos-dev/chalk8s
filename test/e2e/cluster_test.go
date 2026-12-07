@@ -14,12 +14,9 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
-
-	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets"
-	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
 
 // clusterLab is the metadata.name of cluster-lab.yaml, by which chalklab keys the lab's state
@@ -129,33 +126,32 @@ func (c *kubernetesCluster) bringUp(t *testing.T) {
 	}
 }
 
-// adminClient is a cluster-admin client of the API server at its forwarded port, whose
-// certificate the Kubernetes CA of the secrets file issues for this test.
+// adminClient is a cluster-admin client of the API server at its forwarded port, from the
+// kubeconfig the operation kubeconfig writes. The kubeconfig names the API server's endpoint, which
+// the host reaches only through the forwarded port.
 func (c *kubernetesCluster) adminClient(t *testing.T) kubernetes.Interface {
 	t.Helper()
-	sec, err := labtest.ReadSecrets()
+	path := filepath.Join(t.TempDir(), "kubeconfig")
+	out, err := labtest.ChalkctlAt(t, nil, c.fleet, "k8s", "kubeconfig", "--cluster", clusterName, "--user", "e2e", "--validity", "1h", "--kubeconfig", path)
+	if err != nil {
+		t.Fatalf("k8s kubeconfig: %v\n%s", err, out)
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	k, err := k8ssecrets.Of(sec, clusterName)
+	cfg, err := clientcmd.RESTConfigFromKubeConfig(data)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("the kubeconfig: %v\n%s", err, data)
 	}
-	admin, err := kpki.IssueAdmin(k.CA, "e2e", time.Hour, time.Now())
-	if err != nil {
-		t.Fatal(err)
+	if want := "https://192.168.100.11:6443"; cfg.Host != want {
+		t.Errorf("the kubeconfig's server is %s, want %s", cfg.Host, want)
 	}
-	cs, err := kubernetes.NewForConfig(&rest.Config{
-		Host: fmt.Sprintf("https://127.0.0.1:%d", c.apiPort),
-		TLSClientConfig: rest.TLSClientConfig{
-			// The API server's certificate names kubernetes, not the host's forwarded address.
-			ServerName: "kubernetes",
-			CAData:     []byte(k.CA.Certificate),
-			CertData:   []byte(admin.Certificate),
-			KeyData:    []byte(admin.Key),
-		},
-		Timeout: 30 * time.Second,
-	})
+	cfg.Host = fmt.Sprintf("https://127.0.0.1:%d", c.apiPort)
+	// The API server's certificate names kubernetes, not the host's forwarded address.
+	cfg.ServerName = "kubernetes"
+	cfg.Timeout = 30 * time.Second
+	cs, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

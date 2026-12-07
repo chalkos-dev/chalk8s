@@ -22,8 +22,8 @@ github.com/cenkalti/backoff/v5 v5.0.3 h1:ZN+IMa753KfX5hd8vVaMixjnqRZ3y8CuJKRKj1x
 github.com/cenkalti/backoff/v5 v5.0.3/go.mod h1:rkhZdG3JZukswDf7f0cwqPNk4K0sa+F97BxZthm/crw=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
-github.com/chalkos-dev/chalkos v0.19.1-0.20261207075213-f7279f2c3466 h1:5UWXUO2lYY26gJtY8yNn47JdtcPRJPhnz/o4KD+j4Ic=
-github.com/chalkos-dev/chalkos v0.19.1-0.20261207075213-f7279f2c3466/go.mod h1:OHP5mRe0exNqPbWl9f4imorEpYfaR9T9g52ypKKTTWM=
+github.com/chalkos-dev/chalkos v0.19.2-0.20261207094211-e3a365bb824d h1:yu3A1rMfR6As5jyqOERg+5dlozpDAlUpRgw52cxb76c=
+github.com/chalkos-dev/chalkos v0.19.2-0.20261207094211-e3a365bb824d/go.mod h1:OHP5mRe0exNqPbWl9f4imorEpYfaR9T9g52ypKKTTWM=
 github.com/cockroachdb/datadriven v1.0.2 h1:H9MtNqVoVhvd9nCBwOyDjUEdZCREqbIdCJD93PBm/jA=
 github.com/cockroachdb/datadriven v1.0.2/go.mod h1:a9RdTaap04u637JoCzcUoIcDmvwSUtcUFtT/C3kJlTU=
 github.com/coreos/go-semver v0.3.1 h1:yi21YpKnrx1gt5R+la8n5WgS0kCrsPp33dmEyHReZr4=

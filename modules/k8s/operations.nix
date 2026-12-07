@@ -1,5 +1,8 @@
 # The flavor's operations, chalkctl k8s <operation> (or chalkctl kubernetes <operation>), which
 # chalkctl reads from the images' descriptor:
+#   - kubeconfig writes an admin kubeconfig: chalkctl issues a client certificate of --user in the
+#     group the built-in manifests bind to cluster-admin from the cluster's Kubernetes CA, which
+#     the secrets file holds, and renders kubeconfig.tmpl with it;
 #   - etcd-members lists the members of the cluster's etcd, as the first control plane by name
 #     that answers sees them;
 #   - etcd-leave takes the control plane --node out of etcd, as before it is removed for good;
@@ -37,6 +40,53 @@ in
       "kubernetes"
     ];
     operations = {
+      kubeconfig = chalkosLib.operation {
+        help = "Write an admin kubeconfig of the cluster";
+        args = {
+          user = lib.mkOption {
+            type = lib.types.str;
+            default = "admin";
+            description = "The user the client certificate names.";
+          };
+          validity = lib.mkOption {
+            type = chalkosLib.types.duration;
+            default = "8h";
+            description = "How long the client certificate is valid.";
+          };
+        };
+        steps = [
+          (on.engine.issue {
+            name = "credential";
+            from = "ca";
+            subject = {
+              commonName = cel "args.user";
+              # pkg/kubernetes/pki's ClusterAdminGroup, which RBAC can unbind, unlike system:masters.
+              organizations = [ "chalkos:cluster-admins" ];
+            };
+            validity = cel "args.validity";
+          })
+          (on.engine.render {
+            template = ./kubeconfig.tmpl;
+            values = {
+              cluster = cel "cluster.name";
+              user = cel "args.user";
+              endpoint = cel.endpointURL "config.documents.Cluster.spec.endpoint";
+              # Every certificate the nodes accept for the CA, which keeps the file working through
+              # a rotation of the CA.
+              trust = cel "materials.ca.trust";
+              credential = cel "steps.credential";
+            };
+            output = {
+              name = "kubeconfig";
+              type = "credential";
+              file = {
+                default = "kubeconfig";
+                mode = "0600";
+              };
+            };
+          })
+        ];
+      };
       etcd-members = chalkosLib.operation {
         help = "List the members of the cluster's etcd";
         steps = [

@@ -21,6 +21,27 @@
         "type": "github"
       }
     },
+    "chalkos": {
+      "inputs": {
+        "bombon": "bombon",
+        "go-overlay": "go-overlay",
+        "nixpkgs": "nixpkgs"
+      },
+      "locked": {
+        "lastModified": 1796636531,
+        "narHash": "sha256-H5nfVPEydYfDDJb0GexQyFFAAORufdyMFI3cbWPehSY=",
+        "owner": "chalkos-dev",
+        "repo": "chalkos",
+        "rev": "e3a365bb824d2253add8b98ed590970e238647d3",
+        "type": "github"
+      },
+      "original": {
+        "owner": "chalkos-dev",
+        "repo": "chalkos",
+        "rev": "e3a365bb824d2253add8b98ed590970e238647d3",
+        "type": "github"
+      }
+    },
     "chalkos-router": {
       "inputs": {
         "chalkos": [
@@ -44,27 +65,6 @@
         "owner": "chalkos-dev",
         "ref": "v0.4.0",
         "repo": "chalkos-router",
-        "type": "github"
-      }
-    },
-    "chalkos": {
-      "inputs": {
-        "bombon": "bombon",
-        "go-overlay": "go-overlay",
-        "nixpkgs": "nixpkgs"
-      },
-      "locked": {
-        "lastModified": 1796629933,
-        "narHash": "sha256-UFJnJAnsZYx58kNMEZoMQNILlMlS9n8zOTgfR6Xim4Y=",
-        "owner": "chalkos-dev",
-        "repo": "chalkos",
-        "rev": "f7279f2c3466b93d30c190790ad9905b2f21482a",
-        "type": "github"
-      },
-      "original": {
-        "owner": "chalkos-dev",
-        "repo": "chalkos",
-        "rev": "f7279f2c3466b93d30c190790ad9905b2f21482a",
         "type": "github"
       }
     },
@@ -166,8 +166,8 @@
     },
     "root": {
       "inputs": {
-        "chalkos-router": "chalkos-router",
         "chalkos": "chalkos",
+        "chalkos-router": "chalkos-router",
         "nixpkgs": [
           "chalkos",
           "nixpkgs"
