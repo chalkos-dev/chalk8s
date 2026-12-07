@@ -220,6 +220,7 @@ func TestAgentHooks(t *testing.T) {
 		"GET /facts":      map[string]any{"kind": "controlplane", "phase": "bootstrapped", "etcd": map[string]any{"voter": true, "clusterId": "8f3a1c62d0e94b17"}},
 		"GET /health":     map[string]any{"decided": true, "problem": "the API server is not ready"},
 		"POST /bootstrap": map[string]any{"applied": 19, "clusterId": "8f3a1c62d0e94b17"},
+		"GET /status":     map[string]any{"kind": "controlplane", "phase": "bootstrapped", "nodeReady": "True", "controlPlanePods": "current", "controlPlanePodsCurrent": true},
 	})
 	r := run(t, socket, "facts")
 	if !ok(r) || r.GetFacts().AsMap()["etcd"].(map[string]any)["clusterId"] != "8f3a1c62d0e94b17" {
@@ -239,5 +240,27 @@ func TestAgentHooks(t *testing.T) {
 	failing := serveAgent(t, map[string]any{})
 	if r := run(t, failing, "bootstrap"); r.GetResult() != hookv1.RunResponse_RESULT_RETRY || r.GetMessage() != "no such endpoint" {
 		t.Errorf("bootstrap the agent refuses: %v", r)
+	}
+}
+
+// bootstrap answers RETRY until the bootstrapped node serves its cluster as the cluster's health
+// expects: its Node Ready, then its control-plane pods current and Ready.
+func TestBootstrapWaitsForTheControlPlane(t *testing.T) {
+	for status, want := range map[string]string{
+		`{"nodeReady": "False", "controlPlanePods": "kube-apiserver is not Ready"}`:   "etcd cluster 8f3a1c62d0e94b17; its Node is not Ready yet: False",
+		`{"nodeReady": "True", "controlPlanePods": "kube-apiserver is not Ready"}`:    "etcd cluster 8f3a1c62d0e94b17; its control plane is not ready yet: kube-apiserver is not Ready",
+		`{"nodeReady": "", "controlPlanePods": "", "controlPlanePodsCurrent": false}`: "etcd cluster 8f3a1c62d0e94b17; its Node is not Ready yet: unregistered",
+	} {
+		var st map[string]any
+		if err := json.Unmarshal([]byte(status), &st); err != nil {
+			t.Fatal(err)
+		}
+		socket := serveAgent(t, map[string]any{
+			"POST /bootstrap": map[string]any{"applied": 19, "clusterId": "8f3a1c62d0e94b17"},
+			"GET /status":     st,
+		})
+		if r := run(t, socket, "bootstrap"); r.GetResult() != hookv1.RunResponse_RESULT_RETRY || r.GetMessage() != want {
+			t.Errorf("bootstrap with the status %s: %v, want RETRY %q", status, r, want)
+		}
 	}
 }

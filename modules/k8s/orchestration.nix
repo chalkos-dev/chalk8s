@@ -3,10 +3,11 @@
 #
 # Bring-up: chalkctl config apply of a cluster the secrets file does not record as initialized
 # gives the first control plane by name its materials and runs bootstrap there, which initialises
-# etcd and starts the control plane; the etcd cluster's ID it answers is recorded as the cluster's.
-# The other nodes then get their materials, the control planes one at a time, each once the one
-# before became an etcd voter, as etcd adds one learner at a time, and the workers five at a time,
-# each joined once its Node is Ready. The join names no endpoints for chalkctl to check first: a
+# etcd and starts the control plane and answers once the node serves its cluster as the cluster's
+# health expects; the etcd cluster's ID it answers is recorded as the cluster's. The other nodes
+# then get their materials, the control planes one at a time, each once the one before became an
+# etcd voter with its Node Ready and its control-plane pods current, as etcd adds one learner at a
+# time, and the workers five at a time, each joined once its Node is Ready. The join names no endpoints for chalkctl to check first: a
 # joining node's agent waits for the API server itself, and chalkctl need not reach the API's
 # address, which a lab's host or an operator behind NAT does not.
 #
@@ -199,7 +200,11 @@ in
           maxParallel = 5;
         }
       ];
-      joined = cel ''role.coordinator ? node.status.k8s.etcd.voter : node.status.k8s.nodeReady == "True"'';
+      # A node counts as joined once it serves its cluster as the cluster's health expects: its Node
+      # Ready and, on a control plane, an etcd voter whose control-plane pods are current and Ready.
+      joined = cel ''
+        node.status.k8s.nodeReady == "True" &&
+          (!role.coordinator || node.status.k8s.etcd.voter && node.status.k8s.controlPlanePodsCurrent)'';
       countsForQuorum = cel "node.status.k8s.etcd.voter";
     };
   };

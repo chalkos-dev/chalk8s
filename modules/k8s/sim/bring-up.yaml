@@ -17,6 +17,7 @@ clusters:
             phase: bootstrapped
             nodeReady: "True"
             addonsApplied: true
+            controlPlanePodsCurrent: true
             etcd: {member: true, voter: true, learner: false, leader: true, clusterId: 8f3a1c62d0e94b17}
       - name: cp-2
         hookFacts:
@@ -25,6 +26,7 @@ clusters:
             phase: joined
             nodeReady: "True"
             addonsApplied: true
+            controlPlanePodsCurrent: true
             etcd: {member: true, voter: true, learner: false, leader: false, clusterId: 8f3a1c62d0e94b17}
       - name: w-1
         config: worker.yaml
@@ -34,6 +36,7 @@ clusters:
             phase: joined
             nodeReady: "True"
             addonsApplied: false
+            controlPlanePodsCurrent: false
             etcd: {member: false, voter: false, learner: false, leader: false, clusterId: ""}
 runs:
   - {name: bring-up, cluster: lab, kind: bring-up}
