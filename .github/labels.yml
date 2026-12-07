@@ -17,10 +17,10 @@
   color: "ededed"
   description: A merged release pull request whose release release-please has tagged
 # The end-to-end checks of nix/e2e.nix, which CI runs on a pull request with their label: e2e runs
-# them all, and e2e:<check> one.
+# them all but the nightly-only ones, and e2e:<check> one.
 - name: e2e
   color: "5319e7"
-  description: Runs every end-to-end check
+  description: Runs every end-to-end check but the nightly-only ones
 - name: e2e:cluster
   color: "5319e7"
   description: Runs the end-to-end check cluster
@@ -30,6 +30,9 @@
 - name: e2e:bgp
   color: "5319e7"
   description: Runs the end-to-end check bgp
+- name: e2e:ha
+  color: "5319e7"
+  description: Runs the end-to-end check ha, which e2e leaves to the nightly run
 # The VM checks of nix/checks, which CI runs on a pull request with their label: vm runs them all,
 # and vm:<check> one.
 - name: vm

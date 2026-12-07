@@ -1,0 +1,369 @@
+package e2e
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/tools/clientcmd"
+
+	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
+)
+
+// haLab is the metadata.name of ha-lab.yaml.
+const haLab = "k8s-ha"
+
+// haVIP is the API server's virtual address in ha/k8s.yaml, which one control plane holds.
+const haVIP = "192.168.100.10"
+
+// haNodes are the control planes of ha.yaml.
+var haNodes = []string{"cp1", "cp2", "cp3"}
+
+// haCluster is the lab of TestKubernetesHA.
+type haCluster struct {
+	*labtest.Lab
+	// fleet is the lab's fleet documents.
+	fleet string
+	// apiPorts are the host's ports forwarded to each node's API server, and clients a
+	// cluster-admin client of each, once bring-up made them: a node's client fails while it
+	// reboots, so the test asks another's.
+	apiPorts map[string]int
+	clients  map[string]kubernetes.Interface
+}
+
+// TestKubernetesHA brings a cluster of three control planes behind a VIP up and reboots each in
+// turn, the VIP's holder whenever one is left to reboot, so the VIP moves. A pod on a node that
+// stays up probes the API server's /readyz at the VIP throughout each reboot, and the longest gap
+// must stay within vipGap. It runs each night, not with a pull request's e2e label: three VMs take long.
+func TestKubernetesHA(t *testing.T) {
+	c := startHA(t)
+	for _, phase := range []struct {
+		name string
+		run  func(*testing.T)
+	}{{"bring-up", c.bringUp}, {"rolling-reboot", c.rollingReboot}} {
+		if !t.Run(phase.name, phase.run) {
+			return
+		}
+	}
+}
+
+// startHA boots cp1, cp2 and cp3, control planes of 1536 MiB each, through chalklab, as
+// startCluster does.
+func startHA(t *testing.T) *haCluster {
+	t.Helper()
+	labtest.RequireEnv(t, "CHALKLAB_CHALKLAB", "CHALKLAB_CHALKCTL", "CHALKLAB_SECRETS", "CHALKLAB_FIXTURES", "CHALKOS_K8S_IMAGE_DIR", "CHALKLAB_K8S_IMAGES")
+	dir := labtest.VMDir(t)
+	writableSecrets(t, dir, filepath.Join(fixtures, "ha.yaml"), clusterName)
+	forward := registryGuest + "=" + startRegistry(t)
+	labtest.StartNTP(t)
+	l := labtest.StartLab(t, dir, haLab, filepath.Join(fixtures, "ha-lab.yaml"), "--guest-forward", forward)
+	c := &haCluster{Lab: l, fleet: filepath.Join(l.State, "chalkos.yaml"), apiPorts: map[string]int{}, clients: map[string]kubernetes.Interface{}}
+	for _, n := range l.Lab.Nodes {
+		for _, f := range n.Forwards {
+			if f.Guest == apiServerPort {
+				c.apiPorts[n.Name] = f.Host
+			}
+		}
+	}
+	for _, name := range haNodes {
+		if c.apiPorts[name] == 0 {
+			t.Fatalf("the lab forwards no port to %s's API server, port %d", name, apiServerPort)
+		}
+	}
+	return c
+}
+
+// bringUp brings the cluster up with chalkctl config apply: one control plane bootstraps and the
+// others join. All three are then Ready etcd voters, and one holds the VIP.
+func (c *haCluster) bringUp(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Minute)
+	defer cancel()
+	start := time.Now()
+	out, err := labtest.ChalkctlAtContext(ctx, t, nil, c.fleet, "config", "apply", "--cluster", clusterName)
+	if err != nil {
+		t.Fatalf("config apply --cluster %s: %v\n%s", clusterName, err, out)
+	}
+	t.Logf("bring-up took %v", time.Since(start).Round(time.Second))
+	for _, name := range haNodes {
+		if !strings.Contains(out, "bootstrap "+clusterName+" on "+name) && !strings.Contains(out, "join "+name+": joined") {
+			t.Errorf("config apply neither bootstrapped nor joined %s:\n%s", name, out)
+		}
+	}
+	c.makeClients(t)
+	labtest.WaitFor(t, 5*time.Minute, "every control plane Ready", func() error { return nodesReady(ctx, c.clients["cp1"], haNodes...) })
+	c.checkHealthy(t)
+}
+
+// makeClients makes a cluster-admin client of each node's API server at its forwarded port, from
+// the kubeconfig the operation kubeconfig writes, which names the VIP.
+func (c *haCluster) makeClients(t *testing.T) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "kubeconfig")
+	out, err := labtest.ChalkctlAt(t, nil, c.fleet, "k8s", "kubeconfig", "--cluster", clusterName, "--user", "e2e", "--validity", "1h", "--kubeconfig", path)
+	if err != nil {
+		t.Fatalf("k8s kubeconfig: %v\n%s", err, out)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range haNodes {
+		cfg, err := clientcmd.RESTConfigFromKubeConfig(data)
+		if err != nil {
+			t.Fatalf("the kubeconfig: %v\n%s", err, data)
+		}
+		if want := "https://" + haVIP + ":6443"; cfg.Host != want {
+			t.Fatalf("the kubeconfig's server is %s, want %s", cfg.Host, want)
+		}
+		cfg.Host = fmt.Sprintf("https://127.0.0.1:%d", c.apiPorts[name])
+		cfg.ServerName = "kubernetes"
+		cfg.Timeout = 30 * time.Second
+		if c.clients[name], err = kubernetes.NewForConfig(cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// holders returns the nodes whose status says they hold the VIP; a node that does not answer
+// holds nothing.
+func (c *haCluster) holders(t *testing.T) []string {
+	t.Helper()
+	var holders []string
+	for _, name := range haNodes {
+		out, err := labtest.ChalkctlAt(t, nil, c.fleet, "status", name)
+		if err == nil && strings.Contains(out, "vip: holder") {
+			holders = append(holders, name)
+		}
+	}
+	return holders
+}
+
+// holder waits for exactly one node to hold the VIP and returns it.
+func (c *haCluster) holder(t *testing.T) string {
+	t.Helper()
+	var holders []string
+	labtest.WaitFor(t, 3*time.Minute, "one node holding the VIP", func() error {
+		if holders = c.holders(t); len(holders) != 1 {
+			return fmt.Errorf("VIP holders %v", holders)
+		}
+		return nil
+	})
+	return holders[0]
+}
+
+// checkHealthy waits for each node's status to show a Ready etcd voter without a failed unit,
+// and for etcd to list the three members.
+func (c *haCluster) checkHealthy(t *testing.T) {
+	t.Helper()
+	for _, name := range haNodes {
+		labtest.WaitFor(t, 3*time.Minute, "the Kubernetes status of "+name, func() error {
+			out, err := labtest.ChalkctlAt(t, nil, c.fleet, "status", name)
+			if err != nil {
+				return fmt.Errorf("%w\n%s", err, out)
+			}
+			for _, line := range []string{"kubernetes: control plane, ", "node ready: True", "etcd: voter, "} {
+				if !strings.Contains(out, line) {
+					return fmt.Errorf("no %q in\n%s", line, out)
+				}
+			}
+			if strings.Contains(out, "failed unit") || strings.Contains(out, "not running") {
+				return errors.New(out)
+			}
+			return nil
+		})
+	}
+	out, err := labtest.ChalkctlAt(t, nil, c.fleet, "k8s", "etcd-members", "--cluster", clusterName)
+	if err != nil || !strings.Contains(out, "members: 3") {
+		t.Errorf("etcd-members: %v\n%s", err, out)
+	}
+	t.Logf("%s holds the VIP", c.holder(t))
+}
+
+// rollingReboot reboots each control plane with chalkctl node reboot, which needs no
+// --allow-disruption with three etcd voters: the VIP's holder first, then the new holder if it
+// is yet to reboot, then the rest. Another node takes the VIP over while its holder reboots, and
+// the holder keeps it when the old one is back.
+func (c *haCluster) rollingReboot(t *testing.T) {
+	ctx := t.Context()
+	var rebooted []string
+	for len(rebooted) < len(haNodes) {
+		holder := c.holder(t)
+		target := holder
+		if slices.Contains(rebooted, holder) {
+			for _, name := range haNodes {
+				if !slices.Contains(rebooted, name) {
+					target = name
+					break
+				}
+			}
+		}
+		// The probe and the test's client use a node that stays up, the holder if it does.
+		other := holder
+		if other == target {
+			other = haNodes[(slices.Index(haNodes, target)+1)%len(haNodes)]
+		}
+		cs := c.clients[other]
+		probe := c.startProbe(t, cs, other, target)
+		start := time.Now()
+		out, err := labtest.ChalkctlAt(t, nil, c.fleet, "node", "reboot", target)
+		if err != nil {
+			t.Fatalf("node reboot %s: %v\n%s", target, err, out)
+		}
+		t.Logf("the reboot of %s took %v", target, time.Since(start).Round(time.Second))
+		want := []string{"beforeReboot action drain on ", "afterReboot action uncordon on "}
+		if target == holder {
+			want = append(want, "beforeReboot action vip-release on "+target+`: OK "released the VIPs"`)
+		}
+		for _, line := range want {
+			if !strings.Contains(out, line) {
+				t.Errorf("node reboot %s did not print %q:\n%s", target, line, out)
+			}
+		}
+		if strings.Contains(out, "disruptive") {
+			t.Errorf("node reboot %s was disruptive with three voters:\n%s", target, out)
+		}
+		labtest.WaitFor(t, 5*time.Minute, target+" Ready and schedulable", func() error {
+			if err := nodesReady(ctx, cs, target); err != nil {
+				return err
+			}
+			n, err := cs.CoreV1().Nodes().Get(ctx, target, metav1.GetOptions{})
+			if err != nil {
+				return err
+			}
+			if n.Spec.Unschedulable {
+				return errors.New(target + " is cordoned")
+			}
+			return nil
+		})
+		c.stopProbe(t, cs, probe, target)
+		now := c.holder(t)
+		switch {
+		case target == holder && now == holder:
+			t.Errorf("%s holds the VIP again after its reboot; another node should have taken it over", holder)
+		case target != holder && now != holder:
+			t.Errorf("the VIP moved from %s to %s while %s rebooted", holder, now, target)
+		}
+		t.Logf("the VIP was on %s before the reboot of %s and is on %s after it", holder, target, now)
+		rebooted = append(rebooted, target)
+	}
+	c.checkHealthy(t)
+}
+
+// probeScript prints the node's uptime, the time of day and ok or fail for each request to
+// /readyz at the VIP, about five a second. Anonymous requests may read the API server's health
+// endpoints.
+var probeScript = `while true; do
+  t="$(cut -d' ' -f1 /proc/uptime) $(date +%T)"
+  if timeout 2 wget -q -T 1 --no-check-certificate -O /dev/null https://` + haVIP + `:6443/readyz 2>/dev/null; then
+    echo "$t ok"
+  else
+    echo "$t fail"
+  fi
+  sleep 0.2
+done`
+
+// startProbe runs a pod on node that probes the API server's /readyz at the VIP while target
+// reboots, and waits for its first answer.
+func (c *haCluster) startProbe(t *testing.T, cs kubernetes.Interface, node, target string) string {
+	t.Helper()
+	ctx := t.Context()
+	name := "vip-probe-" + target
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+		Spec: corev1.PodSpec{
+			NodeName:    node,
+			Tolerations: []corev1.Toleration{{Key: "node-role.kubernetes.io/control-plane", Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoSchedule}},
+			Containers:  []corev1.Container{{Name: "probe", Image: busybox, Command: []string{"sh", "-c", probeScript}}},
+		},
+	}
+	if _, err := cs.CoreV1().Pods("default").Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	labtest.WaitFor(t, 5*time.Minute, "the probe on "+node+" reaching the VIP", func() error {
+		logs, err := cs.CoreV1().Pods("default").GetLogs(name, &corev1.PodLogOptions{}).DoRaw(ctx)
+		if err != nil {
+			return err
+		}
+		if !bytes.Contains(logs, []byte(" ok\n")) {
+			return fmt.Errorf("the probe's log:\n%s", logs)
+		}
+		return nil
+	})
+	return name
+}
+
+// vipGap is the longest /readyz at the VIP may fail while a control plane reboots. vip-release
+// hands the VIPs over before the reboot, which keeps the gap within a second or two; without it the
+// VIPs move only once the holder's shutdown stopped its API server and the lease expired, about
+// ten seconds or more.
+const vipGap = 5 * time.Second
+
+// stopProbe reads the probe's log, logs the longest time /readyz at the VIP did not answer while
+// target rebooted, and deletes the probe. The VIP must answer again, and within vipGap.
+func (c *haCluster) stopProbe(t *testing.T, cs kubernetes.Interface, name, target string) {
+	t.Helper()
+	ctx := t.Context()
+	logs, err := cs.CoreV1().Pods("default").GetLogs(name, &corev1.PodLogOptions{}).DoRaw(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gap, fails, err := longestGap(logs)
+	if err != nil {
+		t.Fatalf("the probe's log: %v\n%s", err, logs)
+	}
+	t.Logf("while %s rebooted, /readyz at the VIP failed %d times, at most for %v", target, fails, gap.Round(100*time.Millisecond))
+	if gap > vipGap {
+		t.Errorf("/readyz at the VIP failed for %v while %s rebooted, want at most %v", gap.Round(100*time.Millisecond), target, vipGap)
+	}
+	if err := cs.CoreV1().Pods("default").Delete(ctx, name, metav1.DeleteOptions{GracePeriodSeconds: new(int64)}); err != nil {
+		t.Error(err)
+	}
+}
+
+// longestGap returns the longest time between an ok line of the probe's log and the next ok line
+// after failures, and how many requests failed. The log ends with an ok line.
+func longestGap(logs []byte) (gap time.Duration, fails int, err error) {
+	lastOK, inGap := -1.0, false
+	var last string
+	s := bufio.NewScanner(bytes.NewReader(logs))
+	for s.Scan() {
+		fields := strings.Fields(s.Text())
+		if len(fields) != 3 {
+			return 0, 0, fmt.Errorf("line %q", s.Text())
+		}
+		result := fields[2]
+		sec, err := strconv.ParseFloat(fields[0], 64)
+		if err != nil {
+			return 0, 0, err
+		}
+		last = result
+		switch result {
+		case "ok":
+			if inGap && lastOK >= 0 {
+				gap = max(gap, time.Duration((sec-lastOK)*float64(time.Second)))
+			}
+			lastOK, inGap = sec, false
+		case "fail":
+			fails++
+			inGap = true
+		default:
+			return 0, 0, fmt.Errorf("line %q", s.Text())
+		}
+	}
+	if last != "ok" {
+		return 0, 0, errors.New("the VIP does not answer at the log's end")
+	}
+	return gap, fails, s.Err()
+}
