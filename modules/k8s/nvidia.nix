@@ -1,7 +1,9 @@
 # NVIDIA GPUs for NVIDIA's GPU operator with the driver and the toolkit on the host: the driver's
-# kernel modules, built against the image's kernel and loaded at boot; its GSP firmware;
-# containerd's nvidia handler; a unit that writes the CDI specification of the node's GPUs at
-# boot; and a driver root at /usr/local/nvidia, the operator's hostPaths.driverInstallDir.
+# kernel modules, built against the image's kernel and loaded at boot; its GSP firmware; the
+# configuration of NVIDIA's container runtime, which containerd's nvidia handler runs; a unit that
+# writes the CDI specification of the node's GPUs at boot; and a driver root at
+# /usr/local/nvidia, the operator's hostPaths.driverInstallDir. containerd's own module registers
+# the handler with the runtime of chalk8s.nvidia.runtime.
 #
 # The driver root holds nvidia-smi and the driver's compute, utility and video libraries as files
 # of its own, without run paths and with nvidia-smi's interpreter at its FHS path, so they run in
@@ -12,14 +14,12 @@
 {
   chalkosLib,
   config,
-  kubernetesLib,
   lib,
   pkgs,
   ...
 }:
 let
-  k = config.chalkos.kubernetes;
-  cfg = k.nvidia;
+  cfg = config.chalk8s.nvidia;
   inherit (pkgs.stdenv.hostPlatform) isx86_64;
   modules = if cfg.kernelModuleType == "open" then cfg.package.open else cfg.package.mod;
 
@@ -33,7 +33,7 @@ let
     cfg.package
     modules
   ];
-  message = "chalkos.kubernetes.nvidia needs NVIDIA's unfree packages ${
+  message = "chalk8s.nvidia needs NVIDIA's unfree packages ${
     lib.concatMapStringsSep " and " lib.getName refused
   }; allow them in the image's modules, for example nixpkgs.config.allowUnfreePredicate = p: lib.elem (lib.getName p) [ ${
     lib.concatMapStringsSep " " (p: ''"${lib.getName p}"'') refused
@@ -97,35 +97,43 @@ let
       '';
 in
 {
-  options.chalkos.kubernetes = kubernetesLib.feature "nvidia" {
-    carries = "NVIDIA's GPU driver, loaded at boot, with its firmware, containerd's runtime handler `nvidia`, a CDI specification of the node's GPUs written at boot and the driver's programs and libraries in `/usr/local/nvidia`, for NVIDIA's GPU operator with the driver and the toolkit on the host. The driver is unfree: the image's nixpkgs must allow it";
-    default = false;
-    options = {
-      kernelModuleType = lib.mkOption {
-        type = lib.types.enum [
-          "open"
-          "proprietary"
-        ];
-        default = "open";
-        description = ''
-          Which of NVIDIA's kernel modules the image carries: `open`, NVIDIA's open modules, which
-          GPUs from Turing on run, or `proprietary`, which GPUs before Turing need. Only with
-          `chalkos.kubernetes.nvidia.enable`.
-        '';
-      };
-      package = lib.mkOption {
-        type = lib.types.package;
-        default = config.boot.kernelPackages.nvidiaPackages.stable;
-        defaultText = lib.literalExpression "config.boot.kernelPackages.nvidiaPackages.stable";
-        description = ''
-          NVIDIA's driver, of the image's kernel packages, whose kernel modules, firmware,
-          programs and libraries the image carries. Only with `chalkos.kubernetes.nvidia.enable`.
-        '';
-      };
+  options.chalk8s.nvidia = {
+    enable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Whether the image carries NVIDIA's GPU driver, loaded at boot, with its firmware, containerd's runtime handler `nvidia`, a CDI specification of the node's GPUs written at boot and the driver's programs and libraries in `/usr/local/nvidia`, for NVIDIA's GPU operator with the driver and the toolkit on the host. The driver is unfree: the image's nixpkgs must allow it.";
+    };
+    runtime = lib.mkOption {
+      type = lib.types.path;
+      readOnly = true;
+      default = "${tools}/bin/nvidia-container-runtime";
+      defaultText = lib.literalMD "nvidia-container-runtime of `pkgs.nvidia-container-toolkit`";
+      description = "NVIDIA's container runtime, which containerd's runtime handler `nvidia` runs as its BinaryName. Only with `chalk8s.nvidia.enable`.";
+    };
+    kernelModuleType = lib.mkOption {
+      type = lib.types.enum [
+        "open"
+        "proprietary"
+      ];
+      default = "open";
+      description = ''
+        Which of NVIDIA's kernel modules the image carries: `open`, NVIDIA's open modules, which
+        GPUs from Turing on run, or `proprietary`, which GPUs before Turing need. Only with
+        `chalk8s.nvidia.enable`.
+      '';
+    };
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = config.boot.kernelPackages.nvidiaPackages.stable;
+      defaultText = lib.literalExpression "config.boot.kernelPackages.nvidiaPackages.stable";
+      description = ''
+        NVIDIA's driver, of the image's kernel packages, whose kernel modules, firmware,
+        programs and libraries the image carries. Only with `chalk8s.nvidia.enable`.
+      '';
     };
   };
 
-  config = lib.mkIf (k.enable && cfg.enable) {
+  config = lib.mkIf cfg.enable {
     assertions = [
       {
         assertion = refused == [ ];
@@ -148,10 +156,6 @@ in
 
     chalkos.usr.links."local/nvidia" = driverRoot;
 
-    chalkos.kubernetes.containerd.runtimes.nvidia.options = {
-      BinaryName = "${tools}/bin/nvidia-container-runtime";
-      SystemdCgroup = true;
-    };
     # The runtime adds the devices of the CDI specifications alone and runs runc from the store.
     environment.etc."nvidia-container-runtime/config.toml".source =
       (pkgs.formats.toml { }).generate "nvidia-container-runtime.toml"
@@ -174,10 +178,10 @@ in
 
     # The directory of the specifications units write at boot, which the operator's device plugin
     # writes to as well.
-    systemd.tmpfiles.settings.chalkos-cdi."/run/cdi".d.mode = "0755";
+    systemd.tmpfiles.settings.chalk8s-cdi."/run/cdi".d.mode = "0755";
 
     # The control devices first; NVML, which runs as root, makes each GPU's /dev/nvidia<N>.
-    systemd.services.chalkos-nvidia-cdi = {
+    systemd.services.chalk8s-nvidia-cdi = {
       description = "Write the CDI specification of the node's NVIDIA GPUs";
       wantedBy = [ "multi-user.target" ];
       after = [
