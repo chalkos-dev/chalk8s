@@ -12,3 +12,7 @@ kubeconfig
 secrets.age.prev
 secrets.age.lock
 runs/
+# The admin client file of the air-gapped lab and its parts, which skopeo pushes to the cluster
+# registry with.
+admin.json
+registry-certs/

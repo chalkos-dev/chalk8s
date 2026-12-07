@@ -1,12 +1,13 @@
-# BGP sessions with bird, the running example of the image guides. The Speaker kind holds the
-# node's own side of its sessions and the Peer kind its neighbours. The validator bgp-peers refuses
-# an interface the node does not configure, the output bird-conf renders bird's config from them,
-# bird reloads when that config changes, and the diagnostic bird-protocols shows bird's sessions.
-# bird announces the addresses of the Speaker's interfaces, such as the node's address and the
-# Kubernetes API's routed VIP on a dummy interface, and installs the default route its peers send.
-# A Peer's password comes from a Secret: bird gets it as a credential, and the rendered config
-# names the credential, never the value. An image that carries this module accepts Speaker and
-# Peer documents. The comments # --8<-- mark the sections the guides include.
+# BGP sessions with bird, in place of chalkos-k8s's FRR, built with chalkos's extension API: the
+# running example of docs/guides/bgp-extension.md. The Speaker kind holds the node's own side of
+# its sessions and the Peer kind its neighbours. The validator bgp-peers refuses an interface the
+# node does not configure, the output bird-conf renders bird's config from them, bird reloads when
+# that config changes, and the diagnostic bird-protocols shows bird's sessions. bird announces the
+# addresses of the Speaker's interfaces, such as the node's address and the Kubernetes API's
+# routed VIP on a dummy interface, and installs the default route its peers send. A Peer's
+# password comes from a Secret: bird gets it as a credential, and the rendered config names the
+# credential, never the value. An image that carries this module accepts Speaker and Peer
+# documents. The comments # --8<-- mark the sections the guide includes.
 {
   chalkosLib,
   config,
@@ -204,9 +205,8 @@ in
         effects = [ "bird" ];
       };
       # --8<-- [end:tests]
-      # A Peer keeps its AS number: the change rule of the field asn refuses a new one. The
-      # refusal docs/guides/bgp-extension.md shows, which the check
-      # example-bgp-extension-validator-docs finds in the page.
+      # A Peer keeps its AS number: the change rule of the field asn refuses a new one, with the
+      # refusal docs/guides/bgp-extension.md shows.
       bgp-new-asn = {
         before = ./bgp-examples/fabric.yaml;
         config = ./tests/new-asn.yaml;
@@ -220,8 +220,7 @@ in
         ];
       };
     }
-    # The refusal docs/guides/bgp-extension.md shows, which the check
-    # example-bgp-extension-validator-docs finds in the page.
+    # The refusal docs/guides/bgp-extension.md shows.
     // validatorTest "unconfigured-peer-interface" [
       {
         kind = "Peer";

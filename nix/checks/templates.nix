@@ -32,8 +32,8 @@ let
     };
   images = lib.concatMap (
     dir:
-    lib.mapAttrsToList (_: system: system.config.system.build.toplevel.drvPath) (outputsOf dir)
-    .nixosConfigurations
+    lib.mapAttrsToList (_: system: system.config.system.build.toplevel.drvPath)
+      (outputsOf dir).nixosConfigurations
   ) flakes;
 in
 pkgs.writeText "chalkos-k8s-templates" (lib.concatLines images)

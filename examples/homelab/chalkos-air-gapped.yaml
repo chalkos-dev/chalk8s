@@ -1,6 +1,6 @@
 # The home lab without internet access, the optional variant of the guide: the fleet documents of
 # chalkos.yaml, whose router leaves out router/nat64.yaml and whose nodes take the cluster registry
-# and the router's time from air-gapped/. chalkctl reads them with
+# and the router's time from air-gapped/nodes.yaml. chalkctl reads them with
 # --fleet chalkos-air-gapped.yaml or CHALKOSFLEET=chalkos-air-gapped.yaml, and
 # chalkos.yaml's config connects the lab again. Keep the nodes' addresses and the image sources the
 # same as there, such as the signed copies, and list every file of router/ but nat64.yaml here too.
@@ -18,7 +18,7 @@ kind: Cluster
 metadata: {name: edge}
 spec:
   flavor: router
-  files: [router/router.yaml, router/secrets.yaml, air-gapped/router.yaml]
+  files: [router/router.yaml, router/secrets.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: StaticMachinePool
@@ -34,7 +34,7 @@ apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}
 spec:
-  flavor: kubernetes
+  flavor: k8s
   dependsOn: [{name: edge}]
   files: [cluster/*.yaml, bgp/fabric.yaml, bgp/secrets.yaml, air-gapped/nodes.yaml]
 ---

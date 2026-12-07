@@ -1,6 +1,6 @@
 # Kubernetes on IPv6 alone, with the pod range fd00:10:244::/56 and the service range
 # fd00:10:96::/112, its defaults. All three nodes are control planes and run workloads too.
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
@@ -13,7 +13,7 @@ spec:
   vip: {endpointRef: {name: api}, mode: routed}
   # The images of the cluster's components, which containerd pulls as written. The tags of the API
   # server, the controller-manager, the scheduler and kube-proxy follow the kubelet of the image the
-  # flake builds, the newest Kubernetes release chalkos pins; the image's checker holds them to
+  # flake builds, the newest Kubernetes release chalkos-k8s pins; the image's checker holds them to
   # Kubernetes's version skew policy. The digests pin what containerd pulls. Read the digest of
   # another reference with `crane digest <ref>` or
   # `skopeo inspect --format '{{.Digest}}' docker://<ref>`. The documentation includes the
@@ -34,7 +34,7 @@ spec:
 # says nothing of the fabric's. Its VXLAN devices and the pods get spec.mtu less 50 bytes, and
 # VXLAN over IPv6 takes 70, so spec.mtu is the fabric's 1500 less 20. flannel takes its VXLAN, which
 # carries the pods' traffic unauthenticated, only from the block of the nodes' addresses.
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Flannel
 metadata: {name: default}
 spec:

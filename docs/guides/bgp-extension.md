@@ -6,9 +6,10 @@ description: "Build a BIRD BGP extension from an empty module, test each part, a
 # Write a BGP extension
 
 This tutorial builds the BGP extension in
-[`examples/bgp-extension`](https://github.com/trevex/chalkos/tree/main/examples/bgp-extension)
-from an empty module. Its image, `node-bird-metal`, uses BIRD in place of the Kubernetes flavor's
-[built-in BGP speaker](../kubernetes/bgp.md). The extension
+[`examples/bgp-extension`](https://github.com/chalkos-dev/chalkos-k8s/tree/main/examples/bgp-extension)
+from an empty module, with chalkos's
+[extension API](https://chalkos.dev/reference/extension-api/). Its image, `node-bird-metal`, runs
+BIRD in place of the k8s flavor's [BGP with FRR](../k8s/bgp.md). The extension
 runs bird on each node, with two config kinds of its own: `Speaker` for the node's side of its
 sessions and `Peer` for its neighbours. At the end `node-bird-metal` declares both kinds,
 renders `bird.conf` from them, runs bird with the sessions' password, reloads it on a change,
@@ -16,44 +17,44 @@ refuses config bird cannot run, and shows bird's sessions to an operator. Each s
 shows how to look at what it produced, and tests it before the next. The last part debugs the
 extension on a running node. Plan about an hour, most of it for builds.
 
-An extension adds to an image, so this tutorial builds images of your own: a published image
-holds only a flavor as chalkos ships it, as
-[Published images or your own](../get-started/decisions.md#published-images-or-your-own)
-explains.
+For a smaller first step, chalkos's
+[Write your first extension](https://chalkos.dev/build/first-extension/) adds one kind, a rendered
+file, a test and a unit to the image of chalkos's quick-start lab in about 15 minutes.
 
-For a smaller first step, [Write your first extension](../build/first-extension.md) adds one kind,
-a rendered file, a test and a unit to the quick start's lab in about 15 minutes.
-
-The [Build images](../build/index.md) pages explain each part in depth. This page puts them in the
-order of the work and links to them where the details matter.
+chalkos's [Build images](https://chalkos.dev/build/) pages explain each part in depth. This page
+puts them in the order of the work and links to them where the details matter.
 
 ## Before you begin
 
 You need:
 
-- a chalkos checkout and the homelab example in a git repository of its own, with the flake's shell, as
-  [Prepare the files](home-lab.md#prepare-the-files) and [Get the tools](home-lab.md#get-the-tools)
-  of the home lab set it up. Run every command of this page in that shell, in the repository;
+- a chalkos-k8s checkout and the homelab example in a git repository of its own beside it, with
+  the flake's shell, as [Prepare the files](home-lab.md#prepare-the-files) and
+  [Get the tools](home-lab.md#get-the-tools) of the home lab set them up. Run every command of
+  this page in that shell, in the homelab's repository;
 - some Nix: NixOS modules, options and `let` bindings;
 - for the last part, a node of the home lab, which [Try it on a node](#try-it-on-a-node) moves to
   `node-bird-metal`. [Build a home lab](home-lab.md) installs up to three, as VMs or on
-  machines. The extension needs a BGP neighbour on an IPv6 network, which the quick start's lab of
-  virtual machines lacks, so that lab can run the steps up to the node but not the sessions.
+  machines. The extension needs a BGP neighbour on an IPv6 network, which the
+  [quick start](../get-started/quick-start.md)'s lab lacks, so that lab can run the steps up to the
+  node but not the sessions.
 
 The steps up to [Try it on a node](#try-it-on-a-node) need no node: they run in the Nix sandbox.
 
 ## Start from an empty module
 
 Keep a copy of the finished extension nearby while you build your own. These commands assume
-you made the homelab beside the chalkos checkout as shown in the home lab guide.
+the homelab sits beside the chalkos-k8s checkout, as the home lab guide sets it up.
 
 ```sh
-cp -r ../chalkos/examples/bgp-extension/extensions extensions.done
+cp -r ../chalkos-k8s/examples/bgp-extension/extensions extensions.done
 mkdir extensions
 ```
 
 Add this entry to `images` in the homelab's `flake.nix`. It builds `node-bird-metal` with your
-`extensions/` directory and turns off the Kubernetes flavor's built-in BGP in that image.
+`extensions/` directory and turns off chalkos-k8s's BGP in that image, as
+[Leave BGP out of an image](../k8s/bgp.md#leave-bgp-out-of-an-image) describes: the image carries
+no FRR and refuses the kinds `BGPSpeaker` and `BGPPeer`.
 
 ```nix
 --8<-- "examples/bgp-extension/flake.nix:bird-image"
@@ -125,8 +126,8 @@ Add `Speaker`, of which a node holds one, since it has no `multiple`:
 chalkctl refuses a second `Speaker` on a node. `export.interfaces` is a nested field: an attribute
 set of options in `spec` becomes an object of the schema. The rule of `routerID` refuses
 `0.0.0.0`, which the pattern of an IPv4 address accepts. Each node needs a router ID of its own,
-so its `Speaker` sits in a file of that node alone. node1's holds the fields of its built-in
-`BGPSpeaker`:
+so its `Speaker` sits in a file of that node alone. node1's holds the fields of its
+`BGPSpeaker` of chalkos-k8s:
 
 ```yaml
 apiVersion: bgp.example.org/v1alpha1
@@ -171,7 +172,7 @@ the fastest check of a kind: run it after each change to one.
 
 ### Validate a node's files
 
-The homelab's files hold the built-in `BGPSpeaker` and `BGPPeer` documents, which
+The homelab's files hold chalkos-k8s's `BGPSpeaker` and `BGPPeer` documents, which
 `node-bird-metal` does not accept. Give node1 a file of its own with the extension's documents in
 their place. Start from its current file:
 
@@ -245,7 +246,7 @@ apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}
 spec:
-  flavor: kubernetes
+  flavor: k8s
   dependsOn: [{name: edge}]
   files: [cluster/*.yaml, bgp/secrets.yaml]
 ---
@@ -305,7 +306,8 @@ git add extensions
 
 The template is Go's `text/template`. It reads the node's name as `.node.name` and each input
 kind's documents as a list, `.documents.Speaker` and `.documents.Peer`, sorted by name and with
-the schemas' defaults filled in. `quote` and `refuse` are chalkos's own functions. The
+the schemas' defaults filled in. `quote` and `refuse` are chalkos's own
+[template functions](https://chalkos.dev/reference/extension-runtime/#template-functions). The
 template's first lines refuse `Peer` documents on a node without a `Speaker`, whose AS number
 every session needs: `refuse` prints a refusal that names the first `Peer`, and the delivery is
 refused.
@@ -363,15 +365,20 @@ whatever the tests got:
 $ nix build .#nixosConfigurations.node-bird-metal.config.system.build.chalkosTestResults
 $ cat result/summary.txt
 PASS bgp-fabric
+PASS bring-up
 PASS chrony-empty
 PASS chrony-servers
+PASS k8s-control-plane
+...
 PASS networkd-none
 PASS networkd-static
 PASS networkd-vlan
 ```
 
-The `chrony-*` and `networkd-*` tests are chalkos's own, which every image carries. `bgp-fabric`
-passes because it expects nothing yet beyond an accepted config. Read what the output rendered:
+The `chrony-*` and `networkd-*` tests are chalkos's own, which every image carries, and
+`bring-up` and the `k8s-*` tests are chalkos-k8s's. The image carries none of chalkos-k8s's BGP
+tests, which leave with its FRR. `bgp-fabric` passes because it expects nothing yet beyond an
+accepted config. Read what the output rendered:
 
 ```console
 $ cat result/bgp-fabric/outputs/bird-conf/bird.conf
@@ -443,8 +450,8 @@ The image needs bird itself, reading the rendered file. Add the service to the b
 `bird.conf` exists on the node alone, so the NixOS module's check of the config is off, and the
 output's check takes its place. The include of the output's `dir` names the output by its option,
 so a misspelled name fails the evaluation. The service runs in chalkos's sandbox,
-[`chalkosLib.sandbox.hardened`](../reference/extension-api.md#chalkoslibsandboxhardened), with
-the capabilities nixpkgs grants bird. Its settings run `bird-credentials`, which turns the
+[`chalkosLib.sandbox.hardened`](https://chalkos.dev/reference/extension-api/#chalkoslibsandboxhardened),
+with the capabilities nixpkgs grants bird. Its settings run `bird-credentials`, which turns the
 sessions' password into bird constants. Add it to the `let` bindings:
 
 ```nix
@@ -628,8 +635,8 @@ The finished extension tests the validator on more configs: interfaces matched b
 names separated by spaces, a `Peer` without a `Speaker`, a `Speaker` that exports an interface
 without a `Network` document and a node without any `Peer`. It also tests the example config,
 `bgp-examples/fabric.yaml`, which the validator accepts. It declares the tests of `tests/`
-through a function of its own, `validatorTest`, that takes a file's name and the refusals. Cover each branch of a program
-this way: a config it accepts, and one per refusal.
+through a function of its own, `validatorTest`, that takes a file's name and the refusals. Cover
+each branch of a program this way: a config it accepts, and one per refusal.
 
 ## Add a diagnostic
 
@@ -675,7 +682,7 @@ chalkctl upgrade node1 --secrets=secrets.age
 ```
 
 The node checks its config with the new image's validators, renderers and checks before it
-installs anything, and boots the image with bird in place of the built-in speaker. Change the
+installs anything, and boots the image with bird in place of FRR. Change the
 documents alone, such as a new `Peer`, with `chalkctl config apply`, which needs no new image.
 
 ## Debug on the node
@@ -701,10 +708,11 @@ Ask the node to check a delivery without making it:
 chalkctl config apply node1 --secrets=secrets.age --dry-run
 ```
 
-It prints the refusal a delivery would get, with the document and field, such as the validator's:
+It prints the error a delivery would get and exits 1. The error ends with the refusal, which names
+the document and the field, such as the validator's:
 
 ```text
-chalkctl: node1: the config is refused: Peer/router: spec.interfaces[2]: fabric-c has no Network document; bird binds the session to an interface the node configures
+the config is refused: Peer/router: spec.interfaces[2]: fabric-c has no Network document; bird binds the session to an interface the node configures
 ```
 
 Fix the file and check again. To find out why a config is refused, copy the node's documents into
@@ -714,11 +722,11 @@ printed.
 
 ### An output fails
 
-`chalkctl status node1` lists the outputs, `bird-conf` among them, each with
-the hash of the files the node serves and its state. `failed:` names the last failure. The refusal
-names the output and the exit status, as in the tests, and ends with the command that shows the
-journal of the transient unit the render ran as, `chalkos-render-bird-conf-<n>.service`. That
-journal holds what the renderer or the check printed:
+`chalkctl status node1` lists the outputs, `bird-conf` among them, each with the hash of the files
+the node serves and its state: `rendered`, or `failed:` and the last failure. The refusal names
+the output and the exit status, as in the tests, and ends with the command that shows the journal
+of the transient unit the render ran as, `chalkos-render-bird-conf-<n>.service`. That journal holds
+what the renderer or the check printed:
 
 ```sh
 chalkctl logs node1 --unit=chalkos-render-bird-conf-<n>.service
@@ -738,8 +746,9 @@ chalkctl logs node1 --unit=bird.service
 
 `bird takes no password with a quote or a line break` needs another value in the `Secret`.
 `bird takes a credential name of letters, digits, '.', '_' and '-' alone` needs a `Secret` name
-and key of those characters. `chalkctl status` names a unit that failed as `failed unit bird.service`. `--follow` keeps printing
-new entries while you deliver a change, so a reload shows as it happens.
+and key of those characters. `chalkctl status` names a unit that failed as
+`failed unit bird.service`. `--follow` keeps printing new entries while you deliver a change, so a
+reload shows as it happens.
 
 ### A session does not come up
 
@@ -768,8 +777,8 @@ chalkctl node diag node1 routes family=inet6
 The kernel drops TCP segments whose MD5 signature does not match, so a wrong password logs nothing
 on either side: the session stays in `Connect` or `Active`. Compare the passwords of the two sides.
 [A BGP session does not come up](home-lab.md#a-bgp-session-does-not-come-up) of the home lab lists
-the other causes. `not_found: the image declares no diagnostic "bird-protocols"` means the node
-still runs an image without it.
+the other causes. `the image declares no diagnostic "bird-protocols"` means the node still runs an
+image without it.
 
 ## Check that it worked
 
@@ -779,30 +788,33 @@ still runs an image without it.
 
 ## What next
 
-- [Test an extension](../build/test-an-extension.md) lists every field of a test.
-- [Develop and debug an extension](../build/develop-an-extension.md) runs the checks from the
-  fastest build to a node and lists the common errors.
-- [Read config in a service](../build/read-config.md) gives a unit the documents themselves, for a
-  service that reads JSON.
-- [The config pipeline](../how-it-works/node/config-pipeline.md) shows where the schemas, rules,
-  validators, outputs and effects run in a delivery.
-- The [extension API](../reference/extension-api.md) lists every option this page used.
+- [Test an extension](https://chalkos.dev/build/test-an-extension/) lists every field of a test.
+- [Develop and debug an extension](https://chalkos.dev/build/develop-an-extension/) runs the
+  checks from the fastest build to a node and lists the common errors.
+- [Read config in a service](https://chalkos.dev/build/read-config/) gives a unit the documents
+  themselves, for a service that reads JSON.
+- [The config pipeline](https://chalkos.dev/how-it-works/node/config-pipeline/) shows where the
+  schemas, rules, validators, outputs and effects run in a delivery.
+- The [extension API](https://chalkos.dev/reference/extension-api/) lists every option this page
+  used.
 
-These pages explain the steps of this tutorial in more depth:
+These pages of chalkos explain the steps of this tutorial in more depth:
 
-- [Field types](../reference/extension-runtime.md#field-types) lists the option types and what
-  each becomes in the schema.
-- [Template functions](../reference/extension-runtime.md#template-functions) lists `quote`,
-  `refuse` and the other functions of a template.
-- [A failing test shows what it got](../build/test-an-extension.md#a-failing-test-shows-what-it-got)
+- [Field types](https://chalkos.dev/reference/extension-runtime/#field-types) lists the option
+  types and what each becomes in the schema.
+- [Template functions](https://chalkos.dev/reference/extension-runtime/#template-functions) lists
+  `quote`, `refuse` and the other functions of a template.
+- [A failing test shows what it got](https://chalkos.dev/build/test-an-extension/#a-failing-test-shows-what-it-got)
   shows how a test prints the command that takes new golden files.
-- [Pass secrets to a service](../build/pass-secrets.md) covers `secretRef` fields, credentials and
-  rotation.
-- [React to changes](../build/react-to-changes.md) covers restarts, commands and conditions.
-- [Guard changes with rules and facts](../build/guard-changes.md) covers rules over several
-  fields, over all of a kind's documents, and rules that read the node's state.
-- [Validate config with a program](../build/validate-config.md) covers validators in general.
-- [Add a diagnostic](../build/add-a-diagnostic.md) lists the parameter types and the sandbox the
-  command runs in.
-- [Test and roll out an image](../build/test-and-roll-out.md) covers the rollout to the other
-  nodes.
+- [Pass secrets to a service](https://chalkos.dev/build/pass-secrets/) covers `secretRef` fields,
+  credentials and rotation.
+- [React to changes](https://chalkos.dev/build/react-to-changes/) covers restarts, commands and
+  conditions.
+- [Guard changes with rules and facts](https://chalkos.dev/build/guard-changes/) covers rules over
+  several fields, over all of a kind's documents, and rules that read the node's state.
+- [Validate config with a program](https://chalkos.dev/build/validate-config/) covers validators
+  in general.
+- [Add a diagnostic](https://chalkos.dev/build/add-a-diagnostic/) lists the parameter types and the
+  sandbox the command runs in.
+- [Test and roll out an image](https://chalkos.dev/build/test-and-roll-out/) covers the rollout to
+  the other nodes.

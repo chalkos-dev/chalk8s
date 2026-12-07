@@ -122,6 +122,8 @@
           flakes = [
             ./templates/lab
             ./templates/cluster-metal
+            ./examples/homelab
+            ./examples/bgp-extension
           ];
         };
       }

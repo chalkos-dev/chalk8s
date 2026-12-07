@@ -27,7 +27,8 @@ takes a cluster from its plan to its upgrades:
 4. [Run a highly available control plane](k8s/ha-control-plane.md) adds control planes and a VIP.
 5. [Upgrade Kubernetes](k8s/upgrade-kubernetes.md) moves the cluster to a new release.
 
-The [guides](guides/cluster-on-machines.md) build whole clusters, on real machines or without a
-connection to the internet. [How it works](how-it-works/overview.md) explains the agent, the
-hooks and the flavor's descriptor, and the [reference](reference/kinds.md) lists every kind and
-operation.
+The guides build whole clusters: the [home lab](guides/home-lab.md) of a router and three nodes
+as virtual machines, a [cluster on real machines](guides/cluster-on-machines.md) and an
+[air-gapped cluster](guides/air-gapped.md). [How it works](how-it-works/overview.md) explains the
+agent, the hooks and the flavor's descriptor, and the [reference](reference/kinds.md) lists every
+kind and operation.

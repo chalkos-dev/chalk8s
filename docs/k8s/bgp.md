@@ -347,9 +347,8 @@ the kinds `BGPSpeaker` and `BGPPeer`, and it has no outputs `k8s-frr` and `k8s-b
 `k8s-frr` and `k8s-bgp-speaker`, and no diagnostics
 `bgp-summary`, `bgp-neighbor`, `bgp-route` or `bfd-peers`. Its firewall leaves BFD's port closed.
 Use such an image for nodes that need no BGP, or that run another routing daemon an extension
-adds.
-Write a BGP extension
-builds such an image with bird in place of FRR.
+adds. [Write a BGP extension](../guides/bgp-extension.md) builds such an image with BIRD in place
+of FRR.
 
 ## Limits
 

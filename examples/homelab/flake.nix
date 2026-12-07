@@ -1,27 +1,33 @@
 {
-  description = "A chalkos home lab: a router and three Kubernetes nodes on an IPv6 fabric";
+  description = "A chalkos-k8s home lab: a chalkos-router router and three Kubernetes nodes on an IPv6 fabric";
 
-  inputs.chalkos.url = "github:trevex/chalkos/v0.14.2"; # x-release-please-version
+  # chalkos-k8s pins the chalkos whose tools and lib build the images, and chalkos-router, whose
+  # router module builds the router's image.
+  inputs.chalkos-k8s.url = "github:chalkos-dev/chalkos-k8s/v0.5.0"; # x-release-please-version
 
   outputs =
-    { self, chalkos, ... }:
+    { self, chalkos-k8s, ... }:
     let
+      inherit (chalkos-k8s.inputs) chalkos chalkos-router;
       system = "x86_64-linux";
       pkgs = chalkos.inputs.nixpkgs.legacyPackages.${system};
-      # The router and Kubernetes node images use their flavors' built-in BGP.
+      # The router's image carries the router flavor, and the nodes' image the k8s flavor with its
+      # BGP speaker. Both carry the OS CA of secrets.pub.json, the public part of the secrets
+      # chalkctl gen secrets writes, so in maintenance mode they accept only the lab's clients.
       images = chalkos.lib.mkImages {
+        osCA = ./secrets.pub.json;
         # The commit the images are built from, which chalkctl shows beside an image's root hash.
         revision = self.rev or self.dirtyRev or null;
         images = [
           {
             name = "router-metal";
             platform = "metal";
-            modules = [ chalkos.nixosModules.router ];
+            modules = [ chalkos-router.nixosModules.router ];
           }
           {
             name = "node-metal";
             platform = "metal";
-            modules = [ chalkos.nixosModules.kubernetes ];
+            modules = [ chalkos-k8s.nixosModules.k8s ];
           }
         ];
       };
@@ -45,8 +51,8 @@
       # nix flake check: the images' tests, chalkos.tests.
       checks.${system} = chalkos.lib.testsOf images;
 
-      # nix develop: chalkctl and chalkbuild of the chalkos this flake pins, and the other tools
-      # the guide runs.
+      # nix develop: chalkctl and chalkbuild of the chalkos that chalkos-k8s pins, and the other
+      # tools the guide runs.
       devShells.${system}.default = pkgs.mkShellNoCC {
         packages = [
           chalkos.packages.${system}.chalkctl
@@ -55,10 +61,8 @@
           pkgs.jq
           pkgs.openssl
           pkgs.wireguard-tools
-          pkgs.arp-scan
-          pkgs.netcat
           # The air-gapped lab copies the cluster's container images with these.
-          pkgs.crane
+          pkgs.skopeo
           pkgs.yq-go
         ];
       };
