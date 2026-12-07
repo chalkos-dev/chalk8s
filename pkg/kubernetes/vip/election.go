@@ -67,6 +67,8 @@ type Election struct {
 	Interval time.Duration
 	// Holding is set while the node holds the VIPs.
 	Holding *atomic.Bool
+	// StandDown keeps the node out of the election while it is set; nil never does.
+	StandDown *StandDown
 	// keepAlive renews the lease once; nil means the client's KeepAliveOnce.
 	keepAlive func(context.Context, clientv3.LeaseID) (*clientv3.LeaseKeepAliveResponse, error)
 	// closed closes the client once, when its campaign stalled or the election ended.
@@ -84,7 +86,7 @@ func (e *Election) Run(ctx context.Context) error {
 	// A chalkd that stopped without releasing them leaves them behind.
 	e.release()
 	for ctx.Err() == nil {
-		if !e.waitHealthy(ctx) {
+		if !e.StandDown.wait(ctx) || !e.waitHealthy(ctx) {
 			break
 		}
 		err := e.lead(ctx)
@@ -162,6 +164,7 @@ func (e *Election) lead(ctx context.Context) error {
 	campaign, unhealthy := context.WithCancel(ctx)
 	defer unhealthy()
 	go e.watchHealth(campaign, unhealthy)
+	go e.StandDown.watch(campaign, unhealthy)
 	if err := e.campaign(campaign, election); err != nil {
 		return err
 	}
@@ -197,7 +200,7 @@ func (e *Election) lead(ctx context.Context) error {
 			e.release()
 			return errLeaseLost
 		case <-campaign.Done():
-			// The API server turned unhealthy, or chalkd stops.
+			// The API server turned unhealthy, the node stands down, or chalkd stops.
 			e.release()
 			resign()
 			return nil
@@ -320,4 +323,77 @@ func (e *Election) keepAliveOnce(ctx context.Context, id clientv3.LeaseID) (*cli
 		return e.keepAlive(ctx, id)
 	}
 	return e.Client.KeepAliveOnce(ctx, id)
+}
+
+// StandDown keeps a node out of the VIP election for a while, as before its reboot: a node that
+// holds the VIPs releases them and resigns, so another takes them over while its API server still
+// answers, and the node campaigns again once the time passed. The zero value stands down never.
+type StandDown struct {
+	mu    sync.Mutex
+	until time.Time
+	// changed is closed when until changes, and replaced.
+	changed chan struct{}
+}
+
+// For keeps the node out of the election for d from now.
+func (s *StandDown) For(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.until = time.Now().Add(d)
+	if s.changed != nil {
+		close(s.changed)
+	}
+	s.changed = make(chan struct{})
+}
+
+// state returns how much longer the node stands down and a channel closed when that changes.
+func (s *StandDown) state() (time.Duration, <-chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.changed == nil {
+		s.changed = make(chan struct{})
+	}
+	return time.Until(s.until), s.changed
+}
+
+// wait waits until the node no longer stands down, as when its time passed or For shortened it;
+// false when ctx ended first. A nil StandDown
+// returns at once.
+func (s *StandDown) wait(ctx context.Context) bool {
+	if s == nil {
+		return ctx.Err() == nil
+	}
+	for {
+		left, changed := s.state()
+		if left <= 0 {
+			return true
+		}
+		log.Printf("kubernetes: this node stands down from the VIP election for %v", left.Round(time.Second))
+		select {
+		case <-ctx.Done():
+			return false
+		case <-changed:
+		case <-time.After(left):
+		}
+	}
+}
+
+// watch calls stand once the node stands down and returns, or returns when ctx ends. A nil
+// StandDown returns at once.
+func (s *StandDown) watch(ctx context.Context, stand func()) {
+	if s == nil {
+		return
+	}
+	for {
+		left, changed := s.state()
+		if left > 0 {
+			stand()
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-changed:
+		}
+	}
 }

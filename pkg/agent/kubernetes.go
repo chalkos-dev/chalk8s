@@ -33,8 +33,10 @@ type side struct {
 	// membership serialises the bootstrap and the join, which both make the node an etcd member.
 	membership sync.Mutex
 
-	// vipHolder is set while the node holds the VIPs.
-	vipHolder atomic.Bool
+	// vipHolder is set while the node holds the VIPs, and vipStandDown keeps it out of the VIP
+	// election after vip-release.
+	vipHolder    atomic.Bool
+	vipStandDown vip.StandDown
 
 	mu sync.Mutex
 	// group runs the loops until stopLoops ends them; nil while none runs.

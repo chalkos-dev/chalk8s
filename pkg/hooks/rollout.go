@@ -122,6 +122,23 @@ func (h *Hooks) etcdMoveLeader(ctx context.Context, _ hook.Call, a rollout.MoveL
 	return hook.OK(m, "%s leads", m.Leader)
 }
 
+// vipReleaseTimeout bounds a release of the VIPs: the holder resigns from the election within
+// seconds, or gives up on etcd and lets its lease expire.
+const vipReleaseTimeout = time.Minute
+
+// vipRelease makes the node stand down from the VIP election, as before its reboot, so another
+// control plane takes the VIPs over while the node's API server still answers.
+func (h *Hooks) vipRelease(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[rollout.VIPReleased] {
+	var rel rollout.VIPReleased
+	if err := askWithin(ctx, vipReleaseTimeout, h.o.VIPSocket, http.MethodPost, "/vip/release", nil, &rel); err != nil {
+		return failed[rollout.VIPReleased](err)
+	}
+	if !rel.Released {
+		return hook.OK(rel, "it held no VIPs")
+	}
+	return hook.OK(rel, "released the VIPs")
+}
+
 // nodeReady checks that the node's Node is Ready.
 func (h *Hooks) nodeReady(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
 	var s agent.StatusAnswer
