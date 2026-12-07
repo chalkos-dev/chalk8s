@@ -1,23 +1,26 @@
 package node
 
 import (
+	"os"
 	"path/filepath"
 
-	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
 )
 
 // Paths are where the node keeps the files of its Kubernetes State; tests point them at temporary
 // directories.
 type Paths struct {
-	// StateDir is the Kubernetes directory on STATE, holding the materials fact and the bootstrap
-	// and etcd markers; the node's materials are beside it.
+	// StateDir is the flavor's state directory, holding the bootstrap and etcd markers and the
+	// pinned addresses.
 	StateDir string
+	// Credentials is the unit's credentials directory, which holds the materials the node is
+	// granted.
+	Credentials string
 	// Cluster is the cluster chalkd builds from the node's config and image.
 	Cluster string
 	// Image is the image's Kubernetes facts; it exists exactly on images with Kubernetes.
 	Image string
-	// NodeFile is the node's identity without secrets.
+	// NodeFile is the node's Kubernetes settings, which the output chalk8s-cluster renders.
 	NodeFile string
 	// RunDir receives the kubelet's files, the certificates and the static pods.
 	RunDir string
@@ -32,23 +35,17 @@ type Paths struct {
 // DefaultPaths are the paths on a node.
 func DefaultPaths() Paths {
 	return Paths{
-		StateDir:   filepath.Join(storage.StateDir, "kubernetes"),
-		Cluster:    kubernetes.ClusterFile,
-		Image:      kubernetes.ImageFile,
-		NodeFile:   "/run/chalkos/node.json",
-		RunDir:     kubernetes.RunDir,
-		PKI:        kubernetes.PKIDir,
-		KubeletPKI: "/var/lib/kubelet/pki",
-		EtcdData:   kubernetes.EtcdDataDir,
+		StateDir:    "/var/lib/chalk8s",
+		Credentials: os.Getenv("CREDENTIALS_DIRECTORY"),
+		Cluster:     kubernetes.ClusterFile,
+		Image:       kubernetes.ImageFile,
+		NodeFile:    kubernetes.NodeFile,
+		RunDir:      kubernetes.RunDir,
+		PKI:         kubernetes.PKIDir,
+		KubeletPKI:  "/var/lib/kubelet/pki",
+		EtcdData:    kubernetes.EtcdDataDir,
 	}
 }
-
-// Materials is the directory of the node's materials on STATE, beside StateDir.
-func (p Paths) Materials() string { return filepath.Join(filepath.Dir(p.StateDir), "materials") }
-
-// MaterialsFact records the kind of node the Kubernetes materials are for and their digests, which
-// the image's rules and effects read as the fact materials.
-func (p Paths) MaterialsFact() string { return filepath.Join(p.StateDir, "materials.json") }
 
 func (p Paths) Manifests() string  { return filepath.Join(p.RunDir, "manifests") }
 func (p Paths) KubeletDir() string { return filepath.Join(p.RunDir, "kubelet") }

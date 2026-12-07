@@ -11,11 +11,11 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
-	"github.com/trevex/chalkos/pkg/internal/golden"
-	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
-	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/kubetest"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalkos/pkg/golden"
 )
 
 func testCluster() kubernetes.Cluster {

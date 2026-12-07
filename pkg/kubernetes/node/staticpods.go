@@ -10,8 +10,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/kubernetes/manifests"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/manifests"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
 // RenderStaticPods writes the static pods from the certificates Prepare wrote, unless etcd's

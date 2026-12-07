@@ -3,18 +3,18 @@ package pki
 import (
 	"crypto/x509"
 	"encoding/json"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets"
 	"net/netip"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
-	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/pki/pkitest"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/kubetest"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki/pkitest"
 )
 
 func testCluster() kubernetes.Cluster {
@@ -365,8 +365,8 @@ func TestConfigFilesBytes(t *testing.T) {
 	if string(auth) != wantAuth {
 		t.Errorf("authentication configuration =\n%s\nwant\n%s", auth, wantAuth)
 	}
-	enc, err := encryptionConfig([]clustersecrets.EncryptionKey{
-		{Name: "k1", Key: make([]byte, clustersecrets.EncryptionKeySize)},
+	enc, err := encryptionConfig([]k8ssecrets.EncryptionKey{
+		{Name: "k1", Key: make([]byte, k8ssecrets.EncryptionKeySize)},
 		{Name: "k0", Key: []byte("0123456789abcdef0123456789abcdef")},
 	})
 	if err != nil {

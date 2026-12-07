@@ -1,15 +1,9 @@
-# The Kubernetes flavor's managed secrets: the cluster's four CAs, the service-account key and the
+# The k8s flavor's managed secrets: the cluster's four CAs, the service-account key and the
 # encryption key, which chalkctl generates per cluster, and the kubelet client certificate issued
 # for each worker. Control-plane nodes receive every material with its key and the node CA, with
 # which they renew node certificates; workers receive the certificates of the Kubernetes and kubelet
-# serving CAs and their kubelet's certificate. Kubernetes reads its materials itself, so no unit is
-# granted any.
-{
-  chalkosLib,
-  config,
-  lib,
-  ...
-}:
+# serving CAs and their kubelet's certificate. node.nix grants them to chalk8s-prepare.
+{ chalkosLib, ... }:
 let
   inherit (chalkosLib) cel;
   ca = commonName: {
@@ -20,7 +14,7 @@ let
   };
 in
 {
-  config = lib.mkIf config.chalkos.kubernetes.enable {
+  config = {
     chalkos.secrets = {
       materials = {
         ca = ca "kubernetes";

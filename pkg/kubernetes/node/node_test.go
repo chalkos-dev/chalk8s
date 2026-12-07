@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets/k8ssecretstest"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"net"
 	"net/netip"
 	"os"
@@ -15,16 +18,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
-	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/kubetest"
-	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/kubernetes/vxlan"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/pki/pkitest"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/kubetest"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/vxlan"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki/pkitest"
 )
 
 var now = time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
@@ -74,32 +76,64 @@ func withCluster(t *testing.T, s State, edit func(c *kubernetes.Cluster)) {
 }
 
 // testNode prepares the files of a node of the kind named name, with materials cut from k.
-func testNode(t *testing.T, kind, name string, k *clustersecrets.KubernetesSecrets) State {
+func testNode(t *testing.T, kind, name string, k *k8ssecrets.KubernetesSecrets) State {
 	t.Helper()
 	root := t.TempDir()
 	s := State{Paths{
-		StateDir:   filepath.Join(root, "state", "kubernetes"),
-		Cluster:    filepath.Join(root, "etc", "cluster.json"),
-		NodeFile:   filepath.Join(root, "run", "node.json"),
-		RunDir:     filepath.Join(root, "run", "kubernetes"),
-		PKI:        filepath.Join(root, "run", "kubernetes", "pki"),
-		KubeletPKI: filepath.Join(root, "var", "lib", "kubelet", "pki"),
-		EtcdData:   filepath.Join(root, "var", "lib", "etcd"),
+		StateDir:    filepath.Join(root, "state", "kubernetes"),
+		Cluster:     filepath.Join(root, "etc", "cluster.json"),
+		NodeFile:    filepath.Join(root, "run", "node.json"),
+		Credentials: filepath.Join(root, "credentials"),
+		RunDir:      filepath.Join(root, "run", "kubernetes"),
+		PKI:         filepath.Join(root, "run", "kubernetes", "pki"),
+		KubeletPKI:  filepath.Join(root, "var", "lib", "kubelet", "pki"),
+		EtcdData:    filepath.Join(root, "var", "lib", "etcd"),
 	}}
 	writeCluster(t, s, testCluster(kind))
-	write(t, s.NodeFile, `{"hostname": "`+name+`", "network": {"networks": {"10-lan": {"address": ["192.168.100.11/24"]}}},
-	  "layers": {"kubernetes": {"nodeName": "`+name+`", "nodeIPs": ["192.168.100.11"], "labels": {"zone": "a", "disk": "ssd"}, "taints": []}}}`)
+	write(t, s.NodeFile, `{"nodeName": "`+name+`", "hostname": "`+name+`", "addresses": ["192.168.100.11"],
+	  "nodeIPs": ["192.168.100.11"], "labels": {"zone": "a", "disk": "ssd"}, "taints": []}`)
 	if k != nil {
 		writeMaterials(t, s, k, kind, name, now)
 	}
 	return s
 }
 
-// writeMaterials gives the node of the kind the materials cut from k at at.
-func writeMaterials(t *testing.T, s State, k *clustersecrets.KubernetesSecrets, kind, name string, at time.Time) {
+// writeMaterials grants the node of the kind the materials cut from k at at, as chalkd grants a
+// unit every material the node holds: the files of its credentials directory.
+func writeMaterials(t *testing.T, s State, k *k8ssecrets.KubernetesSecrets, kind, name string, at time.Time) {
 	t.Helper()
-	if err := materials.Write(s.Materials(), secretstest.KubernetesMaterials(t, *k, pkitest.NodeCA(t, time.Now()), kind, name, at)); err != nil {
+	grantMaterials(t, s, k8ssecretstest.KubernetesMaterials(t, *k, pkitest.NodeCA(t, time.Now()), kind, name, at))
+}
+
+// grantMaterials replaces the node's credentials with the materials ms.
+func grantMaterials(t *testing.T, s State, ms *nodev1.Materials) {
+	t.Helper()
+	root := t.TempDir()
+	state, run := filepath.Join(root, "materials"), filepath.Join(root, "run")
+	if err := materials.Write(state, ms); err != nil {
 		t.Fatal(err)
+	}
+	var names []string
+	for _, m := range ms.GetMaterials() {
+		names = append(names, m.GetName())
+	}
+	if _, err := materials.Grant(run, map[string][]string{"unit": names}, state, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(s.Credentials); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(s.Credentials, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(materials.GrantDir(run, "unit"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if err := os.Rename(filepath.Join(materials.GrantDir(run, "unit"), e.Name()), filepath.Join(s.Credentials, "material_"+e.Name())); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -118,9 +152,9 @@ func onNode(addrs ...string) Resolver {
 // picked finds the fixed address of the nodes testNode prepares.
 var picked = onNode("10.0.2.15", "192.168.100.11")
 
-func secrets(t *testing.T) *clustersecrets.KubernetesSecrets {
+func secrets(t *testing.T) *k8ssecrets.KubernetesSecrets {
 	t.Helper()
-	k := secretstest.KubernetesSecrets(t, now)
+	k := k8ssecretstest.KubernetesSecrets(t, now)
 	return k
 }
 
@@ -201,16 +235,15 @@ func TestPrepareWorker(t *testing.T) {
 	}
 }
 
-// pickingIdentity is the identity of a node without a fixed address that picks one from
+// pickingSettings are the settings of a node without a fixed address that picks one from
 // 192.168.100.0/24.
-func pickingIdentity(name string) string {
-	return `{"hostname": "` + name + `",
-	  "layers": {"kubernetes": {"nodeName": "` + name + `", "nodeIPs": [], "validSubnets": ["192.168.100.0/24"], "labels": {}, "taints": []}}}`
+func pickingSettings(name string) string {
+	return `{"nodeName": "` + name + `", "hostname": "` + name + `", "nodeIPs": [], "validSubnets": ["192.168.100.0/24"], "labels": {}, "taints": []}`
 }
 
 func TestPreparePicksNodeIP(t *testing.T) {
 	s := testNode(t, kubernetes.KindWorker, "w1", secrets(t))
-	write(t, s.NodeFile, pickingIdentity("w1"))
+	write(t, s.NodeFile, pickingSettings("w1"))
 	if err := s.Prepare(now, onNode("10.0.2.15", "192.168.100.12"), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +264,7 @@ func TestPreparePicksNodeIP(t *testing.T) {
 func TestPrepareWithoutNodeIP(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
 	write(t, s.BootstrappedMarker(), "")
-	write(t, s.NodeFile, pickingIdentity("cp1"))
+	write(t, s.NodeFile, pickingSettings("cp1"))
 	if err := s.Prepare(now, onNode("192.168.100.11"), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +323,7 @@ func TestPrepareFailureRemovesFiles(t *testing.T) {
 func TestPrepareControlPlaneWithPickedAddress(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
 	write(t, s.BootstrappedMarker(), "")
-	write(t, s.NodeFile, pickingIdentity("cp1"))
+	write(t, s.NodeFile, pickingSettings("cp1"))
 	if err := s.Prepare(now, onNode("10.0.2.15", "192.168.100.12"), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +401,7 @@ func TestPrepareFlannelInterfaces(t *testing.T) {
 					c.Images.Flannel = kubetest.FlannelImage
 				}
 			})
-			write(t, s.NodeFile, `{"hostname": "w1", "layers": {"kubernetes": {"nodeName": "w1", "validSubnets": ["192.168.100.0/24", "fd00::/64"]}}}`)
+			write(t, s.NodeFile, `{"nodeName": "w1", "validSubnets": ["192.168.100.0/24", "fd00::/64"], "hostname": "w1"}`)
 			err := s.Prepare(now, on(links, tc.addrs...), nil)
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || err.Error() != tc.want) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
@@ -384,8 +417,7 @@ func TestPrepareDualStack(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
 	write(t, s.BootstrappedMarker(), "")
 	withCluster(t, s, func(c *kubernetes.Cluster) { c.IPFamilies = []nodeip.Family{nodeip.IPv6, nodeip.IPv4} })
-	write(t, s.NodeFile, `{"hostname": "cp1",
-	  "layers": {"kubernetes": {"nodeName": "cp1", "nodeIPs": ["192.168.100.11"], "validSubnets": ["fd00::/64"], "labels": {}, "taints": []}}}`)
+	write(t, s.NodeFile, `{"nodeName": "cp1", "hostname": "cp1", "nodeIPs": ["192.168.100.11"], "validSubnets": ["fd00::/64"], "labels": {}, "taints": []}`)
 	if err := s.Prepare(now, onNode("10.0.2.15", "192.168.100.11", "2001:db8::11", "fd00::11"), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -426,12 +458,12 @@ func TestPrepareDualStack(t *testing.T) {
 	}
 }
 
-// A pinned control plane waits for exactly its pinned addresses, whatever its identity says now,
+// A pinned control plane waits for exactly its pinned addresses, whatever its settings say now,
 // and runs nothing without them.
 func TestPreparePinned(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
 	write(t, s.BootstrappedMarker(), "")
-	write(t, s.NodeFile, pickingIdentity("cp1"))
+	write(t, s.NodeFile, pickingSettings("cp1"))
 	if err := s.Prepare(now, onNode("192.168.100.11"), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -486,7 +518,7 @@ func TestPreparePinnedFamiliesChanged(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
 			write(t, s.BootstrappedMarker(), "")
-			write(t, s.NodeFile, pickingIdentity("cp1"))
+			write(t, s.NodeFile, pickingSettings("cp1"))
 			withCluster(t, s, func(c *kubernetes.Cluster) { c.IPFamilies = tc.families })
 			write(t, s.Pin(), tc.pin)
 			err := s.Prepare(now, onNode("192.168.100.11", "fd00::11"), nil)
@@ -503,7 +535,7 @@ func TestPreparePinnedFamiliesChanged(t *testing.T) {
 // Workers pick their addresses at every boot.
 func TestPrepareWorkerIgnoresPin(t *testing.T) {
 	s := testNode(t, kubernetes.KindWorker, "w1", secrets(t))
-	write(t, s.NodeFile, pickingIdentity("w1"))
+	write(t, s.NodeFile, pickingSettings("w1"))
 	write(t, s.Pin(), "192.168.100.11\n")
 	if err := s.Prepare(now, onNode("192.168.100.12"), nil); err != nil {
 		t.Fatal(err)
@@ -760,32 +792,32 @@ func TestPrepareReplacesUntrustedRenewedCertificate(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		// renewed returns the stored certificate and key.
-		renewed func(t *testing.T, k *clustersecrets.KubernetesSecrets) (cert, key string)
+		renewed func(t *testing.T, k *k8ssecrets.KubernetesSecrets) (cert, key string)
 		at      time.Time
 	}{
-		{"foreign CA", func(t *testing.T, _ *clustersecrets.KubernetesSecrets) (string, string) {
+		{"foreign CA", func(t *testing.T, _ *k8ssecrets.KubernetesSecrets) (string, string) {
 			ck := issue(t, secrets(t).CA, "system:node:w1", []string{kpki.NodesGroup}, false)
 			return ck.Certificate, ck.Key
 		}, later},
-		{"other node", func(t *testing.T, k *clustersecrets.KubernetesSecrets) (string, string) {
+		{"other node", func(t *testing.T, k *k8ssecrets.KubernetesSecrets) (string, string) {
 			ck := issue(t, k.CA, "system:node:w2", []string{kpki.NodesGroup}, false)
 			return ck.Certificate, ck.Key
 		}, later},
-		{"extra group", func(t *testing.T, k *clustersecrets.KubernetesSecrets) (string, string) {
+		{"extra group", func(t *testing.T, k *k8ssecrets.KubernetesSecrets) (string, string) {
 			ck := issue(t, k.CA, "system:node:w1", []string{kpki.NodesGroup, kpki.MastersGroup}, false)
 			return ck.Certificate, ck.Key
 		}, later},
-		{"no client authentication", func(t *testing.T, k *clustersecrets.KubernetesSecrets) (string, string) {
+		{"no client authentication", func(t *testing.T, k *k8ssecrets.KubernetesSecrets) (string, string) {
 			ck := issue(t, k.CA, "system:node:w1", []string{kpki.NodesGroup}, true)
 			return ck.Certificate, ck.Key
 		}, later},
-		{"mismatched key", func(t *testing.T, k *clustersecrets.KubernetesSecrets) (string, string) {
+		{"mismatched key", func(t *testing.T, k *k8ssecrets.KubernetesSecrets) (string, string) {
 			ck := issue(t, k.CA, "system:node:w1", []string{kpki.NodesGroup}, false)
 			other := issue(t, k.CA, "system:node:w1", []string{kpki.NodesGroup}, false)
 			return ck.Certificate, other.Key
 		}, later},
 		// It expires after the share's certificate, which has expired too.
-		{"expired", func(t *testing.T, k *clustersecrets.KubernetesSecrets) (string, string) {
+		{"expired", func(t *testing.T, k *k8ssecrets.KubernetesSecrets) (string, string) {
 			ck := issue(t, k.CA, "system:node:w1", []string{kpki.NodesGroup}, false)
 			return ck.Certificate, ck.Key
 		}, later.Add(pki.LeafValidity + time.Hour)},
@@ -994,7 +1026,7 @@ func TestPreparationError(t *testing.T) {
 		t.Errorf("after a preparation: %q", got)
 	}
 
-	write(t, s.NodeFile, pickingIdentity("w1"))
+	write(t, s.NodeFile, pickingSettings("w1"))
 	if err := s.Prepare(now, onNode("10.0.2.15"), nil); err == nil {
 		t.Fatal("prepared without an address")
 	}
@@ -1003,7 +1035,7 @@ func TestPreparationError(t *testing.T) {
 	}
 
 	// A share for another kind of node than the image's.
-	write(t, s.NodeFile, `{"hostname": "w1", "layers": {"kubernetes": {"nodeName": "w1", "nodeIPs": ["192.168.100.11"]}}}`)
+	write(t, s.NodeFile, `{"nodeName": "w1", "nodeIPs": ["192.168.100.11"], "hostname": "w1"}`)
 	cluster, err := os.ReadFile(s.Cluster)
 	if err != nil {
 		t.Fatal(err)
@@ -1064,7 +1096,7 @@ func TestPrepareRunsFirewallLast(t *testing.T) {
 
 	// A preparation that fails before the firewall leaves the chain empty.
 	f.calls = nil
-	write(t, s.NodeFile, pickingIdentity("w1"))
+	write(t, s.NodeFile, pickingSettings("w1"))
 	if err := s.Prepare(now, onNode("10.0.2.15"), f.allow); err == nil {
 		t.Fatal("prepared without an address")
 	}
@@ -1107,7 +1139,7 @@ func TestPrepareWritesVXLANDestinations(t *testing.T) {
 			c.IPFamilies = []nodeip.Family{nodeip.IPv4, nodeip.IPv6}
 			c.Flannel, c.Images.Flannel = &kubernetes.Flannel{MTU: 1430}, kubetest.FlannelImage
 		})
-		write(t, s.NodeFile, `{"hostname": "w1", "layers": {"kubernetes": {"nodeName": "w1", "validSubnets": ["192.168.100.0/24", "fd00::/64"]}}}`)
+		write(t, s.NodeFile, `{"nodeName": "w1", "validSubnets": ["192.168.100.0/24", "fd00::/64"], "hostname": "w1"}`)
 		if err := s.Prepare(now, on(links, tc.addrs...), nil); err != nil {
 			t.Fatal(err)
 		}
@@ -1124,7 +1156,7 @@ func TestPrepareWritesVXLANDestinations(t *testing.T) {
 			netip.MustParsePrefix("192.168.100.0/24"), netip.MustParsePrefix("fd00::/64"), netip.MustParsePrefix("10.1.0.0/16"),
 		}}
 	})
-	write(t, s.NodeFile, `{"hostname": "w1", "layers": {"kubernetes": {"nodeName": "w1", "validSubnets": ["192.168.0.0/16", "fd00::/48"]}}}`)
+	write(t, s.NodeFile, `{"nodeName": "w1", "validSubnets": ["192.168.0.0/16", "fd00::/48"], "hostname": "w1"}`)
 	if err := s.Prepare(now, on(links, "bgp0 192.168.100.11", "bgp0 fd00::11"), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -1142,7 +1174,7 @@ func TestPrepareWritesVXLANDestinations(t *testing.T) {
 	if err := s.Prepare(now, picked, nil); err != nil || !exists(s.VXLAN()) {
 		t.Fatalf("Prepare() = %v", err)
 	}
-	write(t, s.NodeFile, pickingIdentity("w1"))
+	write(t, s.NodeFile, pickingSettings("w1"))
 	if err := s.Prepare(now, onNode("10.0.2.15"), nil); err == nil || exists(s.VXLAN()) {
 		t.Errorf("Prepare() = %v, vxlan kept: %v", err, exists(s.VXLAN()))
 	}
@@ -1225,8 +1257,8 @@ func TestPrepareMarksPrepared(t *testing.T) {
 // TestPrepareGivesTheKubeletEveryCA checks that while the Kubernetes CAs rotate, the kubelet
 // trusts both, and keeps no client certificate of a CA that no longer issues.
 func TestPrepareGivesTheKubeletEveryCA(t *testing.T) {
-	s := secretstest.Kubernetes(t, "lab", now)
-	k, err := s.KubernetesOf("lab")
+	s := k8ssecretstest.Kubernetes(t, "lab", now)
+	k, err := k8ssecrets.Of(s, "lab")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1235,7 +1267,7 @@ func TestPrepareGivesTheKubeletEveryCA(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := currentClient(t, st)
-	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, secretstest.KubernetesDeclarations(), now); err != nil {
+	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, k8ssecretstest.KubernetesDeclarations(), now); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RecordApplied("lab", now); err != nil {
@@ -1244,7 +1276,7 @@ func TestPrepareGivesTheKubeletEveryCA(t *testing.T) {
 	if err := s.SwitchRotation("lab"); err != nil {
 		t.Fatal(err)
 	}
-	switched, err := s.KubernetesOf("lab")
+	switched, err := k8ssecrets.Of(s, "lab")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1253,7 +1285,7 @@ func TestPrepareGivesTheKubeletEveryCA(t *testing.T) {
 		t.Fatal(err)
 	}
 	ca, _ := os.ReadFile(st.KubeletCA())
-	if k, _ = s.KubernetesOf("lab"); string(ca) != k.CABundle() || strings.Count(string(ca), "BEGIN CERTIFICATE") != 2 {
+	if k, _ = k8ssecrets.Of(s, "lab"); string(ca) != k.CABundle() || strings.Count(string(ca), "BEGIN CERTIFICATE") != 2 {
 		t.Error("the kubelet does not trust both Kubernetes CAs")
 	}
 	share, err := st.ReadSecrets()

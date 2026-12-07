@@ -30,6 +30,9 @@ in
     ./kinds.nix
     ./cluster.nix
     ./features.nix
+    ./node.nix
+    ./secrets.nix
+    ./orchestration.nix
   ];
 
   options.chalk8s = {

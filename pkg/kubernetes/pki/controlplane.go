@@ -5,15 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets"
 	"net"
 	"net/netip"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // Names the control plane's certificates carry.
@@ -221,11 +221,11 @@ type (
 // encryptionConfig encrypts secrets with secretbox and the first of the keys; the others decrypt
 // what was encrypted with them. identity still reads secrets written before encryption was
 // configured.
-func encryptionConfig(keys []clustersecrets.EncryptionKey) ([]byte, error) {
+func encryptionConfig(keys []k8ssecrets.EncryptionKey) ([]byte, error) {
 	var box secretbox
 	for _, key := range keys {
-		if len(key.Key) != clustersecrets.EncryptionKeySize {
-			return nil, fmt.Errorf("the encryption key %s must be %d bytes", key.Name, clustersecrets.EncryptionKeySize)
+		if len(key.Key) != k8ssecrets.EncryptionKeySize {
+			return nil, fmt.Errorf("the encryption key %s must be %d bytes", key.Name, k8ssecrets.EncryptionKeySize)
 		}
 		box.Keys = append(box.Keys, secretboxKey{Name: key.Name, Secret: key.Key})
 	}
@@ -241,7 +241,7 @@ func encryptionConfig(keys []clustersecrets.EncryptionKey) ([]byte, error) {
 
 // ParseEncryptionConfig reads the secretbox keys of an encryption configuration encryptionConfig
 // wrote, the encrypting one first.
-func ParseEncryptionConfig(data []byte) ([]clustersecrets.EncryptionKey, error) {
+func ParseEncryptionConfig(data []byte) ([]k8ssecrets.EncryptionKey, error) {
 	var config encryptionConfiguration
 	if err := json.Unmarshal(data, &config); err != nil {
 		// The configuration holds keys: the error does not quote it.
@@ -252,9 +252,9 @@ func ParseEncryptionConfig(data []byte) ([]clustersecrets.EncryptionKey, error) 
 			if p.Secretbox == nil {
 				continue
 			}
-			var keys []clustersecrets.EncryptionKey
+			var keys []k8ssecrets.EncryptionKey
 			for _, k := range p.Secretbox.Keys {
-				keys = append(keys, clustersecrets.EncryptionKey{Name: k.Name, Key: k.Secret})
+				keys = append(keys, k8ssecrets.EncryptionKey{Name: k.Name, Key: k.Secret})
 			}
 			return keys, nil
 		}

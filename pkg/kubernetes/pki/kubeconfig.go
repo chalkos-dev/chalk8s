@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // Kubeconfig is a kubeconfig file with one cluster, one user and one context. Credentials are

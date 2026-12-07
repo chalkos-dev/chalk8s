@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets"
 	"io/fs"
 	"slices"
 	"strings"
@@ -15,10 +16,9 @@ import (
 
 	"k8s.io/apimachinery/pkg/util/validation"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // Groups and name prefixes Kubernetes gives meaning to.
@@ -57,14 +57,11 @@ type Secrets struct {
 	EncryptionKey     []byte
 	// Kubelet is a worker's kubelet client certificate, which the kubelet renews itself.
 	Kubelet *pki.CertKey
-	// NodeCA is the node CA with its key, with which a control-plane node renews node
-	// certificates. Workers do not hold it.
-	NodeCA *pki.CertKey
 	// EncryptionKeyName is the name the encryption key encrypts under.
 	EncryptionKeyName string
 	// Accepted holds what the node still trusts besides the values above while one of them
 	// rotates: on a worker the Kubernetes CAs alone.
-	Accepted *clustersecrets.KubernetesAccepted
+	Accepted *k8ssecrets.KubernetesAccepted
 }
 
 // ReadSecrets reads the node's Kubernetes materials through read, which returns an error wrapping
@@ -72,7 +69,7 @@ type Secrets struct {
 // their keys make it.
 func ReadSecrets(read func(name string) (materials.Files, error)) (Secrets, error) {
 	var s Secrets
-	var a clustersecrets.KubernetesAccepted
+	var a k8ssecrets.KubernetesAccepted
 	get := func(name string, need bool) (materials.Files, bool, error) {
 		f, err := read(name)
 		switch {
@@ -109,9 +106,6 @@ func ReadSecrets(read func(name string) (materials.Files, error)) (Secrets, erro
 	if s.EtcdCA, err = ca(MaterialEtcdCA, false, &a.EtcdCA); err != nil {
 		return Secrets{}, err
 	}
-	if s.NodeCA, err = ca(materials.NodeCA, false, nil); err != nil {
-		return Secrets{}, err
-	}
 	if s.Kubelet, err = ca(MaterialKubeletClient, false, nil); err != nil {
 		return Secrets{}, err
 	}
@@ -136,7 +130,7 @@ func ReadSecrets(read func(name string) (materials.Files, error)) (Secrets, erro
 			return Secrets{}, fmt.Errorf("Kubernetes materials: %s: %w", MaterialEncryptionKey, err)
 		}
 		for _, k := range keys {
-			a.EncryptionKeys = append(a.EncryptionKeys, clustersecrets.EncryptionKey{Name: k.Name, Key: k.Key})
+			a.EncryptionKeys = append(a.EncryptionKeys, k8ssecrets.EncryptionKey{Name: k.Name, Key: k.Key})
 		}
 	}
 	if !isZero(a) {
@@ -170,14 +164,14 @@ func (s Secrets) Kind() string {
 	return kubernetes.KindWorker
 }
 
-func isZero(a clustersecrets.KubernetesAccepted) bool {
+func isZero(a k8ssecrets.KubernetesAccepted) bool {
 	return len(a.CA)+len(a.FrontProxyCA)+len(a.EtcdCA)+len(a.KubeletServingCA)+len(a.ServiceAccountKeys)+len(a.EncryptionKeys) == 0
 }
 
 // secrets returns the materials as the Kubernetes secrets they hold, without the CAs and keys
 // they lack.
-func (s Secrets) secrets() clustersecrets.KubernetesSecrets {
-	k := clustersecrets.KubernetesSecrets{CA: s.CA, ServiceAccountKey: s.ServiceAccountKey, EncryptionKey: s.EncryptionKey, EncryptionKeyName: s.EncryptionKeyName}
+func (s Secrets) secrets() k8ssecrets.KubernetesSecrets {
+	k := k8ssecrets.KubernetesSecrets{CA: s.CA, ServiceAccountKey: s.ServiceAccountKey, EncryptionKey: s.EncryptionKey, EncryptionKeyName: s.EncryptionKeyName}
 	if s.FrontProxyCA != nil {
 		k.FrontProxyCA = *s.FrontProxyCA
 	}
@@ -211,7 +205,7 @@ func (s Secrets) ServiceAccountPublicKeys() ([]string, error) {
 }
 
 // EncryptionKeys are the keys the API server decrypts with, the one that encrypts first.
-func (s Secrets) EncryptionKeys() []clustersecrets.EncryptionKey {
+func (s Secrets) EncryptionKeys() []k8ssecrets.EncryptionKey {
 	return s.secrets().EncryptionKeys()
 }
 
@@ -229,25 +223,19 @@ func IssueKubeletClient(ca pki.CertKey, node string, now time.Time) (pki.CertKey
 func (s Secrets) Validate(kind, node string) error {
 	switch kind {
 	case kubernetes.KindControlPlane:
-		if s.FrontProxyCA == nil || s.EtcdCA == nil || s.KubeletServingCA == nil || s.NodeCA == nil || s.Kubelet != nil {
-			return errors.New("a control plane holds the front-proxy, etcd, kubelet serving and node CAs and no kubelet certificate")
+		if s.FrontProxyCA == nil || s.EtcdCA == nil || s.KubeletServingCA == nil || s.Kubelet != nil {
+			return errors.New("a control plane holds the front-proxy, etcd and kubelet serving CAs and no kubelet certificate")
 		}
 		k := s.secrets()
 		if err := k.Validate(); err != nil {
 			return fmt.Errorf("Kubernetes materials: %w", err)
 		}
-		if err := pki.ValidateCA(*s.NodeCA); err != nil {
-			return fmt.Errorf("Kubernetes materials: nodeCA: %w", err)
-		}
-		if nodeCA, err := pki.ParseCertificate([]byte(s.NodeCA.Certificate)); err != nil || !pki.IsNodeCA(nodeCA) {
-			return errors.New("Kubernetes materials: nodeCA is not a node CA")
-		}
 		if err := s.validateAccepted(); err != nil {
 			return err
 		}
 	case kubernetes.KindWorker:
-		if s.CA.Key != "" || s.FrontProxyCA != nil || s.EtcdCA != nil || s.NodeCA != nil || s.ServiceAccountKey != "" || s.EncryptionKey != nil || s.EncryptionKeyName != "" {
-			return errors.New("a worker holds no CA key, node CA, service account key or encryption key")
+		if s.CA.Key != "" || s.FrontProxyCA != nil || s.EtcdCA != nil || s.ServiceAccountKey != "" || s.EncryptionKey != nil || s.EncryptionKeyName != "" {
+			return errors.New("a worker holds no CA key, service account key or encryption key")
 		}
 		if a := s.Accepted; a != nil && (len(a.FrontProxyCA)+len(a.EtcdCA)+len(a.ServiceAccountKeys)+len(a.EncryptionKeys) > 0) {
 			return errors.New("a worker accepts the Kubernetes and kubelet serving CAs alone")
@@ -322,9 +310,6 @@ func (s Secrets) validateAccepted() error {
 	}
 	if s.KubeletServingCA != nil {
 		cas = append(cas, pki.NamedCA{Name: "kubeletServingCA", CA: *s.KubeletServingCA})
-	}
-	if s.NodeCA != nil {
-		cas = append(cas, pki.NamedCA{Name: "nodeCA", CA: *s.NodeCA})
 	}
 	for _, list := range []struct {
 		name  string

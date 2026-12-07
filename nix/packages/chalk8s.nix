@@ -20,7 +20,7 @@
       ../../test/fixtures
     ];
   };
-  vendorHash = "sha256-I8ReRIdOKONs2qp/eMjxTmAR1bUFQx9ZcbWxa7UFd1M=";
+  vendorHash = "sha256-+NRkJw8wB2qvAEImNEDmJR1viLGvgdE8VXvR2dMFOUU=";
   subPackages = [ "cmd/chalk8s" ];
   doCheck = false;
   env.CGO_ENABLED = 0;

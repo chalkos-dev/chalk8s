@@ -2,22 +2,23 @@ package pki
 
 import (
 	"encoding/json"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets/k8ssecretstest"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
-	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // rotating returns secrets in the accept phase of a rotation of kind, and, switched, the same
 // rotation after its switch.
 func rotating(t *testing.T, kind clustersecrets.Target) (accepting, switched *clustersecrets.Secrets) {
 	t.Helper()
-	s := secretstest.Kubernetes(t, "lab", now)
-	if err := s.BeginRotation(kind, secretstest.KubernetesDeclarations(), now); err != nil {
+	s := k8ssecretstest.Kubernetes(t, "lab", now)
+	if err := s.BeginRotation(kind, k8ssecretstest.KubernetesDeclarations(), now); err != nil {
 		t.Fatal(err)
 	}
 	after, err := s.Clone()
@@ -96,7 +97,7 @@ func TestSharesCarryWhatIsAccepted(t *testing.T) {
 			t.Fatal(err)
 		}
 		want, _ := kubeOf(t, s).ServiceAccountPublicKeys()
-		if !slices.Equal(pubs, want) || !slices.EqualFunc(read.EncryptionKeys(), kubeOf(t, s).EncryptionKeys(), func(a, b clustersecrets.EncryptionKey) bool {
+		if !slices.Equal(pubs, want) || !slices.EqualFunc(read.EncryptionKeys(), kubeOf(t, s).EncryptionKeys(), func(a, b k8ssecrets.EncryptionKey) bool {
 			return a.Name == b.Name && string(a.Key) == string(b.Key)
 		}) {
 			t.Errorf("%s: the share's keys differ from the secrets file's", kind)
@@ -116,10 +117,10 @@ func TestShareRefusesWhatItMustNotAccept(t *testing.T) {
 		"a control plane accepting its issuing CA": func(cp, _ *Secrets) { cp.Accepted.CA = []string{cp.CA.Certificate} },
 		"an accepted CA holding a key":             func(cp, _ *Secrets) { cp.Accepted.CA = []string{other.CA.Certificate + other.CA.Key} },
 		"two encryption keys of one name": func(cp, _ *Secrets) {
-			cp.Accepted.EncryptionKeys = []clustersecrets.EncryptionKey{{Name: kubeOf(t, accepting).EncryptionKeyName, Key: other.EncryptionKey}}
+			cp.Accepted.EncryptionKeys = []k8ssecrets.EncryptionKey{{Name: kubeOf(t, accepting).EncryptionKeyName, Key: other.EncryptionKey}}
 		},
 		"an accepted encryption key that is short": func(cp, _ *Secrets) {
-			cp.Accepted.EncryptionKeys = []clustersecrets.EncryptionKey{{Name: "old", Key: []byte("short")}}
+			cp.Accepted.EncryptionKeys = []k8ssecrets.EncryptionKey{{Name: "old", Key: []byte("short")}}
 		},
 	} {
 		cp, err := secretsFor(t, accepting, kubernetes.KindControlPlane, "cp1", now)

@@ -24,7 +24,7 @@
       {
         "name": "etcd-certs",
         "hostPath": {
-          "path": "/run/chalkos/kubernetes/pki/etcd",
+          "path": "/run/chalk8s/pki/etcd",
           "type": "Directory"
         }
       }

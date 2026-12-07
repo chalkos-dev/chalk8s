@@ -1,33 +1,30 @@
 package pki
 
 import (
-	"crypto/rand"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/k8ssecrets/k8ssecretstest"
 	"io/fs"
-	"math/big"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
-	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/pki/pkitest"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki/pkitest"
 )
 
 var now = time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
 
-func secrets(t *testing.T) *clustersecrets.KubernetesSecrets {
+func secrets(t *testing.T) *k8ssecrets.KubernetesSecrets {
 	t.Helper()
-	k := secretstest.KubernetesSecrets(t, now)
+	k := k8ssecretstest.KubernetesSecrets(t, now)
 	return k
 }
 
@@ -49,9 +46,6 @@ func TestShareByKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cp.NodeCA == nil || *cp.NodeCA != secretstest.NodeCA(t, *secrets) {
-		t.Error("the control-plane share lacks the node CA")
-	}
 	if cp.CA != k.CA || *cp.EtcdCA != k.EtcdCA || *cp.FrontProxyCA != k.FrontProxyCA || *cp.KubeletServingCA != k.KubeletServingCA || cp.ServiceAccountKey != k.ServiceAccountKey ||
 		string(cp.EncryptionKey) != string(k.EncryptionKey) || cp.Kubelet != nil {
 		t.Error("the control-plane share lacks a secret of the control plane")
@@ -61,7 +55,7 @@ func TestShareByKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w.CA.Key != "" || w.FrontProxyCA != nil || w.EtcdCA != nil || w.NodeCA != nil || w.ServiceAccountKey != "" || w.EncryptionKey != nil {
+	if w.CA.Key != "" || w.FrontProxyCA != nil || w.EtcdCA != nil || w.ServiceAccountKey != "" || w.EncryptionKey != nil {
 		t.Errorf("the worker's materials hold a control-plane secret: %+v", w.Kind())
 	}
 	if w.KubeletServingCA == nil || *w.KubeletServingCA != (pki.CertKey{Certificate: k.KubeletServingCA.Certificate}) {
@@ -91,7 +85,7 @@ func TestReadSecretsFromTheNode(t *testing.T) {
 	k := secrets(t)
 	for kind, node := range map[string]string{kubernetes.KindControlPlane: "cp1", kubernetes.KindWorker: "w1"} {
 		dir := filepath.Join(t.TempDir(), "materials")
-		if err := materials.Write(dir, secretstest.KubernetesMaterials(t, *k, pkitest.NodeCA(t, now), kind, node, now)); err != nil {
+		if err := materials.Write(dir, k8ssecretstest.KubernetesMaterials(t, *k, pkitest.NodeCA(t, now), kind, node, now)); err != nil {
 			t.Fatal(err)
 		}
 		s, err := ReadSecrets(func(name string) (materials.Files, error) { return materials.Read(dir, name) })
@@ -114,7 +108,7 @@ func TestValidateRefusesAWorkerHoldingAKey(t *testing.T) {
 	k := secrets(t)
 	w, _ := workerSecrets(t, k, "w1", now)
 	w.EncryptionKey = k.EncryptionKey
-	if err := w.Validate(kubernetes.KindWorker, "w1"); err == nil || err.Error() != "a worker holds no CA key, node CA, service account key or encryption key" {
+	if err := w.Validate(kubernetes.KindWorker, "w1"); err == nil || err.Error() != "a worker holds no CA key, service account key or encryption key" {
 		t.Errorf("Validate = %v", err)
 	}
 	w, _ = workerSecrets(t, k, "w1", now)
@@ -166,12 +160,12 @@ func TestShareValidateRefuses(t *testing.T) {
 		"worker accepting a service-account key": func() Secrets {
 			s := w
 			pub, _ := pki.ServiceAccountPublicKey(other.ServiceAccountKey)
-			s.Accepted = &clustersecrets.KubernetesAccepted{ServiceAccountKeys: []string{pub}}
+			s.Accepted = &k8ssecrets.KubernetesAccepted{ServiceAccountKeys: []string{pub}}
 			return s
 		},
 		"worker accepting an encryption key": func() Secrets {
 			s := w
-			s.Accepted = &clustersecrets.KubernetesAccepted{EncryptionKeys: []clustersecrets.EncryptionKey{{Name: "old", Key: other.EncryptionKey}}}
+			s.Accepted = &k8ssecrets.KubernetesAccepted{EncryptionKeys: []k8ssecrets.EncryptionKey{{Name: "old", Key: other.EncryptionKey}}}
 			return s
 		},
 	} {
@@ -352,78 +346,21 @@ func TestShareValidateFor(t *testing.T) {
 }
 
 // withNodeCA returns secrets with the Kubernetes secrets and a node CA.
-func withNodeCA(t *testing.T, k *clustersecrets.KubernetesSecrets) *clustersecrets.Secrets {
+func withNodeCA(t *testing.T, k *k8ssecrets.KubernetesSecrets) *clustersecrets.Secrets {
 	t.Helper()
-	s := secretstest.Kubernetes(t, "lab", now)
-	if err := secretstest.SetKubernetes(&s, "lab", *k); err != nil {
+	s := k8ssecretstest.Kubernetes(t, "lab", now)
+	if err := k8ssecretstest.SetKubernetes(&s, "lab", *k); err != nil {
 		t.Fatal(err)
 	}
 	return &s
 }
 
 // kubeOf is the Kubernetes view of the cluster lab of s.
-func kubeOf(t *testing.T, s *clustersecrets.Secrets) clustersecrets.KubernetesSecrets {
+func kubeOf(t *testing.T, s *clustersecrets.Secrets) k8ssecrets.KubernetesSecrets {
 	t.Helper()
-	k, err := s.KubernetesOf("lab")
+	k, err := k8ssecrets.Of(*s, "lab")
 	if err != nil {
 		t.Fatal(err)
 	}
 	return k
-}
-
-func TestShareNodeCA(t *testing.T) {
-	k := secrets(t)
-	nodeCA := pkitest.NodeCA(t, now)
-	w, err := workerSecrets(t, k, "w1", now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.NodeCA = &nodeCA
-	without := controlPlaneSecrets(t, k, nodeCA)
-	without.NodeCA = nil
-	osCA, err := pki.NewOSCA(now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, s := range map[string]Secrets{
-		"a worker share with the node CA":          w,
-		"a control-plane share without it":         without,
-		"a control-plane share with the OS CA":     controlPlaneSecrets(t, k, osCA),
-		"a control-plane share with a leaf CA":     controlPlaneSecrets(t, k, k.FrontProxyCA),
-		"a control-plane share with a key-less CA": controlPlaneSecrets(t, k, pki.CertKey{Certificate: nodeCA.Certificate}),
-	} {
-		if err := s.Validate(s.Kind(), ""); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-}
-
-// TestControlPlaneShareAcceptsNoCAOfTheNodeCAsKey checks that a CA a control plane accepts never
-// shares the node CA's key: certificates the node CA issued would verify as that CA's.
-func TestControlPlaneShareAcceptsNoCAOfTheNodeCAsKey(t *testing.T) {
-	k := secrets(t)
-	nodeCA := pkitest.NodeCA(t, now)
-	_, key, err := nodeCA.Parse()
-	if err != nil {
-		t.Fatal(err)
-	}
-	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "copy"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
-		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	next, err := pki.NewCA("next front-proxy CA", now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	etcd, err := pki.NewCA("next etcd CA", now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := controlPlaneSecrets(t, k, nodeCA)
-	s.Accepted = &clustersecrets.KubernetesAccepted{CA: []string{string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))}, FrontProxyCA: []string{next.Certificate}, EtcdCA: []string{etcd.Certificate}}
-	if err := s.Validate(s.Kind(), ""); err == nil || !strings.Contains(err.Error(), "nodeCA") {
-		t.Errorf("err = %v, want a refusal naming the node CA", err)
-	}
 }

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
-	kpki "github.com/trevex/chalkos/pkg/kubernetes/pki"
-	"github.com/trevex/chalkos/pkg/materials"
+	kpki "github.com/chalkos-dev/chalk8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 )
 
 // State is the node's Kubernetes state in the files at its paths: the materials, the markers of its
@@ -23,18 +23,11 @@ type State struct {
 // ErrNoMaterials means the node holds no Kubernetes materials yet.
 var ErrNoMaterials = errors.New("the node has no Kubernetes materials; deliver them with chalkctl install or chalkctl config apply --materials")
 
-// ReadSecrets reads the node's Kubernetes materials from STATE and validates them as the kind of
-// node they are for.
+// ReadSecrets reads the node's Kubernetes materials from the unit's credentials and validates them
+// as the kind of node they are for. A unit reads its credentials once, when it starts, so they
+// never mix two deliveries.
 func (s State) ReadSecrets() (kpki.Secrets, error) {
-	// One snapshot, so a delivery that replaces the materials meanwhile never mixes two of them.
-	held, err := materials.Open(s.Materials())
-	if errors.Is(err, fs.ErrNotExist) {
-		return kpki.Secrets{}, ErrNoMaterials
-	}
-	if err != nil {
-		return kpki.Secrets{}, err
-	}
-	secrets, err := kpki.ReadSecrets(held.Read)
+	secrets, err := kpki.ReadSecrets(func(name string) (materials.Files, error) { return ReadGranted(s.Credentials, name) })
 	if errors.Is(err, fs.ErrNotExist) {
 		return kpki.Secrets{}, ErrNoMaterials
 	}

@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/kubernetes"
-	"github.com/trevex/chalkos/pkg/kubernetes/nodeip"
-	"github.com/trevex/chalkos/pkg/kubernetes/vxlan"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/nodeip"
+	"github.com/chalkos-dev/chalk8s/pkg/kubernetes/vxlan"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
 // addressesTarget is the systemd target that says the node's addresses have settled.
