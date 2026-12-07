@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.7.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.6.0...v0.7.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* follow chalkos v0.21.0 MachinePool ([#45](https://github.com/chalkos-dev/chalkos-k8s/issues/45))
+
+### Features
+
+* follow chalkos v0.21.0 MachinePool ([#45](https://github.com/chalkos-dev/chalkos-k8s/issues/45)) ([c1ff6ee](https://github.com/chalkos-dev/chalkos-k8s/commit/c1ff6ee32a22330c86db5068e9ced6eac00f32cb))
+
 ## [0.6.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.5.0...v0.6.0) (2026-12-07)
 
 
