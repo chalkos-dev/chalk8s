@@ -42,8 +42,9 @@ type kubernetesCluster struct {
 	*labtest.Lab
 	// fleet is the lab's fleet documents, which name cp1 and w1 at their forwarded ports.
 	fleet string
-	// apiPort is the host's port forwarded to cp1's API server.
-	apiPort int
+	// apiPort is the host's port forwarded to cp1's API server, and registryPort the one
+	// forwarded to the cluster registry cp1 serves.
+	apiPort, registryPort int
 	// cs is a cluster-admin client of the cluster, once bring-up made one, and cfg its config.
 	cs  kubernetes.Interface
 	cfg *rest.Config
@@ -63,20 +64,23 @@ func TestKubernetesCluster(t *testing.T) {
 	c := &kubernetesCluster{Lab: l, fleet: filepath.Join(l.State, "chalkos.yaml")}
 	for _, n := range l.Lab.Nodes {
 		for _, f := range n.Forwards {
-			if n.Name == "cp1" && f.Guest == apiServerPort {
+			switch {
+			case n.Name == "cp1" && f.Guest == apiServerPort:
 				c.apiPort = f.Host
+			case n.Name == "cp1" && f.Guest == clusterRegistryPort:
+				c.registryPort = f.Host
 			}
 		}
 	}
-	if c.apiPort == 0 {
-		t.Fatalf("the lab forwards no port to cp1's API server, port %d", apiServerPort)
+	if c.apiPort == 0 || c.registryPort == 0 {
+		t.Fatalf("the lab forwards no port to cp1's API server, port %d, or its cluster registry, port %d", apiServerPort, clusterRegistryPort)
 	}
 
 	for _, phase := range []struct {
 		name string
 		run  func(*testing.T)
 	}{{"bring-up", c.bringUp}, {"pods", c.pods}, {"status", c.status}, {"reboot", c.reboot},
-		{"renewals", c.renewals}, {"rotations", c.rotations}, {"remove", c.remove}, {"revoke", c.revoke}} {
+		{"registry", c.registry}, {"renewals", c.renewals}, {"rotations", c.rotations}, {"remove", c.remove}, {"revoke", c.revoke}} {
 		if !t.Run(phase.name, phase.run) {
 			return
 		}

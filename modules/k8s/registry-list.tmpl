@@ -1,0 +1,3 @@
+{{- printf "%-16s %-48s %-20s %s" "NODE" "REPOSITORY" "TAG" "DIGEST" }}
+{{ range $node, $c := .catalog }}{{ range $c.images }}{{ printf "%-16s %-48s %-20s %s" $node .repository .tag .digest }}
+{{ end }}{{ end -}}

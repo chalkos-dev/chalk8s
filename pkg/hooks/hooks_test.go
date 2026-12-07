@@ -190,6 +190,12 @@ func run(t *testing.T, socket, name string) *hookv1.RunResponse {
 // runWith runs the hook name with the arguments on the node cp1 with the agent at socket.
 func runWith(t *testing.T, socket, name string, args map[string]any) *hookv1.RunResponse {
 	t.Helper()
+	return runOpts(t, Options{Socket: socket}, name, args)
+}
+
+// runOpts runs the hook name with the arguments on the node cp1 with the hooks' options o.
+func runOpts(t *testing.T, o Options, name string, args map[string]any) *hookv1.RunResponse {
+	t.Helper()
 	in, err := structpb.NewStruct(args)
 	if err != nil {
 		t.Fatal(err)
@@ -203,7 +209,7 @@ func runWith(t *testing.T, socket, name string, args map[string]any) *hookv1.Run
 		t.Fatal(err)
 	}
 	var out, errOut bytes.Buffer
-	if status := hook.ServeIO(context.Background(), bytes.NewReader(req), &out, &errOut, New(Options{Socket: socket}).Handlers()...); status != 0 {
+	if status := hook.ServeIO(context.Background(), bytes.NewReader(req), &out, &errOut, New(o).Handlers()...); status != 0 {
 		t.Fatalf("%s exited %d: %s", name, status, errOut.String())
 	}
 	var resp hookv1.ProgramResponse
