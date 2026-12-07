@@ -3,6 +3,7 @@
 package hooks
 
 import (
+	"cmp"
 	"context"
 	"crypto/x509"
 	"encoding/pem"
@@ -100,18 +101,41 @@ func (h *Hooks) nodeHealth(ctx context.Context, _ hook.Call, _ hook.None) hook.R
 }
 
 // bootstrap initialises the cluster on the node, a control plane, and waits until its control
-// plane applied the add-ons; a node that is an etcd member already answers OK too. Its facts
-// carry the etcd cluster's ID, which chalkctl records as the cluster's. A node that cannot
-// bootstrap yet, as one whose preparation has not finished, answers RETRY.
+// plane applied the add-ons; a node that is an etcd member already answers the same. It answers
+// OK once the node's Node is Ready and its control-plane pods run what its config names and are
+// Ready, as the cluster's health expects of a control plane, and RETRY until then: the nodes that
+// join after it, and the delivery after the joins, then find the cluster healthy. Its facts carry
+// the etcd cluster's ID, which chalkctl records as the cluster's. A node that cannot bootstrap
+// yet, as one whose preparation has not finished, answers RETRY too.
 func (h *Hooks) bootstrap(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[agent.BootstrapAnswer] {
 	var b agent.BootstrapAnswer
 	if err := agent.Ask(ctx, h.o.Socket, http.MethodPost, "/bootstrap", nil, &b); err != nil {
 		return hook.Retry[agent.BootstrapAnswer](agentRetry, "%v", err)
 	}
+	var s agent.StatusAnswer
+	if err := agent.Ask(ctx, h.o.Socket, http.MethodGet, "/status", nil, &s); err != nil {
+		return hook.Retry[agent.BootstrapAnswer](agentRetry, "the bootstrapped node's status: %v", err)
+	}
+	if why := controlPlaneNotReady(s); why != "" {
+		return hook.Retry[agent.BootstrapAnswer](agentRetry, "etcd cluster %s; %s", b.ClusterID, why)
+	}
 	if b.Already {
 		return hook.OK(b, "bootstrapped already: etcd cluster %s", b.ClusterID)
 	}
 	return hook.OK(b, "etcd cluster %s; applied %d objects", b.ClusterID, b.Applied)
+}
+
+// controlPlaneNotReady says why a control plane does not serve its cluster as its health expects
+// yet: its Node is not Ready, or its control-plane pods are behind its config or not Ready; ""
+// once it does.
+func controlPlaneNotReady(s agent.StatusAnswer) string {
+	switch {
+	case s.NodeReady != "True":
+		return "its Node is not Ready yet: " + cmp.Or(s.NodeReady, "unregistered")
+	case !s.ControlPlanePodsCurrent:
+		return "its control plane is not ready yet: " + s.ControlPlanePods
+	}
+	return ""
 }
 
 // checkDelivery checks a delivery before it changes the node. It refuses materials of another kind

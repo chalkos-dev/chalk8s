@@ -29,6 +29,9 @@ type Facts struct {
 	// ControlPlaneCurrent is set on a bootstrapped control plane while its API server and etcd
 	// serve the certificates it holds and its API server answers ready.
 	ControlPlaneCurrent bool `json:"controlPlaneCurrent"`
+	// ControlPlanePodsCurrent is set on a control plane while its static pods run what its config
+	// names and are Ready.
+	ControlPlanePodsCurrent bool `json:"controlPlanePodsCurrent"`
 }
 
 // Versions are the releases a node runs, as 1.37.3: the API server its running config names, on
@@ -79,9 +82,10 @@ func (a *Agent) Facts(ctx context.Context) (Facts, error) {
 		return Facts{}, err
 	}
 	f := Facts{Kind: st.Kind, Phase: st.Phase, NodeReady: st.NodeReady, AddonsApplied: st.AddonsApplied,
-		Versions:            Versions{APIServer: st.APIServerVersion, Kubelet: st.KubeletVersion},
-		VIP:                 VIPFact{Holder: st.VIP == "holder"},
-		ControlPlaneCurrent: st.ControlPlaneCurrent,
+		Versions:                Versions{APIServer: st.APIServerVersion, Kubelet: st.KubeletVersion},
+		VIP:                     VIPFact{Holder: st.VIP == "holder"},
+		ControlPlaneCurrent:     st.ControlPlaneCurrent,
+		ControlPlanePodsCurrent: st.ControlPlanePodsCurrent,
 	}
 	for _, p := range st.ControlPlaneStaticPods {
 		switch p.Name {
