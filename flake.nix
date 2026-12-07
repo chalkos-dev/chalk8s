@@ -5,7 +5,7 @@
   # programs build with. chalknos, the router flavor, pinned to a release: its FRR module and its
   # Go packages of FRR's config and status serve the BGP of chalk8s, on the same chalkos. go.mod
   # requires the same versions once a package of chalk8s imports them; they move together.
-  inputs.chalkos.url = "github:chalkos-dev/chalkos/7559f05d5eb3a3a0feed37da06b25bd68943242a";
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/8d37e095590745d4f7e0c03027c6c99b9f2355bb";
   inputs.chalknos.url = "github:chalkos-dev/chalknos/v0.4.0";
   inputs.chalknos.inputs.chalkos.follows = "chalkos";
   inputs.nixpkgs.follows = "chalkos/nixpkgs";

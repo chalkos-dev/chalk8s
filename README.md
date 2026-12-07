@@ -11,7 +11,7 @@ The flavor is being rebuilt, one feature per pull request. This is what the repo
 
 | Part | State |
 | --- | --- |
-| The kinds `Node`, `Cluster`, `Addon` and `Flannel` | rebuilt, without the rules that keep settings once a node holds Kubernetes materials |
+| The kinds `Node`, `Cluster`, `Addon` and `Flannel`, with the rules that keep settings once a node holds Kubernetes materials | rebuilt |
 | The Kubernetes releases 1.35, 1.36 and 1.37 and their kubelet builds | rebuilt |
 | The images `k8s-<minor>-kvm` and `k8s-<minor>-metal` of each release, and their tests | rebuilt |
 | Node preparation, containerd and the CNI, the agent, bring-up, status and operations, the rollout, renewals and revocation, rotations, the cluster registry, BGP, storage and GPU features | still in `frozen/` |
