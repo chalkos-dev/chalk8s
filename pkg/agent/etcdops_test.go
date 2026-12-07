@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -99,7 +100,8 @@ func TestEtcdMembers(t *testing.T) {
 		t.Fatalf("members %v", list)
 	}
 	for _, m := range list {
-		if m.Learner || m.Unhealthy != "" || len(m.PeerURLs) != 1 || len(m.ID) != 16 {
+		// The ID is hex without leading zeros, which a random ID may have.
+		if id, err := strconv.ParseUint(m.ID, 16, 64); m.Learner || m.Unhealthy != "" || len(m.PeerURLs) != 1 || err != nil || m.ID != strconv.FormatUint(id, 16) {
 			t.Errorf("member %v, want a healthy voter", m)
 		}
 	}
