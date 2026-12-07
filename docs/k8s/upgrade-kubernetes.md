@@ -1,98 +1,65 @@
 ---
 title: "Upgrade Kubernetes"
-description: "Move a cluster to a new Kubernetes release: the control plane through config first, then the kubelets through new images"
+description: "Move a cluster to a new Kubernetes release: the control plane through config first, then the kubelets through images of the new minor"
 ---
 
 # Upgrade Kubernetes
 
-This page is for an operator who moves a cluster to a new Kubernetes release. The release takes two
-steps. First the control plane moves through config:
-[`chalkctl config apply`](../reference/cli/chalkctl_config_apply.md) delivers new image references
-to the control planes one at a time, then to the other nodes. Then the kubelets move through new OS
-images: [`chalkctl upgrade`](../reference/cli/chalkctl_upgrade.md) installs them, keeps etcd's
-quorum and drains each node within its PodDisruptionBudgets. Both commands keep the Kubernetes
-version skew policy across the nodes. At the end every node runs the new release, and its Node is
-`Ready` and schedulable again.
+This page is for an operator who moves a cluster to a new Kubernetes release. A release takes two
+steps, because a kubelet must not be newer than the API server it talks to:
 
-The second step builds on [Upgrade nodes](../operate/upgrade.md), which covers the image, the
-config and rollback. A run of `chalkctl upgrade` on three control planes and a worker reads:
+1. The control plane moves through config. The `Cluster` document names the images of the API
+   server, the controller-manager, the scheduler and kube-proxy, and
+   [`chalkctl config apply`](https://chalkos.dev/reference/cli/chalkctl_config_apply/) delivers
+   new references to the control planes one at a time, then to the other nodes.
+2. The kubelets move through images. Each image of the k8s flavor carries the kubelet of one
+   Kubernetes minor, and [`chalkctl upgrade`](https://chalkos.dev/reference/cli/chalkctl_upgrade/)
+   installs the image of the new minor on every node, control planes first, draining each node
+   before its reboot.
 
-```text
-upgrading node-kvm on kvm to 23112865089f (v2): cp1, cp2, cp3, w1
-cp1: installing 23112865089f (v2)
-cp1: config unchanged
-cp1: installed 23112865089f (v2), staged as .staged-chalkos_2.efi
-cp1: cordoned, evicted 2 pods, kept 6
-cp1: activated 23112865089f (v2), which boots next as chalkos_2+3.efi
-cp1: rebooting into 23112865089f (v2)
-cp1: runs 23112865089f (v2), found healthy
-cp1: uncordoned
-cp2: installing 23112865089f (v2)
-...
-cp3: uncordoned
-w1: installing 23112865089f (v2)
-w1: config unchanged
-w1: installed 23112865089f (v2), staged as .staged-chalkos_2.efi
-w1: cordoned, evicted 1 pod, kept 2
-w1: activated 23112865089f (v2), which boots next as chalkos_2+3.efi
-w1: rebooting into 23112865089f (v2)
-w1: runs 23112865089f (v2), found healthy
-w1: uncordoned
-upgraded 4 nodes to 23112865089f (v2)
-```
-
-The output comes from a lab cluster. `...` stands for cp2's and cp3's lines, which repeat cp1's.
+The k8s flavor holds both steps to the
+[Kubernetes version skew policy](https://kubernetes.io/releases/version-skew-policy/). At the end
+every node runs the new release, and its Node is `Ready` and schedulable again. The second step
+builds on [Upgrade nodes](https://chalkos.dev/operate/upgrade/), which covers images, staging and
+rollback.
 
 ## Before you begin
 
-- You have run an upgrade as [Upgrade nodes](../operate/upgrade.md) describes, and hold the
-  credentials it lists.
-- The nodes reach the new release's images, in their registry or through a mirror, as
-  [Registries and mirrors](../operate/registries.md) describes.
-- The image author has built the new image, and it is signed into the directory the fleet documents
-  names.
+- You hold the secrets file, which `chalkctl config apply` needs, and know how an upgrade runs, as
+  [Upgrade nodes](https://chalkos.dev/operate/upgrade/) describes.
+- The nodes reach the new release's images, in their registry, through a mirror or in the
+  [cluster registry](cluster-registry.md).
+- For a new minor, you have the images of the k8s flavor for it, such as `k8s-1-37-metal` or
+  `k8s-1-37-kvm` from `ghcr.io/chalkos-dev/chalkos-k8s`, or images of your own built with
+  `chalkos.k8s.version` set to it.
 - The cluster has three control planes, for an upgrade without API downtime. A cluster with one or
-  two needs `--allow-downtime`, described below.
+  two needs `--allow-disruption`, as [Keep etcd's quorum](#keep-etcds-quorum) describes.
 - kubectl is on your workstation, for the checks.
 
 ## Plan the two steps of a release
 
-The image fixes the kubelet's release. The image author sets it in the image's modules, as [Choose
-the kubelet's release](../build/images-and-platforms.md#choose-the-kubelets-release) describes, and
-every image with the Kubernetes flavor is built again. The control plane, kube-proxy, CoreDNS and the
-pod sandbox run the images the `Cluster` document names, as [Name the images of the
-components](configure.md#name-the-images-of-the-components) describes.
+The image fixes the kubelet's release. Its build option `chalkos.k8s.version` selects a minor of
+`modules/k8s/releases.nix`, each pinned to a patch release, the newest by default. The flavor
+publishes an image per minor and platform, named after it, such as `k8s-1-37-kvm`. The control
+plane, kube-proxy, CoreDNS, etcd and the pod sandbox run the images the `Cluster` document names,
+as [Configure the cluster](configure.md) describes.
 
-A kubelet must not be newer than the API server it talks to, so the control plane moves first:
+Move one minor at a time:
 
-1. Change the references of `images` in the `Cluster` document to the new release and deliver the
-   config to every node with `chalkctl config apply`, as
+1. Name the new release's images in the `Cluster` document and deliver it with
+   `chalkctl config apply`, as
    [Roll the control plane out through config](#roll-the-control-plane-out-through-config)
    describes.
-2. Upgrade the nodes to the new image with `chalkctl upgrade`, as the sections from
-   [Choose the order and the batch size](#choose-the-order-and-the-batch-size)
-   on describe.
+2. Upgrade the nodes to the image of the new minor with `chalkctl upgrade`, as
+   [Roll the kubelets out through images](#roll-the-kubelets-out-through-images) describes.
 
-A patch release of the control plane is the first step alone, and a patch release of the kubelet is
-the second step alone. Move one minor release at a time, as the
-[Kubernetes version skew policy](https://kubernetes.io/releases/version-skew-policy/) requires.
-
-The two steps run apart. `chalkctl upgrade` delivers each node's config with its image, so it
-refuses a config whose API server differs from the one the node runs, before it sends any image:
-
-```text
-chalkctl: w1: the fleet documents' config changes the API server from 1.37.2 to 1.37.3, which an upgrade does not deliver; deliver the config with chalkctl config apply first, which orders the nodes for it, then upgrade
-```
-
-Deliver the new `Cluster` document with `chalkctl config apply` to every node first. The upgrade
-that follows delivers the same config, which changes no API server.
+A patch release of the control plane is the first step alone. A patch release of the kubelet
+comes with an image built from a newer `releases.nix`, and is the second step alone.
 
 ## Roll the control plane out through config
 
 Change the four versioned references of the `Cluster` document to the new release, and the other
-references when the release names new ones. Pin each by its digest, as
-[Name the images of the components](configure.md#name-the-images-of-the-components)
-describes:
+references when the release names new ones. Pin each by its digest:
 
 ```yaml title="cluster/cluster.yaml"
 images:
@@ -103,383 +70,261 @@ images:
   # etcd, coredns, pause and flannel as before
 ```
 
-Then deliver the config to every node of the cluster in one command:
+Each image's checker compares these references with its own kubelet before a node takes the
+config: the API server is no older than the kubelet and at most three minors newer, the
+controller-manager and the scheduler are no newer than the API server and at most one minor
+older, and kube-proxy is no newer than the API server and at most three minors older. Check the
+files with `chalkctl validate`, then deliver the config to every node of the cluster:
 
 ```sh
-chalkctl config apply cp1 cp2 cp3 w1 --secrets=secrets.age
+chalkctl config apply --cluster lab --secrets=secrets.age
 ```
 
-The config changes the API server's version, so chalkctl orders the run. It checks the versions
-every node runs first, as
-[Check the versions every node runs](#check-the-versions-every-node-runs)
-describes. Then the control planes get the config one at a time, in the order of their names,
-whatever order the command names them in:
+The config changes the API server, so chalkctl orders the run through the flavor's plan hook. The
+hook runs on the first control plane by name, reads the versions every node runs, checks the new
+API server against them as [Check the versions every node runs](#check-the-versions-every-node-runs)
+describes, and splits the run into two stages:
 
-1. chalkctl checks that etcd keeps its quorum without the control plane, as before a reboot.
-2. It delivers the config on trial, for `--try` or else 10 minutes. The kubelet restarts and
-   replaces the static pods of the API server, the controller-manager and the scheduler.
-3. It waits until the node's Node is `Ready` and its three static pods run the images the config
-   names and are `Ready`. A Node that is not `Ready` only because no CNI runs yet passes, as in a
-   cluster created without one.
-4. It confirms the trial once the node is healthy, as any trial.
+1. `control-plane`: the control planes, one at a time in the order of their names. Before each,
+   the flavor checks on another control plane that etcd keeps its quorum while that control
+   plane's API server restarts. The node gets the config on trial, for `--try` or else 10 minutes:
+   its kubelet replaces the static pods of the API server, the controller-manager and the
+   scheduler. chalkctl confirms the trial once the node's Node is `Ready` and its control-plane
+   pods run the images the config names and are `Ready`.
+2. `nodes`: the other nodes, once every bootstrapped control plane runs the new API server. No node
+   reboots and no node drains.
 
-The other nodes get the config after the last control plane, without a trial unless `--try` asks
-for one. No node reboots and no node drains. A run on three control planes and a worker reads:
+The run's trail starts with the plan, as in the e2e test's bring-up, whose config changed no API
+server:
 
 ```text
-cp1: config 0 added, 0 removed, 1 changed
-cp1: delivering config <version> on trial until <deadline>
-restarted chalkos-kubernetes.service
-restarted kubelet.service
-cp1 runs config <version> on trial; it rolls back to config <previous-version> by itself unless confirmed within 10m0s
-cp1: waiting for kubernetes to serve with the config
-cp1: waiting for a new connection and the node's health to confirm config <version>
-cp1 keeps config <version>: the trial is confirmed
-cp2: config 0 added, 0 removed, 1 changed
-...
-cp3 keeps config <version>: the trial is confirmed
-w1: config 0 added, 0 removed, 1 changed
-restarted chalkos-kubernetes.service
-restarted kubelet.service
-w1 runs config <version>
+plan: k8s/plan on cp1 (running image), descriptor sha256:9ef3e33bfb8d…
 ```
 
-`<version>` stands for each node's new config version, and `...` for cp2's and cp3's lines, which
-repeat cp1's. Each control plane takes a few minutes: its kubelet pulls the new images and starts
-the static pods again. The first control plane that gets the config applies the add-ons too, so
+Each control plane takes a few minutes while its kubelet pulls the new images and starts the static
+pods again. The first control plane that runs the new config applies the add-ons too, so
 kube-proxy's DaemonSet moves to the new image while the other control planes still run the old API
-server. Within a patch release the skew policy allows that. In a minor upgrade, kube-proxy runs one
-minor ahead of the API servers not yet rolled until the run finishes, so run it to the end without
-a pause.
-
-A command that names one node takes the same path when the config changes its API server: the
-version check over every node, etcd's quorum check, the trial and the wait. Without such a change,
-`chalkctl config apply` delivers node by node, as for any other config.
+server. The skew policy allows kube-proxy one minor ahead of an API server only while the run goes
+on, so run a minor upgrade to its end without a pause.
 
 ### Act on a node that fails its trial
 
 The first node that fails stops the run. A control plane whose static pods do not run the new
-images by the trial's deadline is rolled back at once, and the nodes after it get nothing. chalkctl
-prints which nodes run which API server:
-
-```text
-cp2 runs config <previous-version> again: config <version> was rolled back
-API server 1.37.2: cp2, cp3, w1
-API server 1.37.3: cp1
-chalkctl: cp2: config <version> was not confirmed within its trial: its control plane: kube-apiserver is not Ready
-```
-
-Nodes that run the new version keep it, which the skew policy allows. The error names what the
-node's static pods lacked. A reference the registry does not serve, or a pull the mirror refuses,
-shows as a pod that is not `Ready`, as `kube-apiserver has no mirror pod yet`, or as
-`its static pods are unknown` while the node's API server is down.
+images by the trial's deadline rolls its config back, and the nodes after it get nothing. Nodes
+that run the new version keep it, which the skew policy allows. The gate's answer names what the
+node lacked, such as `its control plane: kube-apiserver is not Ready`. A reference the registry
+does not serve, or a pull the mirror refuses, shows that way.
 `chalkctl logs cp2 --unit kubelet.service` names the image the kubelet could not pull, and
-`chalkctl status` prints each node's versions in its `kubernetes versions` line. Fix the reference
-or the registry, then run the same command again. It skips the nodes that run the config already,
-checks that each such control plane still serves with it, and continues with the first that does
-not:
+`chalkctl status cp2` prints the node's versions:
 
 ```text
-cp1 runs config <version> already
-cp1: waiting for kubernetes to serve with the config
-cp2: config 0 added, 0 removed, 1 changed
-...
+versions: API server 1.37.3, kubelet 1.37.3, control-plane pods current
 ```
+
+Fix the reference or the registry, then run the same command again. It skips the nodes that run
+the config already and continues with the first that does not.
 
 ### Walk the control planes by hand
 
-`--until deliver` delivers the config on trial to the first node that does not run it yet, and
-leaves the trial open. `chalkctl config confirm` confirms it once its static pods run the
-new images, and the same `--until deliver` command then goes on with the next control plane:
+`--until deliver` delivers the config on trial to the first node that does not run it yet and
+leaves the trial open. `chalkctl config confirm` confirms it once its static pods run the new
+images, and the same `--until deliver` command then goes on with the next node:
 
 ```sh
-chalkctl config apply cp1 cp2 cp3 w1 --secrets=secrets.age --until deliver
+chalkctl config apply --cluster lab --secrets=secrets.age --until deliver
 kubectl get pods -n kube-system -o wide
 chalkctl config confirm cp1 --secrets=secrets.age
-chalkctl config apply cp1 cp2 cp3 w1 --secrets=secrets.age --until deliver
+chalkctl config apply --cluster lab --secrets=secrets.age --until deliver
 ```
 
-While a trial is open, the run refuses to go on, and `chalkctl config rollback cp1` rolls
-the open trial back. Once every control plane runs the config, the last command delivers it to the
-other nodes and finishes.
+`chalkctl config rollback cp1` rolls an open trial back.
 
-## Check the versions every node runs
+## Roll the kubelets out through images
 
-Each node reports, in its status, the Kubernetes version of the API server its config names and the
-release of its image's kubelet. chalkctl reads them from the fleet documents' nodes with a `Node`
-document and holds them to the [Kubernetes version skew
-policy](https://kubernetes.io/releases/version-skew-policy/), minor versions compared:
+Once every control plane runs the new API server, upgrade the nodes to the image of the new minor.
+Point the fleet documents' image at it, here from 1.36 to 1.37:
 
-| Rule | Checked by |
-| --- | --- |
-| The API servers of a cluster are at most one minor apart. | `config apply` |
-| A kubelet is no newer than the API server. | the image's checker, `config apply`, `upgrade` |
-| A kubelet is at most three minors older than the API server. | the image's checker, `config apply` |
-| The controller-manager and the scheduler are no newer than the API server and at most one minor older. | the image's checker |
-| kube-proxy is no newer than the API server and at most three minors older. | the image's checker |
+```yaml title="chalkos.yaml"
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
+metadata: {name: lab}
+spec:
+  images:
+    k8s-metal: {source: {directory: images/k8s-1-37-metal}}
+```
 
-The image's checker compares the config with the image's own kubelet, as
-[Keep the versions within the skew policy](configure.md#keep-the-versions-within-the-skew-policy)
-describes. `chalkctl config apply` compares the config's API server with every node's API server
-and kubelet before it delivers anything to a node, and `chalkctl upgrade` compares each new image's
-kubelet with the oldest API server the control planes run before it sends any image. The upgrade
-asks the control planes only when it gives an image with a kubelet to a node with a `Node`
-document, so an upgrade of nodes outside the cluster reaches none of the cluster's nodes. A refusal
-names the node:
+Then upgrade every node of the cluster:
+
+```sh
+chalkctl upgrade --cluster lab --secrets=secrets.age
+```
+
+The plan hook compares each new image's kubelet with the oldest API server the control planes run
+before any node gets an image, and refuses a kubelet that would be newer:
 
 ```text
-chalkctl: images.apiServer: v1.39.0 is 2 minors newer than the API server 1.37 that cp1 runs; a cluster's API servers may be at most one minor apart, so upgrade one minor at a time
-chalkctl: w1: the image's kubelet 1.38.0 would be newer than the API server 1.37.3 that cp2 runs, the oldest of the cluster; upgrade the control plane first: name the new release's images in the Cluster document and deliver it with chalkctl config apply
+w1: the image's kubelet 1.38.0 would be newer than the API server 1.37.3 that cp2 runs, the oldest of the cluster; upgrade the control plane first: name the new release's images in the Cluster document and deliver it with chalkctl config apply
 ```
 
-`config apply` also refuses a config that names two API servers for the nodes of one run, and a
-worker's new API server while a control plane outside the run does not run it yet. A config older
-than a minor the control planes run is a downgrade, which `--allow-downgrade` allows by one minor.
+The run takes the control planes first, one at a time, and then the workers in batches of
+`--max-unavailable`, one by default. Each node goes through these steps, which
+[`chalkctl node reboot`](https://chalkos.dev/reference/cli/chalkctl_node_reboot/) runs for one
+node as well:
 
-The checks need the versions of every node. A node that does not answer stops a `config apply` that
-changes the API server, and a control plane that does not answer stops an `upgrade`, with `the
-versions <node> runs are unknown: <error>`. A node whose fleet documents entry holds no Kubernetes
-`Node` document does not count.
+1. On another control plane, the flavor checks that etcd keeps its quorum while the node reboots.
+2. A control plane that leads etcd hands the leadership to another member.
+3. The node is drained through a control plane, within its pods' PodDisruptionBudgets.
+4. The node reboots into the new image, and chalkctl waits until its boot is found healthy and its
+   Node is `Ready`.
+5. The node is uncordoned.
 
-## Choose the order and the batch size
-
-chalkctl upgrades the control planes first, one at a time, each only while etcd keeps its quorum
-without it. The workers follow in batches of `--max-unavailable`, one node by default:
-
-```mermaid
-flowchart TD
-    stagecp["Stage the control plane's image"] --> guard["Check etcd's quorum without the control plane"]
-    guard -->|quorum kept| cp["Drain, activate and reboot the control plane"]
-    cp --> healthy{"Found healthy and Ready?"}
-    healthy -->|yes| uncordon["Uncordon it"]
-    uncordon -->|next control plane| stagecp
-    uncordon -->|last control plane| batch["Stage a batch of workers' images"]
-    batch --> install["Drain, activate and reboot the batch"]
-    install --> ready{"Found healthy and Ready?"}
-    ready -->|yes| next["Uncordon the batch"]
-    next -->|next batch| batch
-    guard -->|no quorum| stop["Stop the run"]
-    healthy -->|no| stop
-    ready -->|no| stop
-```
-
-The diagram shows the order. Within each group the nodes go in the order of their names. A node is
-drained once its image is staged, and the image is activated right after the drain, before the
-node reboots. A quorum check or a drain that fails stops the run with the image staged and not
-active, so the node keeps booting its current image. An activation that fails stops the run too,
-and chalkctl uncordons the node, which does not reboot. After each reboot, chalkctl waits until the
-node runs the new image, its boot was found healthy and its Node is `Ready`. Then it uncordons the
-node. `chalkctl node reboot` runs the same quorum check, drain, reboot, wait and uncordon for one
-node.
-
-## Keep etcd's quorum while a control plane reboots
-
-Before chalkctl touches a control plane, it checks that etcd keeps its quorum without it. The other
-voters must be healthy and enough for a quorum, the majority of voters etcd needs to accept a
-write. Right after the previous control plane came back, etcd may need a moment, so chalkctl tries
-the check again for up to a minute. With cp3 down, an upgrade of cp1 stops there:
+Between the nodes, chalkctl waits until the cluster's health has been OK for a minute: every etcd
+voter healthy with a leader and no learner, every API server ready and every Node `Ready`. The
+e2e test's reboot of its worker shows the steps:
 
 ```text
-upgrading node-kvm on kvm to c3a9674a8c68: cp1
-chalkctl: without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs
+cluster: health OK
+cluster: settle 1m: OK
+w1: beforeReboot action drain on cp1: OK "cordoned, evicted 0 pods, kept 3"
+w1: rebooting into ee2b7a7fcaa5
+w1: it did not reboot yet
+w1: unreachable: net/http: TLS handshake timeout
+w1: its boot is not healthy yet: units the image requires are not active: k8s-agent.service is inactive, k8s-prepare.service is activating
+w1: ready gate node-ready on w1: OK "its Node is Ready"
+w1: runs ee2b7a7fcaa5, found healthy
+w1: afterReboot action uncordon on cp1: OK "uncordoned"
+cluster: settle 1m: OK
 ```
 
-This output is from another lab run, which upgraded to the image `c3a9674a8c68`.
-`chalkctl etcd members` shows which voter is unhealthy. Bring it back, then run the same command
-again.
+## Keep etcd's quorum
+
+Before a control plane reboots, or its API server restarts for a new config, the flavor checks on
+another control plane that etcd keeps its quorum without it: the other voters must be healthy and
+enough for the majority etcd needs to accept a write. While another voter is unhealthy, the check
+answers RETRY with a message such as
+`without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs`, until the phase's
+timeout of a minute; then the run stops. `chalkctl k8s etcd-members` shows which voter is
+unhealthy. Bring it back, then run the same command again. A control plane that is still joining
+holds the check with `etcd member cp3 is a learner yet; it joins first`.
 
 A cluster of one or two control planes loses etcd's quorum while any of them reboots, so etcd and
-the API server are down until it is back. chalkctl refuses such a run:
+the API server are down until it is back. The check counts as disruptive there, and chalkctl
+refuses the run unless `--allow-disruption` accepts it. The run then prints the reason and goes on,
+as the e2e test's reboot of its only control plane shows:
 
 ```text
-chalkctl: etcd has 2 voters, and without cp1 fewer than the 2 its quorum needs: it and the API server are down while cp1 reboots; pass --allow-downtime to accept that
+cp1: beforeReboot gate etcd-quorum: disruptive, allowed: "etcd loses its quorum while cp1 reboots, and the cluster's API is down meanwhile"
 ```
 
-Pass `--allow-downtime` when that downtime is acceptable. With three or more control planes, the
-flag changes nothing: chalkctl still waits for the other voters to be healthy.
-
-`chalkctl config apply` runs the same check before each control plane gets a new API server. The
-delivery restarts that control plane's API server, controller-manager and scheduler, not etcd, so
-with too few other control planes the cluster's API may be unavailable meanwhile. Its message reads
-`the API server of cp1 restarts, and with no other control plane the cluster's API may be
-unavailable meanwhile; pass --allow-downtime to accept that`, and its `--allow-downtime` accepts
-it the same way.
-
-A control plane that is joining blocks the run too, because its etcd member is a learner. The
-message reads `etcd member cp3 is a learner yet; upgrade once it joined`. Run the command again
-once the node has joined.
+`chalkctl config apply` treats a new API server on such a cluster the same way, with the reason
+`the API server of cp1 restarts, and with fewer than three control planes the cluster's API may be
+unavailable meanwhile`.
 
 ## Drain within the PodDisruptionBudgets
 
 The drain cordons the node and evicts its pods through the eviction API, so each pod's
-PodDisruptionBudget applies. An eviction that the budget does not allow yet is tried again until
-`--timeout` passes. The drain keeps these pods on the node:
+PodDisruptionBudget applies. An eviction the budget does not allow yet is asked again, for up to
+five minutes. The drain keeps these pods on the node:
 
 - DaemonSet pods, which run on the node again once it is back;
 - static pods, such as the control plane's own;
 - finished pods;
 - pods without a controller, which nothing starts elsewhere.
 
-chalkctl names the last kind, because those pods are gone for good if the node stays down longer
-than their tolerations allow:
+The drain's answer names the last kind, because those pods are gone for good if the node stays down
+longer than their tolerations allow. The e2e test's reboot of cp1 shows it:
 
 ```text
-w1: keeps pods without a controller: <pods>; nothing starts them elsewhere, and they are deleted for good if the node stays down longer than their tolerations allow
+cp1: beforeReboot action drain on cp1: OK "cordoned, evicted 2 pods, kept 7; keeps pods without a controller: default/server; nothing starts them elsewhere, and they are deleted for good if the node stays down longer than their tolerations allow"
 ```
 
-`<pods>` stands for the pods' namespaces and names. A pod with an `emptyDir` volume stops the drain
-unless `--delete-emptydir-data` allows the eviction, because the eviction deletes the volume's data:
+A pod with an `emptyDir` volume stops the drain, because the eviction deletes the volume's data:
 
 ```text
-pods <pods> have emptyDir volumes, whose data an eviction deletes; pass --delete-emptydir-data to evict them
+pods <pods> have emptyDir volumes, whose data an eviction deletes; pass --set k8s.deleteEmptyDir=true to evict them
 ```
 
-A node that was cordoned before the run, by `kubectl cordon` for example, stays cordoned after it.
-The drain line then reads `was cordoned before and stays so`. chalkctl uncordons only the nodes it
-cordoned itself.
+Pass `--set k8s.deleteEmptyDir=true` when that data may be lost. A budget that allows no eviction
+within the five minutes stops the run, with `drain <node>: pods <pods> still run: <why>; it stays
+cordoned`. `kubectl get pdb -A` shows the budget whose `ALLOWED DISRUPTIONS` is 0. Make room for
+the pods, or change the budget, then run the same command again: it continues where it stopped.
 
-## Choose the flags for Kubernetes
+A node that was cordoned before the run, by `kubectl cordon` for example, stays cordoned after it,
+and the drain's answer reads `was cordoned before and stays so`. The uncordon touches only nodes a
+drain cordoned.
 
-These flags of `chalkctl upgrade` change how it treats the cluster. [`chalkctl upgrade`](../reference/cli/chalkctl_upgrade.md) lists the
-others.
+## Check the versions every node runs
+
+The plan hook holds the API server the config names to the skew policy against what every node of
+the cluster runs, minor versions compared. It refuses the run before any node changes, naming the
+node:
+
+| Refusal | Rule |
+| --- | --- |
+| `the config names the API server <a> for <node> and <b> for <node>; deliver one version at a time` | One API server per run. |
+| `images.apiServer: <version> is <n> minors newer than the API server <minor> that <node> runs; a cluster's API servers may be at most one minor apart, so upgrade one minor at a time` | The control planes' API servers stay within one minor. |
+| `images.apiServer: <version> is older than the API server <minor> that <node> runs, a minor downgrade, ...; pass --set k8s.allowDowngrade=true only to undo an upgrade that some control planes have not reached` | No minor downgrade, as etcd and the API server's storage versions do not support one. |
+| `images.apiServer: <version> is older than the kubelet <minor> that <node> runs; a kubelet must not be newer than the API server` | No kubelet newer than the API server. |
+| `images.apiServer: <version> is <n> minors newer than the kubelet <minor> that <node> runs; ...; so upgrade the nodes' images first` | No kubelet more than three minors older. |
+| `images.apiServer: <version> is of Kubernetes <major>, and <node> runs ...` | One major. |
+
+`--set k8s.allowDowngrade=true` delivers an API server one minor older than the newest the control
+planes run, while some control plane still runs that older minor: it finishes a rollback of an
+upgrade that stopped halfway. The plan needs every node's versions; a node whose facts cannot be
+read stops the run.
+
+## Choose the flags
+
+These flags of `chalkctl config apply` and `chalkctl upgrade` change how the flavor treats the
+cluster. The two command references list the others.
 
 | Flag | Default | Effect |
 | --- | --- | --- |
-| `--allow-downtime` | off | Lets a cluster of one or two control planes upgrade, although etcd and the API server are down while one of them reboots. |
-| `--delete-emptydir-data` | off | Also evicts pods with `emptyDir` volumes, whose data is lost. |
-| `--timeout=<duration>` | 30 minutes | How long each drain may take, and how long each node may take to come back healthy and `Ready`. |
-| `--max-unavailable=<n>` | 1 | How many workers go at once. Control planes always go one at a time. |
+| `--allow-disruption` | off | Lets a cluster of one or two control planes reboot one, or restart its API server, although etcd or the cluster's API is down meanwhile. |
+| `--set k8s.deleteEmptyDir=true` | `false` | Also evicts pods with `emptyDir` volumes, whose data is lost. |
+| `--set k8s.allowDowngrade=true` | `false` | Delivers an API server one minor older than the newest the control planes run, to undo an upgrade that some control planes have not reached. |
+| `--try=<duration>` | 10 minutes for control planes | How long each control plane's trial lasts in `config apply`. |
+| `--timeout=<duration>` | 30 minutes | How long `upgrade` waits for each node to come back healthy. |
+| `--max-unavailable=<n>` | 1 | How many workers `upgrade` takes at once. Control planes always go one at a time. |
 
 Raise `--max-unavailable` only when the other nodes can run the evicted pods. Pods that find no
 room stay pending, and their budgets then stop the next drain.
 
-These flags of `chalkctl config apply` change how it rolls the control plane out:
-
-| Flag | Default | Effect |
-| --- | --- | --- |
-| `--allow-downtime` | off | Lets a cluster of one or two control planes take a new API server, although the cluster's API may be unavailable while a control plane's API server restarts. |
-| `--allow-downgrade` | off | Lets the config name an API server one minor older than the newest the control planes run. |
-| `--try=<duration>` | 10 minutes for control planes | How long each node's trial lasts. Its static pods must run the new images within it. |
-| `--until=deliver` | `confirm` | Leaves the first node's trial open, for `chalkctl config confirm`. |
-
-## Run the same command again to continue
-
-A run that stopped continues where it stopped. When a budget allows no eviction within
-`--timeout`, the drain fails and the node stays cordoned:
-
-```text
-chalkctl: drain w1: cp1: failed_precondition: drain w1: pods default/web-64f96cd96-xzlzx still run: default/web-64f96cd96-xzlzx: Cannot evict pod as it would violate the pod's disruption budget.; it stays cordoned
-```
-
-`kubectl get pdb -A` shows the budget that allows no disruption:
-
-```console
-$ kubectl get pdb -A
-NAMESPACE   NAME   MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
-default     web    1               N/A               0                     11m
-```
-
-Here both pods of `web` ran on w1, the only worker, so no evicted pod could start elsewhere. Make
-room for the pods, or change the budget, then run the same command again. It skips the nodes that
-run the new image and drains w1 again:
-
-```text
-upgrading node-kvm on kvm to 23112865089f (v2): cp1, cp2, cp3, w1
-cp1: runs 23112865089f (v2), found healthy
-cp2: runs 23112865089f (v2), found healthy
-cp3: runs 23112865089f (v2), found healthy
-w1: cordoned, evicted 1 pod, kept 2
-w1: installing 23112865089f (v2)
-...
-```
-
-## Uncordon a node that rolled back
-
-A node of the cluster whose new image is not found healthy boots its previous image and stays
-cordoned, so you can look at it before workloads return. The run stops with
-`rolled back to <old>; it stays cordoned`. [A node rolled back during the
-upgrade](../operate/upgrade.md#a-node-rolled-back-during-the-upgrade) explains how to find the
-cause.
-
-The next run that installs an image on the node uncordons it once the node is healthy, with a fixed
-image or with `--retry-failed`. To give the node back to the scheduler before that, uncordon it
-yourself:
-
-```sh
-kubectl uncordon w1
-```
-
 ## Check that it worked
 
 `kubectl get nodes` shows each node's kubelet release in the `VERSION` column, and no node
-`SchedulingDisabled`:
-
-```console
-$ kubectl get nodes
-NAME   STATUS   ROLES           AGE   VERSION
-cp1    Ready    control-plane   19m   v1.37.2
-cp2    Ready    control-plane   19m   v1.37.2
-cp3    Ready    control-plane   19m   v1.37.2
-w1     Ready    <none>          19m   v1.37.2
-```
-
-`chalkctl etcd members` shows every control plane as a healthy voter again.
-
-`chalkctl status` shows each node's versions after its Kubernetes line. On a control plane the
+`SchedulingDisabled`. `chalkctl status <node>` shows each node's versions; on a control plane the
 line ends `control-plane pods current` once its static pods run the config's images:
 
 ```text
-kubernetes controlplane: bootstrapped, node ready: True, vip holder, control plane current
-kubernetes versions: API server 1.37.3, kubelet 1.37.2, control-plane pods current
+versions: API server 1.37.3, kubelet 1.37.3, control-plane pods current
 ```
 
-`kubectl get pods -n kube-system -o wide` lists the static pods, kube-proxy and CoreDNS, and
-`kubectl describe pod -n kube-system kube-apiserver-cp1` shows the image the API server runs.
+`chalkctl k8s etcd-members` shows every control plane as a healthy voter again.
+`kubectl get pods -n kube-system -o wide` lists the static pods, kube-proxy and CoreDNS.
 
 ## If something goes wrong
 
 - `without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs`: another control
-  plane is down or unhealthy. chalkctl does not reboot cp1 until enough of the others are healthy.
-  `chalkctl etcd members` shows which one is not.
-- `etcd has 2 voters, and without cp1 fewer than the 2 its quorum needs: ...; pass --allow-downtime
-  to accept that`: the cluster has one or two control planes, so etcd and the API server are down
-  while one reboots. Pass `--allow-downtime` when that is acceptable.
-- `pods ... have emptyDir volumes, whose data an eviction deletes; pass --delete-emptydir-data to
-  evict them`: the drain refuses to delete those pods' scratch data. Pass the flag when the data
-  may be lost.
-- `etcd member cp3 is a learner yet; upgrade once it joined`: a control plane is still joining. Run
-  the command again once it has joined.
-- `drain w1: ... Cannot evict pod as it would violate the pod's disruption budget.; it stays
-  cordoned`: a PodDisruptionBudget allowed no eviction within `--timeout`. `kubectl get pdb -A`
-  shows it.
-- `images.apiServer: v1.39.0 is 2 minors newer than the API server 1.37 that cp1 runs; ...`: the
-  config skips a minor release. Name the next minor release first, and roll the control plane out
-  once per minor.
-- `images.apiServer: v1.37.5 is older than the API server 1.38 that cp1 runs; pass
-  --allow-downgrade to downgrade the control plane`: the config names an older minor than a control
-  plane runs. Pass the flag when the downgrade is meant.
-- `images.apiServer: v1.38.0 is 4 minors newer than the kubelet 1.34 that w1 runs; ...`: a node
-  runs a kubelet too old for the new API server. Upgrade that node's image first.
-- `w1 is no control plane, and the control planes cp2 do not run the API server 1.37.3 yet;
-  deliver the config to them first`: the command named a worker before every control plane runs
-  the new API server. Name the control planes too, or deliver to them first.
-- `cp2: config <version> was not confirmed within its trial: its control plane: kube-apiserver is
-  not Ready`: the control plane's static pods did not run the new images within the trial, and
-  chalkctl rolled its config back. Check that the registry or the mirror serves the references,
-  then run the same command again.
--  `the versions w1 runs are unknown: ...; the version skew check needs every node of the cluster`:
-  chalkctl could not read a node's versions. Bring the node back, or remove it from the fleet
-  documents.
-- `w1: the image's kubelet 1.38.0 would be newer than the API server 1.37.3 that cp2 runs, ...`:
-  `chalkctl upgrade` refuses an image whose kubelet is ahead of the control plane. Roll the control
-  plane out through config first.
+  plane is down or unhealthy. `chalkctl k8s etcd-members` shows which one.
+- `etcd loses its quorum while cp1 reboots, and the cluster's API is down meanwhile`: the cluster
+  has one or two control planes. Pass `--allow-disruption` when that downtime is acceptable.
+- `pods ... have emptyDir volumes, whose data an eviction deletes; pass --set
+  k8s.deleteEmptyDir=true to evict them`: pass the flag when the data may be lost.
+- `etcd member cp3 is a learner yet; it joins first`: a control plane is still joining. Run the
+  command again once it has joined.
+- `drain w1: pods ... still run: ...; it stays cordoned`: a PodDisruptionBudget allowed no
+  eviction in time. `kubectl get pdb -A` shows it.
+- `images.apiServer: ... minors newer than the API server ...`: the config skips a minor. Name the
+  next minor first, and roll the control plane out once per minor.
+- `w1: the image's kubelet ... would be newer than the API server ...`: roll the control plane out
+  through config first.
+- `its control plane: kube-apiserver is not Ready` when a trial fails: check that the registry or
+  the mirror serves the references, then run the same command again.
 
 ## What next
 
-- [Run a highly available control plane](ha-control-plane.md) covers etcd's members and how to
-  bring one back.
-- [Upgrade nodes](../operate/upgrade.md) covers the image, the config and rollback.
+- [Run a highly available control plane](ha-control-plane.md) covers etcd's members.
+- [Upgrade nodes](https://chalkos.dev/operate/upgrade/) covers images, staging and rollback.
 - [Troubleshoot Kubernetes](troubleshooting.md) starts from symptoms.
-- [`chalkctl config apply`](../reference/cli/chalkctl_config_apply.md) and
-  [`chalkctl upgrade`](../reference/cli/chalkctl_upgrade.md) list every flag.
-- [Kubernetes upgrades](../how-it-works/kubernetes/upgrades.md) explains the order and the checks.
+- [Upgrades](../how-it-works/upgrades.md) explains the order and the checks.

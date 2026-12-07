@@ -6,47 +6,71 @@ description: "Set the cluster's settings, each node's labels, taints and flags, 
 # Configure Kubernetes
 
 This page is for an operator who sets how Kubernetes runs on the cluster's nodes. Four kinds of
-documents hold the settings: `Cluster` for what every node shares, `Node` for one node, `Flannel`
-for the pod network and `Addon` for objects the control planes apply. At the end the nodes run
-with your settings, delivered with the rest of their config. The page builds on the `cluster-metal`
-template, whose `cluster/cluster.yaml` sets the endpoint, the VIP, scheduling on control planes,
-the images and the VXLAN sources:
+`k8s.chalkos.dev/v1alpha1` hold the settings: `Cluster` for what every node shares, `Node` for one
+node, `Flannel` for the pod network and `Addon` for objects the control planes apply. An `Endpoint`
+of chalkos's core kinds holds the API server's address. At the end the nodes run with your
+settings, delivered with the rest of their config by `chalkctl config apply`.
+
+The `Cluster` document of a cluster of one control plane at `10.0.0.11`, the one of
+[`examples/control-plane.yaml`](https://github.com/chalkos-dev/chalkos-k8s/blob/main/examples/control-plane.yaml),
+names the endpoint and the images, and leaves every other field to its default:
 
 ```yaml title="cluster/cluster.yaml"
---8<-- "templates/cluster-metal/cluster/cluster.yaml"
+apiVersion: k8s.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: default}
+spec:
+  endpoint: {endpointRef: {name: api, port: apiserver}}
+  images:
+    apiServer: registry.k8s.io/kube-apiserver:v1.37.3@sha256:1a00343a748fe98faed757d719c4836465dfc63c96a6d3d07f2fc20397971773
+    controllerManager: registry.k8s.io/kube-controller-manager:v1.37.3@sha256:93a91189c9d78dff3143362a1e475a3edd04e8f01b91e621f23fdac3dea7cf8d
+    scheduler: registry.k8s.io/kube-scheduler:v1.37.3@sha256:baff652412202ea98dddc5caa2070800afb267374b3527b344105ae16689f933
+    proxy: registry.k8s.io/kube-proxy:v1.37.3@sha256:bc290f252d4d1dbfd92dbfc66acf2d1f5a83855a0f3e2656e2acb0128dcfcea2
+    etcd: registry.k8s.io/etcd:3.7.0-0@sha256:6ecefbe2510c4a30573a62a4d6dd175acf881ca67003fcd91849a16df7a724d5
+    coredns: registry.k8s.io/coredns/coredns:v1.14.6@sha256:900f9c109f7a33545d3c811516e8376df9019147b750f5ce3e254468769176ea
+    pause: registry.k8s.io/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
+    flannel: ghcr.io/flannel-io/flannel:v0.28.9@sha256:708a2c9c1cfbfe529d1dbb249cb7113af117f3ed26b5e3e4c8ee015e10555204
 ```
 
-Every other field takes its default. [Config kinds](../reference/kinds.md#cluster) lists every
-field of the four kinds.
+[k8s kinds](../reference/kinds.md) lists every field of the four kinds.
 
 The images of the `Cluster` document must suit the kubelet that the node's image carries. The image
-directory names that kubelet's release in `facts/kubernetes.json`:
+directory's `flavor-facts.json` names that kubelet's release, with the image's CNI:
 
 ```console
-$ cat images/node-metal/facts/kubernetes.json
-{"cni":"flannel","version":"1.37.2"}
+$ jq . images/k8s-1-37-metal/flavor-facts.json
+{
+  "cni": "flannel",
+  "kubernetes": "1.37.3"
+}
 ```
 
-On a running node, `chalkctl status` shows it in the line `kubernetes versions: API server 1.37.2,
-kubelet 1.37.2`. The tags of `apiServer`, `controllerManager`, `scheduler` and `proxy` must stay
-within the [skew policy](#keep-the-versions-within-the-skew-policy) of that release. The lab
-template's
-[`cluster/cluster.yaml`](https://github.com/trevex/chalkos/blob/main/templates/lab/cluster/cluster.yaml)
-holds a set of references, pinned by digest, that the `template-lab` check validates against the
-template's image. Start from it when the image comes from the same chalkos revision.
+An image that a registry holds carries the release in its manifest's annotation
+`dev.chalkos.k8s.version`. On a running node, `chalkctl status` shows it in the line
+`versions: API server 1.37.3, kubelet 1.37.3`. The tags of `apiServer`, `controllerManager`,
+`scheduler` and `proxy` must stay within the
+[skew policy](#keep-the-versions-within-the-skew-policy) of that release.
+`examples/control-plane.yaml` holds a set of references, pinned by digest, that `nix flake check`
+checks against the newest release's image. Start from it when the image comes from the same
+chalkos-k8s revision.
 
 ## Before you begin
 
-You need the workstation that [Set up your workstation](../operate/workstation.md) describes, and
-the decisions of [Plan a cluster](plan.md). Changes reach a running node with
-`chalkctl config apply`, as [Change a node's config](../operate/change-config.md) describes, which
-needs the secrets file.
+You need the workstation that chalkos's
+[Set up your workstation](https://chalkos.dev/operate/workstation/) describes, and the decisions of
+[Plan a cluster](plan.md). Changes reach a running node with `chalkctl config apply`, as
+[Change a node's config](https://chalkos.dev/operate/change-config/) describes, which needs the
+secrets file.
 
 ## Write the Cluster document
 
-Put the `Cluster` document into the files every node gets. chalkctl refuses fleet documents whose
-nodes hold different `Cluster` or `Flannel` specs, and a node whose config holds no `Cluster`
-document. Its fields fall into groups:
+Put the `Cluster` document into the files every node gets. Every node of a cluster holds the same
+`Cluster` and `Flannel` specs, and at most one document of each kind; chalkctl refuses fleet
+documents that break this with `the nodes' Cluster documents differ; every node of a cluster holds
+the same Cluster spec` or `a node holds more than one Cluster document`. A node whose config holds a
+`Node` document and no `Cluster` document refuses it with `no Cluster: the config of a node whose
+image runs Kubernetes holds one Cluster document`. The `Cluster` document's fields fall into
+groups:
 
 | Fields | Set | Default |
 | --- | --- | --- |
@@ -57,7 +81,8 @@ document. Its fields fall into groups:
 | `nodeCIDRMaskSizes` | The prefix length of each node's part of the pod range | 24 for IPv4, 64 for IPv6 |
 | `nodeIP` | The subnets nodes without a fixed address pick theirs from, and how long a node waits for it at boot | any global unicast address, 300 seconds |
 | `vip` | The `Endpoint` whose addresses are the VIPs the control planes hold, and how they are announced | none |
-| `allowSchedulingOnControlPlanes` | Whether workloads may run on control planes; fixed once the cluster exists | `false` |
+| `allowSchedulingOnControlPlanes` | Whether workloads may run on control planes; fixed once a node holds Kubernetes materials | `false` |
+| `serviceAccount.maxTokenExpirationSeconds` | The longest lifetime of a service-account token the API server issues, from 3600 to 2^32 | 3600 |
 | `extraArgs` | Extra flags of etcd, the API server, the controller-manager and the scheduler | none |
 
 [Plan a cluster](plan.md) covers the endpoint, the VIP and the address families. The sections
@@ -65,15 +90,12 @@ below cover the `Endpoint` documents, the images, scheduling and the extra flags
 
 ## Write the Endpoint documents
 
-The `Cluster` document holds no address of the API server. An `Endpoint` document of the core kinds
-does, with the ports behind it, and `spec.endpoint` and `spec.vip` reference it with
-`endpointRef`. Put it into the files every node gets, beside the `Cluster` document, as the
-templates do in `cluster/endpoints.yaml`. Every node of a cluster holds the same `Endpoint`
-documents. Every command that loads the fleet documents refuses nodes whose `Endpoint` documents
-that `spec.endpoint` or `spec.vip` references differ, or that one node lacks. `chalkctl config
-apply` also compares every other `Endpoint` a node holds with the one of the same name on each
-other node of the cluster, and refuses a delivery whose `host`, `addresses` or `ports` differ. It
-does not compare an `Endpoint` that the other node lacks.
+The `Cluster` document holds no address of the API server. An `Endpoint` document of chalkos's core
+kinds does, with the ports behind it, and `spec.endpoint` and `spec.vip` reference it with
+`endpointRef`. Put it into the files every node gets, beside the `Cluster` document. Every node of
+a cluster holds the same `Endpoint` documents: `chalkctl validate` names each pair of nodes whose
+`Endpoint` of the same name differs, and `chalkctl config apply` refuses to deliver to a node that
+disagrees with another node of the cluster.
 
 A cluster of a single control plane at `192.0.2.11`, without a VIP, references the `Endpoint` from
 `spec.endpoint` alone:
@@ -90,24 +112,25 @@ spec:
 ```
 
 ```yaml title="cluster/cluster.yaml"
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
   endpoint: {endpointRef: {name: api, port: apiserver}}
-  --8<-- "templates/cluster-metal/cluster/cluster.yaml:images"
+  images:
+    # The images block of the example at the top of this page.
 ```
 
 `spec.endpoint` names the port of the API server; the cluster's URL is
-`https://192.0.2.11:6443`. A cluster behind a VIP references the same `Endpoint` from
-`spec.vip` too, as in [Run a highly available control plane](ha-control-plane.md#define-three-control-planes-and-the-vip),
-and its first address must then be one of the VIPs. With a `host`, such as `k8s.example.com`, the
-URL names the host, and the API server's certificate holds the host and every address, as
+`https://192.0.2.11:6443`. A cluster behind a VIP references the same `Endpoint` from `spec.vip`
+too, as in [Run a highly available control plane](ha-control-plane.md), and its first address must
+then be one of the VIPs. With a `host`, such as `k8s.example.com`, the URL names the host, and the
+API server's certificate holds the host and every address, as
 [Choose the cluster endpoint](plan.md#choose-the-cluster-endpoint) explains. A reference to an
-`Endpoint` the config lacks, or to a port the `Endpoint` lacks, is refused:
+`Endpoint` the config lacks, or to a port the `Endpoint` lacks, is refused, such as with:
 
 ```text
-Cluster/default: spec.endpoint.endpointRef: Endpoint "api" has no port "apiserver"; its ports are chalkd
+Endpoint "api" has no port "apiserver"; its ports are chalkd
 ```
 
 Changing an `Endpoint`'s addresses or ports is a config change like any other. The nodes restart
@@ -129,23 +152,12 @@ with the config. Every field is required:
 | `etcd` | etcd, which control planes run | any |
 | `coredns` | CoreDNS, the cluster DNS | any |
 | `pause` | the pod sandbox, which containerd runs for every pod | any |
-| `flannel` | flannel, on an image whose CNI is flannel; another image refuses it | any |
+| `flannel` | flannel, on an image whose CNI is flannel; an image whose `chalkos.k8s.cni.provider` is `none` has no such field | any |
 
 Each field is one image reference, used as written. A reference names its registry, its
 repository, and a tag, a digest or both, such as
-`registry.k8s.io/kube-apiserver:v1.37.2@sha256:<digest>`. chalkos adds no default registry, so
-`kube-apiserver:v1.37.2` is refused. With a digest, containerd pulls the image by its digest, and
-the tag labels it. This `Cluster` of a single control plane at `192.0.2.11` takes the images block
-of the `cluster-metal` template's, which pins every image this way:
-
-```yaml title="cluster/cluster.yaml"
-apiVersion: kubernetes.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: default}
-spec:
-  endpoint: {endpointRef: {name: api, port: apiserver}}
-  --8<-- "templates/cluster-metal/cluster/cluster.yaml:images"
-```
+`registry.k8s.io/kube-apiserver:v1.37.3@sha256:<digest>`. chalkos-k8s adds no default registry. With
+a digest, containerd pulls the image by its digest, and the tag labels it.
 
 `crane digest <ref>` or `skopeo inspect --format '{{.Digest}}' docker://<ref>` prints the digest of
 a reference. Nothing offline checks that a tag and a digest agree.
@@ -155,64 +167,66 @@ and `upgrade` warn of it, because each node pulls whatever the tag points to whe
 nodes may run different images under one reference:
 
 ```text
-chalkctl: warning: cp1: Cluster "default": images.proxy: registry.k8s.io/kube-proxy:v1.37.2 names a tag but no digest, so nodes pull whatever the tag points to when they pull; pin it as registry.k8s.io/kube-proxy:v1.37.2@sha256:<digest>
+warning: node cp1: Cluster "default": images.proxy: registry.k8s.io/kube-proxy:v1.37.3 names a tag but no digest, so nodes pull whatever the tag points to when they pull; pin it as registry.k8s.io/kube-proxy:v1.37.3@sha256:<digest>
 ```
 
 containerd pulls the images when the static pods, the add-ons and the pods need them, through the
 `Registry` and `Mirror` documents. A cluster without internet access serves them from a mirror, as
-[Registries and mirrors](../operate/registries.md#pull-container-images-with-the-same-documents)
-describes, or from its control planes, as
-[Run an air-gapped cluster with the cluster registry](cluster-registry.md) describes.
+chalkos's [Registries and mirrors](https://chalkos.dev/operate/registries/) describes, or from its
+control planes, as [Run an air-gapped cluster with the cluster registry](cluster-registry.md)
+describes.
 
 ### Keep the versions within the skew policy
 
 The tags of `apiServer`, `controllerManager`, `scheduler` and `proxy` name their Kubernetes
-version, `v<major>.<minor>.<patch>` with an optional suffix such as `-rc.1`. The image's checker
-compares them with each other and with the release of the image's kubelet, by the
-[Kubernetes version skew policy](https://kubernetes.io/releases/version-skew-policy/). It compares
-minor versions alone, so patch releases may differ:
+version, `v<major>.<minor>.<patch>` with an optional suffix such as `-rc.1`. The node compares them
+with each other and with the release of its image's kubelet, by the
+[Kubernetes version skew policy](https://kubernetes.io/releases/version-skew-policy/). All four
+must be of the kubelet's major version, and the node compares minor versions alone, so patch
+releases may differ:
 
 | Image | Allowed versions |
 | --- | --- |
 | `apiServer` | no older than the kubelet, at most three minors newer |
 | `controllerManager`, `scheduler` | no newer than `apiServer`, at most one minor older |
-| `proxy` | no newer than `apiServer`, at most three minors older than it, and at most three minors older or newer than the kubelet |
+| `proxy` | no newer than `apiServer`, at most three minors older than it |
 
-Each image's checker checks the config against its own kubelet, so a config delivered while a new
-image is staged must suit the staged image's kubelet too. The refusals name the field:
+The node checks a config against its image's kubelet when it renders the config, so a config
+delivered while a new image is staged must suit the staged image's kubelet too, which that image
+checks. The refusals name the field after `the Kubernetes cluster the documents give: Cluster
+"default":`, such as:
 
 ```text
-Cluster "default": images.apiServer: v1.36.0 is older than the image's kubelet 1.37; a kubelet must not be newer than the API server, so upgrade the control plane first
-Cluster "default": images.apiServer: v1.41.0 is 4 minors newer than the image's kubelet 1.37; a kubelet may be at most three minors older than the API server, so upgrade the nodes' images first
-Cluster "default": images.scheduler: v1.38.0 is newer than images.apiServer v1.37.2; it must not be newer than the API server
-Cluster "default": images.proxy: v1.36.0 is 4 minors older than images.apiServer v1.40.0; kube-proxy may be at most three minors older
+images.apiServer: v1.36.0 is older than the image's kubelet 1.37; a kubelet must not be newer than the API server, so upgrade the control plane first
+images.apiServer: v1.41.0 is 4 minors newer than the image's kubelet 1.37; a kubelet may be at most three minors older than the API server, so upgrade the nodes' images first
+images.scheduler: v1.38.0 is newer than images.apiServer v1.37.3; it must not be newer than the API server
+images.proxy: v1.36.0 is 4 minors older than images.apiServer v1.40.0; kube-proxy may be at most three minors older
 ```
 
-The checker sees the config and its own image alone. `chalkctl config apply` also checks the API
-server against the versions every node of the cluster runs, and `chalkctl upgrade` checks a new
-image's kubelet against the oldest API server, as
-[Upgrade Kubernetes](upgrade-kubernetes.md#check-the-versions-every-node-runs) describes.
+A node sees its own config and image alone. `chalkctl config apply` also checks the API server
+against the versions every node of the cluster runs, through the flavor's plan hook, and runs a
+change of the API server control planes first, as [Upgrade Kubernetes](upgrade-kubernetes.md)
+describes.
 
 A reference of these four fields without a version tag, such as one by digest alone, fails the
-schema:
+schema, which `chalkctl validate` checks:
 
 ```text
-'registry.k8s.io/kube-apiserver@sha256:<digest>' is not valid versioned-image-reference: this image names its version in its tag, as registry.example/app:v1.2.3, optionally followed by @sha256:<digest>; a reference by digest alone or with another tag has no version
+'registry.k8s.io/kube-apiserver:latest' is not valid versioned-image-reference: this image names its version in its tag, as registry.example/app:v1.2.3, optionally followed by @sha256:<digest>; a reference by digest alone or with another tag has no version
 ```
 
-A change of any image restarts the kubelet and the preparation, which writes the static pods, and
-chalkd applies the add-ons again. A change of `pause` also restarts containerd, whose running
-containers keep running; pods started after it get the new sandbox.
+A change of any image restarts the kubelet and `k8s-prepare.service`, which writes the static pods,
+and the control planes apply the add-ons again. A change of `pause` also restarts containerd, whose
+running containers keep running; pods started after it get the new sandbox.
 
 ## Give a node its type, labels and taints
 
-Each node's config holds one `Node` document, usually in the node's own file. A worker `w1`,
-which [Add and remove nodes](../operate/add-remove-nodes.md) adds to the template's cluster, here
+Each node's config holds one `Node` document, usually in the node's own file. Here a worker `w1`
 serves storage: its label attracts the storage system's replicas, and its taint keeps other
 workloads off.
 
 ```yaml title="nodes/w1.yaml"
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Node
 metadata: {name: default}
 spec:
@@ -222,29 +236,35 @@ spec:
 ```
 
 `type` is `controlplane` or `worker`, and it is fixed once the node holds Kubernetes materials. A
-taint's `effect` is `NoSchedule`, `PreferNoSchedule` or `NoExecute`, and its `value` may be left
+node refuses a change with:
+
+```text
+the config changes the node's type from "worker" to "controlplane"; a node keeps its type once it holds Kubernetes materials, so keep it, or reinstall the node as a controlplane
+```
+
+A taint's `effect` is `NoSchedule`, `PreferNoSchedule` or `NoExecute`, and its `value` may be left
 out.
 
 The kubelet sets the labels on its own node, so the labels it may set limit yours. In the
 `kubernetes.io` and `k8s.io` namespaces it sets only labels under `kubelet.kubernetes.io/` and
-`node.kubernetes.io/`, and a short list of well-known labels. `chalkctl validate` refuses any other,
-such as a `node-role.kubernetes.io/` label:
+`node.kubernetes.io/`, and a short list of well-known labels. The node refuses any other, such as a
+`node-role.kubernetes.io/` label, with:
 
 ```text
-node w1: invalid Kubernetes settings:
+invalid Kubernetes settings:
 - Node: label "node-role.kubernetes.io/storage": the kubelet sets labels in the kubernetes.io and k8s.io namespaces on its own node only under kubelet.kubernetes.io/ and node.kubernetes.io/ or from the list kubernetes.io/hostname, topology.kubernetes.io/zone, topology.kubernetes.io/region, failure-domain.beta.kubernetes.io/zone, failure-domain.beta.kubernetes.io/region, beta.kubernetes.io/instance-type, node.kubernetes.io/instance-type, kubernetes.io/os, kubernetes.io/arch, beta.kubernetes.io/os, beta.kubernetes.io/arch
 ```
 
-chalkd labels a control plane's node `node-role.kubernetes.io/control-plane` itself, through the
-API server, so `kubectl get nodes` shows the role.
+A control plane labels its own Node `node-role.kubernetes.io/control-plane` through the API
+server, so `kubectl get nodes` shows the role.
 
 The kubelet applies the labels and taints when it registers its node, the first time the node
-joins, and chalkd changes the Kubernetes node after that only to keep a control plane's
-`node-role.kubernetes.io/control-plane` label. So `labels` and `taints` are fixed
-once the node holds Kubernetes materials, and a node refuses a delivery that changes them:
+joins, and nothing changes the Kubernetes node after that but a control plane's
+`node-role.kubernetes.io/control-plane` label. So `labels` and `taints` are fixed once the node
+holds Kubernetes materials, and a node refuses a delivery that changes them:
 
 ```text
-the config is refused: Node/default: spec.labels: the config changes the node's labels; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; change the Node object with kubectl label instead, or reinstall the node
+the config changes the node's labels; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; change the Node object with kubectl label instead, or reinstall the node
 ```
 
 Change the labels and taints of a registered node with kubectl, and keep its `Node` document as it
@@ -262,25 +282,25 @@ Cluster API links a Machine to its node; like the labels, it is fixed once the n
 Kubernetes materials.
 
 The `Node` document also holds the node's own address settings, `nodeIP`, and on a control plane
-the interface it holds the VIP on, `vip.interface`.
-[Kubernetes networking](../how-it-works/kubernetes/networking.md#each-node-picks-one-address-per-family-before-the-kubelet-starts)
+the interface it holds the VIP on, `vip.interface`. [Kubernetes networking](../how-it-works/networking.md)
 explains both.
 
 ## Run workloads on control planes
 
 A control plane registers with the taint `node-role.kubernetes.io/control-plane:NoSchedule`, so
-only pods that tolerate it run there. Set `allowSchedulingOnControlPlanes` before the first node
-installs to leave the taint off the control planes. The `cluster-metal` template sets it, because
-its three nodes are all control planes:
+only pods that tolerate it run there. Set `allowSchedulingOnControlPlanes` before the cluster's
+bring-up to leave the taint off the control planes, as for a cluster whose nodes are all control
+planes:
 
 ```yaml title="cluster/cluster.yaml"
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
   endpoint: {endpointRef: {name: api, port: apiserver}}
   allowSchedulingOnControlPlanes: true
-  --8<-- "templates/cluster-metal/cluster/cluster.yaml:images"
+  images:
+    # The images block of the example at the top of this page.
 ```
 
 The taint is part of the control plane's registration, so `allowSchedulingOnControlPlanes` is fixed
@@ -288,7 +308,7 @@ once a node holds Kubernetes materials. Every node gets the same `Cluster` docum
 running node refuses a delivery that changes it:
 
 ```text
-the config is refused: Cluster/default: spec.allowSchedulingOnControlPlanes: the config changes allowSchedulingOnControlPlanes; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; add or remove the node-role.kubernetes.io/control-plane:NoSchedule taint with kubectl taint instead, or reinstall the node
+the config changes allowSchedulingOnControlPlanes; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; add or remove the node-role.kubernetes.io/control-plane:NoSchedule taint with kubectl taint instead, or reinstall the node
 ```
 
 On a running cluster, keep the setting and remove or add the taint with kubectl:
@@ -304,7 +324,7 @@ kubectl taint node cp1 node-role.kubernetes.io/control-plane:NoSchedule
 and the scheduler, each a map of flags named without their leading dashes:
 
 ```yaml title="cluster/cluster.yaml"
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
@@ -314,48 +334,46 @@ spec:
     kube-apiserver: {service-node-port-range: 30000-31000}
     # etcd may grow to 8 GiB.
     etcd: {quota-backend-bytes: "8589934592"}
-  --8<-- "templates/cluster-metal/cluster/cluster.yaml:images"
+  images:
+    # The images block of the example at the top of this page.
 ```
 
-The components take the flags on every control plane. A flag chalkos also sets takes your value,
-unless chalkos protects it.
-A flag's name holds letters, digits, `_`, `.` and `-`, and starts with a letter or digit.
-[The control plane](../how-it-works/kubernetes/control-plane.md#the-flags-follow-kubeadm-with-a-few-access-choices)
-explains the flags chalkos sets.
+The components take the flags on every control plane. A flag chalkos-k8s also sets takes your
+value, unless chalkos-k8s protects it. A flag's name holds letters, digits, `_`, `.` and `-`, and
+starts with a letter or digit. [The control plane](../how-it-works/control-plane.md) explains the
+flags chalkos-k8s sets.
 
-The API server flags chalkos sets are refused, also when spelt with `_` for `-`, apart from
+Every API server flag chalkos-k8s sets is protected, also when spelt with `_` for `-`, apart from
 `kubelet-preferred-address-types`, `profiling` and `tls-min-version`.
-[Protected API server flags](../reference/kubernetes.md#protected-api-server-flags) lists them.
-`enable-admission-plugins` adds its plugins to chalkos's `NodeRestriction`, and
-`disable-admission-plugins` must not name `NodeRestriction` or `ValidatingAdmissionPolicy`.
-The controller-manager's `cluster-signing-*` flags, which name the CAs that sign certificates, are
-refused too, apart from `cluster-signing-duration`.
-`chalkctl validate` names the flag:
+[Protected flags](../reference/kinds.md#api-server) lists them.
+`enable-admission-plugins` adds its plugins to chalkos-k8s's `NodeRestriction`, and
+`disable-admission-plugins` must not name `NodeRestriction` or `ValidatingAdmissionPolicy`. The
+controller-manager's `cluster-signing-*` flags, which name the CAs that sign certificates, are
+protected too, apart from `cluster-signing-duration`. The node refuses a protected flag and names
+it:
 
 ```text
-node cp1: the Kubernetes cluster the documents give: Cluster "default": extraArgs: kube-apiserver --authentication-config is set by chalkos and cannot be overridden
+the Kubernetes cluster the documents give: Cluster "default": extraArgs: kube-apiserver --authentication-config is set by chalkos and cannot be overridden
 ```
 
-The API server refuses to start with some flags next to flags chalkos sets, so `chalkctl validate`
-refuses them too. [Conflicting API server flags](../reference/kubernetes.md#conflicting-api-server-flags)
-lists them.
-
-The error names the flag, the flag it conflicts with and what to do instead:
+The API server refuses to start with some flags next to flags chalkos-k8s sets, so the node refuses
+them too. [Protected flags](../reference/kinds.md#api-server) lists
+them. The refusal names the flag, the flag it conflicts with and what to do instead:
 
 ```text
-node cp1: the Kubernetes cluster the documents give: Cluster "default": extraArgs: kube-apiserver --admission-control conflicts with --enable-admission-plugins: chalkos sets --enable-admission-plugins, and the API server refuses this flag next to it; give further plugins in enable-admission-plugins, which adds them to chalkos's
+the Kubernetes cluster the documents give: Cluster "default": extraArgs: kube-apiserver --admission-control conflicts with --enable-admission-plugins: chalkos sets --enable-admission-plugins, and the API server refuses this flag next to it; give further plugins in enable-admission-plugins, which adds them to chalkos's
 ```
 
-From the node, the control plane's pods mount the certificates and kubeconfigs chalkd writes, and
-etcd's pod its data directory. A flag that names a file of your own, such as an audit policy or a
-webhook's configuration, finds no file to read.
+The control plane's pods mount the certificates and kubeconfigs that `k8s-prepare.service`
+writes, and etcd's pod its data directory. A flag that names a file of your own, such as an audit
+policy or a webhook's configuration, finds no file to read.
 
 ## Add flags to a node's kubelet
 
 `kubeletExtraArgs` of a node's `Node` document adds flags to that node's kubelet:
 
 ```yaml title="nodes/w1.yaml"
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Node
 metadata: {name: default}
 spec:
@@ -366,16 +384,16 @@ spec:
 ```
 
 The kubelet's configuration is the same on every node and comes from the cluster. Its flags come
-last on the kubelet's command line, so they override that configuration. chalkos refuses the flags
-it sets itself. They give the kubelet its configuration, credentials, certificates and static pods.
-They also set the node's name, addresses, provider ID, labels and taints, and who may use the
-kubelet's API.
-[Protected kubelet flags](../reference/kubernetes.md#protected-kubelet-flags) lists them.
+last on the kubelet's command line, so they override that configuration. chalkos-k8s refuses the
+flags it sets itself. They give the kubelet its configuration, credentials, credential provider,
+certificates and static pods. They also set the node's name, addresses, provider ID, labels and
+taints, and who may use the kubelet's API.
+[Protected flags](../reference/kinds.md#kubelet) lists them.
 
 A refused flag names its replacement where there is one:
 
 ```text
-node w1: the Kubernetes cluster the documents give: Node "default": kubeletExtraArgs: --register-with-taints is set by chalkos and cannot be overridden; give the node's labels and taints in the Node document's labels and taints
+the Kubernetes cluster the documents give: Node "default": kubeletExtraArgs: --register-with-taints is set by chalkos and cannot be overridden; give the node's labels and taints in the Node document's labels and taints
 ```
 
 A kubelet flag's name and value hold no whitespace, quotes, control characters or backslashes,
@@ -383,33 +401,33 @@ because the flags reach the kubelet through an environment file that systemd spl
 and strips quotes from. A flag that needs a list separated by spaces is refused:
 
 ```text
-node w1: the Kubernetes cluster the documents give: Node "default": kubeletExtraArgs: --eviction-hard="memory.available<500Mi nodefs.available<10%": the kubelet's flags cannot hold whitespace, quotes, control characters or backslashes
+the Kubernetes cluster the documents give: Node "default": kubeletExtraArgs: --eviction-hard="memory.available<500Mi nodefs.available<10%": the kubelet's flags cannot hold whitespace, quotes, control characters or backslashes
 ```
 
 ## Choose how clients authenticate to the API server
 
 The API server accepts client certificates of the cluster's Kubernetes CA and service-account
-tokens. Anonymous requests reach only `/livez`, `/readyz` and `/healthz`. chalkos writes the API
-server's authentication configuration and protects the `authentication-config` flag that names it.
+tokens. chalkos-k8s writes the API server's authentication configuration and protects the
+`authentication-config` flag that names it.
 
-chalkos has no way to add an OIDC issuer or another authenticator today. The API server refuses
-the `oidc-*` flags next to an authentication configuration, so `chalkctl validate` refuses them in
+chalkos-k8s has no way to add an OIDC issuer or another authenticator today. The API server refuses
+the `oidc-*` flags next to an authentication configuration, so the node refuses them in
 `extraArgs.kube-apiserver`:
 
 ```text
-node cp1: the Kubernetes cluster the documents give: Cluster "default": extraArgs: kube-apiserver --oidc-issuer-url conflicts with --authentication-config: chalkos configures authentication through --authentication-config, and the API server refuses oidc-* flags next to it; chalkos sets no other authenticator; grant narrower access with RBAC
+the Kubernetes cluster the documents give: Cluster "default": extraArgs: kube-apiserver --oidc-issuer-url conflicts with --authentication-config: chalkos configures authentication through --authentication-config, and the API server refuses oidc-* flags next to it; chalkos sets no other authenticator; grant narrower access with RBAC
 ```
 
 For access narrower than `cluster-admin`, bind users and groups to roles with RBAC.
-[Bootstrap and get a kubeconfig](bootstrap.md#give-someone-access-to-the-kubernetes-api) describes
-the kubeconfigs chalkctl issues.
+[Bring up a cluster and get a kubeconfig](bootstrap.md#give-someone-access-to-the-kubernetes-api)
+describes the kubeconfigs chalkctl issues.
 
 ## Set the pod network's MTU and VXLAN sources
 
 On images that run flannel, a `Flannel` document in the files every node gets sets two things:
 
-```yaml title="cluster/cluster.yaml"
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+```yaml title="cluster/flannel.yaml"
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Flannel
 metadata: {name: default}
 spec:
@@ -422,17 +440,16 @@ spec:
   each family. Without it, nodes accept VXLAN from any source. Set it to the ranges your nodes live
   in.
 - `mtu` is the MTU of the network between the nodes. Flannel's VXLAN devices and the pods get 50
-  less. Without it, flannel takes the MTU of the interface that holds the node's address. The
-  `cluster-metal` template leaves it out, because that interface is the node's Ethernet port. Set
-  it when that interface's MTU says nothing of the network between the nodes, such as a dummy
+  less. Without it, flannel takes the MTU of the interface that holds the node's address. Set it
+  when that interface's MTU says nothing of the network between the nodes, such as a dummy
   interface that holds the address, or when a tunnel carries the nodes' traffic.
 
-`chalkctl validate` refuses a node whose address lies outside the VXLAN sources, since the other
-nodes would drop its traffic. With `vxlanSourceSubnets: [192.168.2.0/24]`, a typo for the nodes'
-`192.168.1.0/24`, it refuses every node, such as `w1`:
+A node refuses a config whose own address lies outside the VXLAN sources, since the other nodes
+would drop its traffic. With `vxlanSourceSubnets: [192.168.2.0/24]`, a typo for the nodes'
+`192.168.1.0/24`, every node refuses it, such as `w1`:
 
 ```text
-node w1: invalid Kubernetes settings:
+invalid Kubernetes settings:
 - Node: nodeIP.addresses: the node's address 192.168.1.14 is outside vxlanSourceSubnets 192.168.2.0/24, from which alone the other nodes take VXLAN
 ```
 
@@ -441,11 +458,11 @@ less than IPv4's minimum of 576, or IPv6's 1280 when the cluster uses IPv6.
 
 ## Apply your own objects with Addon documents
 
-An `Addon` document holds Kubernetes objects that the control planes apply after chalkos's own
+An `Addon` document holds Kubernetes objects that the control planes apply after chalkos-k8s's own
 add-ons. This one creates a namespace and lets the group `team-a` read what runs in it:
 
 ```yaml title="cluster/apps.yaml"
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Addon
 metadata: {name: apps}
 spec:
@@ -462,41 +479,43 @@ spec:
 
 A node's config may hold several `Addon` documents, each with its own name. The control planes
 apply the objects with server-side apply, each document's objects in their order and the documents
-in the order of their names. They apply them at bootstrap, at every boot and after every delivery
-that changes them.
+in the order of their names. They apply them at bootstrap, at every start of `k8s-agent.service`
+and after every delivery that changes them; a worker applies none.
 
-- chalkctl delivers `Addon` documents to control planes alone, so the file may sit among the files
-  every node gets. A control plane keeps them on STATE, readable by root alone, so the objects may
-  include Secrets.
+- `Addon` is a withheld kind: its documents stay out of `/run` and reach only `k8s-agent.service`,
+  as its credentials, so the objects may include Secrets. The file may sit among the files every
+  node gets.
 - An object you remove from an `Addon` document stays in the cluster. Delete it with kubectl.
-- chalkd applies the objects as field manager `chalkd` and takes over fields that others changed,
-  so a change made with kubectl to such an object is undone at the next apply.
+- The control planes apply the objects as field manager `chalkd` and take over fields that others
+  changed, so a change made with kubectl to such an object is undone at the next apply.
 
 ## Pull private images with the nodes' credentials
 
 A `Registry` document gives every node the credentials of a private registry. The kubelet then
-pulls that registry's images for every pod on the node without `imagePullSecrets`.
-[Registries and mirrors](../operate/registries.md#give-the-nodes-the-registrys-credentials)
+pulls that registry's images for every pod on the node without `imagePullSecrets`. chalkos's
+[Registries and mirrors](https://chalkos.dev/operate/registries/#give-the-nodes-the-registrys-credentials)
 describes the document. Keep credentials that only some workloads may use in their namespaces' pull
 secrets instead.
 
 ## Deliver the change
 
-Check the config of every node, then deliver it to each node whose files changed:
+Check the config of every node, then deliver it to the cluster's nodes:
 
 ```sh
 chalkctl validate
-chalkctl config apply cp1 cp2 cp3 --secrets=secrets.age
+chalkctl config apply --cluster <cluster> --secrets=secrets.age
 ```
 
-Add `w1` to the list when its file changed, as after the examples of its `Node` document.
+`chalkctl config apply` leaves alone a node that runs its config already. A change of the API
+server's image goes control planes first, each on trial until it serves with the new config, as
+[Upgrade Kubernetes](upgrade-kubernetes.md) describes. Each node restarts what the change affects:
 
-A changed `Cluster`, `Flannel` or `Node` document restarts `chalkos-kubernetes.service` and
-`kubelet.service` on the node, and chalkd on a control plane renders the control plane's pods again.
-A changed `Node` document also restarts `chalkos-controlplane.service`, which opens the control
-plane's ports by the node's type.
-A changed `Addon` document restarts nothing: the control planes apply its objects again.
-[Built-ins](../reference/builtins.md#effects-kubernetes) lists these effects.
+| Change | Units |
+| --- | --- |
+| What the output `k8s-cluster` renders from the `Cluster`, `Flannel`, `Node` and `Endpoint` documents and the node's `Host`, `Network` and `Volume` documents | `k8s-prepare.service` and `kubelet.service`; `k8s-agent.service` and `k8s-vip.service` |
+| `Node` document's spec | `k8s-controlplane.service` too, which opens the control plane's ports by the node's type |
+| `images.pause` | `k8s-containerd-config.service` and `containerd.service` too |
+| `Addon` documents | none; `k8s-agent.service` reloads and the control planes apply the objects again |
 
 A node that holds Kubernetes materials refuses a config that changes `ipFamilies`, `podCIDRs`,
 `serviceCIDRs`, `dnsIPs` or `domain`, or the node's `type`, and names what the change takes. The
@@ -504,14 +523,18 @@ service account issuer and every service's DNS name follow the domain.
 
 ## Check that it worked
 
-`chalkctl status` shows each control plane's Kubernetes lines. `control plane current` means its API
-server and etcd run with the certificates the node holds and the API server answers ready.
-`control-plane pods current` means its API server, controller-manager and scheduler run the images
-the `Cluster` document names and are Ready:
+`chalkctl status` shows each node's Kubernetes section. On a control plane, `control plane: current`
+means its API server and etcd run with the certificates the node holds and the API server answers
+ready. `control-plane pods current` means its API server, controller-manager and scheduler run the
+images the `Cluster` document names and are Ready. These are the lines of a control plane of
+chalkos-k8s's end-to-end test:
 
 ```text
-kubernetes controlplane: bootstrapped, node ready: True, control plane current
-kubernetes versions: API server 1.37.2, kubelet 1.37.2, control-plane pods current
+kubernetes: control plane, bootstrapped
+node ready: True
+versions: API server 1.37.3, kubelet 1.37.3, control-plane pods current
+control plane: current
+etcd: voter, leader, cluster 8138989705488bf0
 ```
 
 kubectl shows what reached Kubernetes. The labels and taints of a node, and the objects of the
@@ -531,8 +554,7 @@ kubelet's journal, `chalkctl logs cp1 --unit=kubelet.service`.
 
 - [Run a highly available control plane](ha-control-plane.md).
 - [Upgrade Kubernetes](upgrade-kubernetes.md) to a new release.
-- [Change a node's config](../operate/change-config.md) covers previews, refusals and the
-  services a change restarts.
-- [How Kubernetes runs on a node](../how-it-works/kubernetes/overview.md) explains what runs on each
-  node, and [The control plane](../how-it-works/kubernetes/control-plane.md) what the control plane
-  applies.
+- chalkos's [Change a node's config](https://chalkos.dev/operate/change-config/) covers previews,
+  refusals and the services a change restarts.
+- [How Kubernetes runs on a node](../how-it-works/overview.md) explains what runs on each node, and
+  [The control plane](../how-it-works/control-plane.md) what the control plane applies.

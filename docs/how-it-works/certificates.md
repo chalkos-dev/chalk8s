@@ -1,48 +1,69 @@
 ---
 title: "Kubernetes certificates"
-description: "The Kubernetes CAs and keys, the certificates a control plane and the kubelets run on, how the CAs and keys are rotated, and how a node is revoked"
+description: "The Kubernetes CAs and keys each node receives, the certificates a control plane and the kubelets run on, admin kubeconfigs, the rotations of the CAs and keys, revocation through retired names, and the cluster registry's TLS"
 ---
 
 # Kubernetes certificates
 
 A Kubernetes cluster on chalkos takes its CAs and keys from the cluster's secrets file instead of
-`kubeadm init`. Each node receives its part as materials at install, and a control plane issues
-its own certificates from the CAs among them at every boot. The last field of a control
-plane's Kubernetes line in `chalkctl status` says whether the control plane runs on them:
+`kubeadm init`. Each node receives its part as materials, and a control plane issues its own
+certificates from the CAs among them at every boot. The `certificates` block of a control plane's
+`chalkctl status` lists both, here from the lab of the end-to-end tests:
 
 ```text
-kubernetes controlplane: bootstrapped, node ready: True, vip holder, control plane current
-kubernetes versions: API server 1.37.2, kubelet 1.37.2, control-plane pods current
+certificates:
+  node                       expires 2027-12-07
+  OS CA                      expires 2126-01-01
+  material ca                expires 2036-12-04
+  material etcdCA            expires 2036-12-04
+  material frontProxyCA      expires 2036-12-04
+  material kubeletServingCA  expires 2036-12-04
+  material nodeCA            expires 2126-01-01
+  apiserver                  expires 2027-12-07
+  apiserver-etcd-client      expires 2027-12-07
+  apiserver-kubelet-client   expires 2027-12-07
+  etcd-peer                  expires 2027-12-07
+  etcd-server                expires 2027-12-07
+  front-proxy-client         expires 2027-12-07
 ```
 
-`control plane current` means that the API server and etcd serve the current certificates and the
-API server answers ready.
+The `material` lines are the node's materials, and the last six are the control plane's own
+certificates, which the image names in `chalkos.certificates`. The line `control plane: current`
+of the Kubernetes section says that the API server and etcd serve those certificates and the API
+server answers ready.
 
 ## The CAs and keys of a cluster come from the secrets file
 
-The secrets file holds four CAs and two keys for Kubernetes, beside the OS CA and the node CA
-that [Certificates](../node/certificates.md) describes:
+The k8s images declare four CAs and two keys as managed materials, beside the OS CA and the node
+CA that [Certificates](https://chalkos.dev/how-it-works/node/certificates/) describes.
+`chalkctl secrets sync` generates them into the secrets file:
 
-- the Kubernetes CA, which issues the certificates of the API server, the controllers and chalkd,
-  the kubelets' client certificates, and admin kubeconfigs;
-- the front-proxy CA, which issues the certificate the API server presents to aggregated API
-  servers;
-- the etcd CA, which issues etcd's server and peer certificates and those of its clients;
-- the kubelet serving CA, which issues the kubelets' serving certificates. The API server alone
-  trusts it, when it connects to a kubelet;
-- the service-account key, which signs service-account tokens with ES256;
-- the encryption key, with which the API server encrypts Secrets in etcd, using secretbox.
+```text
+$ chalkctl secrets sync --cluster lab
+lab  ca                 x509-ca, CN kubernetes          generated
+lab  encryptionKey      named-symmetric-key, 32 bytes   generated
+lab  etcdCA             x509-ca, CN etcd-ca             generated
+lab  frontProxyCA       x509-ca, CN front-proxy-ca      generated
+lab  kubeletServingCA   x509-ca, CN kubelet-serving-ca  generated
+lab  serviceAccountKey  signing-key, ecdsa-p256         generated
+secrets.json: store version 1 → 2
+```
 
-The CAs live ten years and the keys have no expiry. A control plane holds all of them with their
-keys, and a worker holds two CA certificates, as
-[Each node holds its materials on STATE](#each-node-holds-its-materials-on-state) lists.
-[Certificates](../../reference/certificates.md) in the reference lists their lifetimes and the
-status notes about them.
+- `ca`, the Kubernetes CA, issues the certificates of the API server and the control plane's
+  components, the agent's own client certificate, the kubelets' client certificates, and admin
+  kubeconfigs.
+- `frontProxyCA` issues the certificate the API server presents to aggregated API servers.
+- `etcdCA` issues etcd's server and peer certificates and those of its clients.
+- `kubeletServingCA` issues the kubelets' serving certificates. The API server alone trusts it,
+  when it connects to a kubelet.
+- `serviceAccountKey` signs service-account tokens, with ECDSA on P-256.
+- `encryptionKey` is the key with which the API server encrypts Secrets in etcd, with secretbox,
+  under a name of the form `chalkos-<time>`.
 
-The CAs that grant different access must not share a key, and the secrets file is refused when
-two of them do. An etcd CA that was also the Kubernetes CA would give every certificate the
-Kubernetes CA issues full access to etcd. A kubelet serving CA that was also the Kubernetes CA
-would let a kubelet's serving certificate pass as the API server's.
+The CAs live ten years and the keys have no expiry. The CAs that grant different access must not
+share a key, and a node refuses materials whose CAs do. An etcd CA that was also the Kubernetes CA
+would give every certificate the Kubernetes CA issues full access to etcd. A kubelet serving CA
+that was also the Kubernetes CA would let a kubelet's serving certificate pass as the API server's.
 
 Kubeconfigs, the `kube-root-ca.crt` ConfigMap that pods read, and every other client of the API
 server trust the Kubernetes CA alone. A kubelet serving certificate, even one approved by mistake,
@@ -52,7 +73,7 @@ The diagram shows what each Kubernetes CA issues.
 
 ```mermaid
 flowchart TD
-    kca["Kubernetes CA"] --> cp["control plane: API server, controller-manager, scheduler, chalkd"]
+    kca["Kubernetes CA"] --> cp["control plane: API server, controller-manager, scheduler, the agent"]
     kca --> kubelet["kubelet client certificates"]
     kca --> admin["admin kubeconfigs"]
     fpca["front-proxy CA"] --> fp["front-proxy client"]
@@ -60,13 +81,13 @@ flowchart TD
     ksca["kubelet serving CA"] --> serving["kubelet serving certificates"]
 ```
 
-## Each node holds its materials on STATE
+## Each node holds the materials of its type
 
-The Kubernetes image declares the CAs and keys as managed materials in its `secrets.json`, with
-two shares: one for nodes of the coordinator role, which are the control planes, and one for every
-other node. chalkctl cuts each node's materials from the secrets file by its role, as
-[Declare managed materials](../../build/pass-secrets.md#declare-managed-materials) describes for
-any image, and delivers them at install and with `chalkctl config apply`.
+The image's `chalkos.secrets` has two shares: one for the nodes of the descriptor's coordinator
+role, which are the control planes, and one for every other node. chalkctl cuts each node's
+materials from the secrets file by its role, as
+[Declare managed materials](https://chalkos.dev/build/pass-secrets/#declare-managed-materials)
+describes for any image, and delivers them with `chalkctl config apply`.
 
 | Material | Type | A control plane holds | A worker holds |
 | --- | --- | --- | --- |
@@ -79,286 +100,319 @@ any image, and delivers them at install and with `chalkctl config apply`.
 | `nodeCA` | `x509-ca` | the node CA's certificate and key | nothing |
 | `kubeletClient` | leaf of `ca` | nothing | its kubelet client certificate and key |
 
-chalkd keeps each material in a directory of its own below `/state/materials`, such as
-`/state/materials/ca/cert.pem` and `key.pem`. While a rotation replaces a CA, an `accepted.pem`
-beside them holds the certificates the node still trusts. `/state/materials/materials.json` names the
-cluster and each material's digest.
-[The image layout](../../reference/image-layout.md#files-on-state) lists every file. The Kubernetes flavor
-also records the kind of node the materials are for and their digests in
-`/state/kubernetes/materials.json`, the fact `materials` that the
-[change rules](../node/config-pipeline.md) read.
+chalkd keeps the materials on STATE. It grants the Kubernetes materials to `k8s-prepare`,
+`k8s-agent` and `k8s-vip`, which read them as systemd credentials, such as
+`material_ca.cert.pem` and `material_ca.key.pem`. While a rotation replaces a CA,
+`material_ca.accepted.pem` holds the certificates the node still trusts besides. The node CA stays
+with chalkd, which renews node certificates with it.
 
-A worker holds no CA key, so it issues nothing itself. It uses the kubelet serving CA's
-certificate only to name the issuer of its kubelet's serving certificate in its status.
+A worker holds no CA key, so it issues nothing itself. It uses the kubelet serving CA's certificate
+only to name the issuer of its kubelet's serving certificate in its status.
 
-chalkctl issues the `kubeletClient` leaf from the Kubernetes CA when it cuts a worker's materials:
-common name `system:node:<node>`, organisation `system:nodes`, client use alone, valid for one year.
-Every delivery of materials carries a new one.
+chalkctl issues the `kubeletClient` leaf from the Kubernetes CA each time it delivers a worker's
+materials: common name `system:node:<node>`, organisation `system:nodes`, client use alone, valid
+for one year. The worker's status lists it as `leaf kubeletClient`.
 
 ## A control plane issues its certificates at every boot
 
-A control plane issues these certificates from the CAs among its materials at every boot:
+`k8s-prepare` issues these certificates from the CAs among the node's materials at every boot:
 
 | Certificate | Issued from |
 | --- | --- |
-| the API server's serving certificate, which names the cluster endpoint, every VIP, the node's addresses and the `kubernetes` service names | the Kubernetes CA |
+| the API server's serving certificate, which names the cluster endpoint's name and addresses, every VIP, the node's name and addresses, the `kubernetes` service's names and address, and the loopback addresses | the Kubernetes CA |
 | the API server's client of the kubelets, `apiserver-kubelet-client` | the Kubernetes CA |
 | the API server's client of etcd, `apiserver-etcd-client` | the etcd CA |
 | the front-proxy client | the front-proxy CA |
-| etcd's server and peer certificates | the etcd CA |
+| etcd's server and peer certificates, which name the node's name and addresses | the etcd CA |
 | the certificates in the kubeconfigs of the controller-manager and the scheduler | the Kubernetes CA |
 | its own kubelet's client certificate | the Kubernetes CA |
 
-Each lives one year. They are written to `/run/chalkos/kubernetes/pki`, a tmpfs that is mounted
-into the static pods as `/etc/kubernetes/pki`, so they never reach a disk.
+Each lives one year. They are written to `/run/k8s/pki`, on the tmpfs of `/run`, which the static
+pods mount as `/etc/kubernetes/pki`, so they never reach a disk.
 
-chalkd renews the whole set once two thirds of the lifetime of the one that expires first have
-passed, and replaces the directory in one step. The previous set stays in
-`/run/chalkos/kubernetes/pki.old`, because running containers keep the directory they mounted.
-Each static pod carries a hash of the certificates it mounts in the annotation
-`chalkos.dev/certificates`. A renewal changes the hash, so the kubelet starts each pod again on
-the new files.
+The agent renews the whole set once two thirds of the lifetime of the one that expires first have
+passed, and replaces the directory in one step. The previous set stays in `/run/k8s/pki.old`,
+because running containers keep the directory they mounted. Each static pod carries a hash of the
+certificates it mounts in the annotation `chalkos.dev/certificates`. A renewal changes the hash, so
+the kubelet starts each pod again on the new files. A lock keeps the renewal and a running
+preparation from writing the directory at the same time.
 
-chalkd's own clients of the API server and of etcd are certificates it issues itself in memory,
-from the Kubernetes CA and the etcd CA, valid for one hour and replaced at half their lifetime. The API server client is in
-`system:masters`, because chalkd creates the RBAC bindings everything else depends on.
+The agent's own clients of the API server and of etcd are certificates it issues itself in memory,
+from the Kubernetes CA and the etcd CA, valid for one hour and replaced at half their lifetime. The
+API server client, `chalkos:chalkd`, is in `system:masters`, because the agent creates the RBAC
+bindings everything else depends on.
+
+## Node certificates renew within the cluster
+
+The node certificate is chalkos's own, which chalkd presents and which the cluster registry
+serves. The control planes hold the cluster's node CA, so chalkd on a control plane renews its
+node's certificate itself. A worker's chalkd renews through the chalkd of a control plane: the
+image names the API's `Endpoint` and its port `chalkd` in `chalkos.nodeCertificate.renewVia`, and
+the control plane there signs the renewal with the node CA it holds. `chalkctl node renew` renews
+a node from the secrets file:
+
+```text
+$ chalkctl node renew w1
+w1 serves a new node certificate; it expires 2027-12-07T14:58:19Z
+```
+
+[Who renews a node certificate](https://chalkos.dev/how-it-works/node/certificates/#who-renews-a-node-certificate)
+describes the mechanism for any flavor.
 
 ## Kubelets renew their own certificates
 
 A kubelet authenticates with a client certificate for `system:node:<node>` in the group
-`system:nodes`. A worker receives the first one as its `kubeletClient` material at install,
-issued for its name, and its kubelet registers at the cluster endpoint with it. A control plane
-issues its own at every boot. The kubelet renews the certificate itself, once 70 to 90% of its lifetime have passed,
-through a certificate request. The controller-manager approves such a request for a node that
-renews its own, through the RBAC binding chalkd applies for it.
+`system:nodes`. A worker receives the first one as its `kubeletClient` material, and its kubelet
+registers at the cluster endpoint with it. A control plane issues its own at every boot. The
+kubelet renews the certificate itself, once 70 to 90% of its lifetime have passed, through a
+certificate signing request. The controller-manager approves such a request for a node that renews
+its own, through the RBAC binding the agent applies for it. At each preparation, `k8s-prepare`
+keeps a certificate the kubelet renewed when it is valid, issued for the node, and expires later
+than the delivered one.
 
 Every kubelet also requests a serving certificate, which the API server checks when it fetches
 logs or runs `kubectl exec`. The controller-manager signs it with the kubelet serving CA, and the
-API server verifies it against that CA's bundle, `kubelet-serving-ca.crt`, alone. chalkd on the
-control planes approves such a request when all of these hold:
+API server verifies it against that CA alone. The agent on the control planes approves such a
+request when all of these hold:
 
-- the node asks for its own name;
-- the certificate is for server use only;
+- the node asks for its own name, and its Node object exists;
+- the certificate is for server use only, and names no email address or URI;
 - its addresses are ones the node's Node object lists as internal or external IPs;
 - its DNS names are the node's name or the host name its Node object lists.
 
-A kubelet writes its Node object's addresses itself, so chalkd also refuses a request that names
-an address or a name standing for the cluster or for another node:
+A kubelet writes its Node object's addresses itself, so the agent also refuses a request that
+names an address or a name standing for the cluster or for another node:
 
 - an address in the cluster's pod or service ranges;
 - a VIP of the cluster;
-- the cluster endpoint's host, a name or an address. An endpoint address is allowed when the
-  cluster has no VIP: it is then the address of a control plane, whose own certificate holds it;
+- the cluster endpoint's host name, and its addresses when the cluster has a VIP. An endpoint
+  address is allowed when the cluster has no VIP: it is then the address of a control plane, whose
+  own certificate holds it;
 - the cluster domain and every name below it, every name below `.svc`, and `kubernetes` and the
   names below it, such as `kubernetes.default`;
-- an address or a name that another Node object lists.
+- an address or a name that another Node object lists;
+- any request of a retired name.
 
 The check proves that no other node and no cluster service claims the address. It does not prove
 that the node owns the address: a node can still claim an unused address of its network.
 
-chalkd leaves every other request pending. The approver runs from the moment the API server is
-ready, beside the apply of the add-ons. Both kubelet certificates live in `/var/lib/kubelet/pki`
-on VAR.
+The agent leaves every other request pending and logs why once. It looks at the requests about
+every 10 seconds, from the moment the API server is ready, beside the apply of the add-ons. Both
+kubelet certificates live in `/var/lib/kubelet/pki` on VAR.
 
-A worker that lost VAR falls back to the kubelet client certificate in its materials, which may
-have expired since they were delivered. Its status then shows
-`expired; deliver a new one with chalkctl config apply <node> --materials`. `--materials` delivers
-the node's materials even when they are current and its config is unchanged, and chalkctl issues a
-new kubelet client certificate for it:
-
-```sh
-chalkctl config apply <node> --materials --secrets=secrets.age
-```
-
-A plain `config apply` delivers materials only when the node lacks them or holds other values of
-the CAs and keys, so it leaves an expired leaf in place.
-[Deliver a node's materials](../../operate/change-config.md#deliver-a-nodes-materials) lists when
-it does.
+A worker that lost VAR falls back to the kubelet client certificate of its materials, which may
+have expired since they were delivered. `chalkctl config apply <node> --materials` delivers the
+node's materials again, with a new kubelet client certificate, as
+[Deliver a node's materials](https://chalkos.dev/operate/change-config/#deliver-a-nodes-materials)
+describes.
 
 ## Admin kubeconfigs carry the group chalkos:cluster-admins
 
-[`chalkctl kubeconfig`](../../reference/cli/chalkctl_kubeconfig.md) writes an admin kubeconfig from
-the secrets file, for the cluster endpoint. Its client certificate is in the group
-`chalkos:cluster-admins`, which chalkd's RBAC add-on binds to `cluster-admin`. It is valid for a
-day unless `--ttl` says otherwise. The group is used instead of `system:masters` because RBAC can
-take a group's access away, which it cannot do for `system:masters`.
-[Get a kubeconfig](../../kubernetes/bootstrap.md#get-a-kubeconfig) describes its flags.
+The operation `chalkctl k8s kubeconfig` writes an admin kubeconfig for the cluster endpoint.
+chalkctl issues its client certificate itself from the Kubernetes CA in the secrets file, in the
+group `chalkos:cluster-admins`, which the agent's RBAC add-on binds to `cluster-admin`. The
+certificate names the user `--user`, `admin` by default, and is valid for `--validity`, 8 hours by
+default. chalkctl writes the file with mode 0600:
+
+```text
+$ chalkctl k8s kubeconfig --cluster lab --user e2e --validity 1h
+issue   credential from lab/ca, CN=e2e O=chalkos:cluster-admins, 1h OK  sha256:3cb375f381ff… (credential, redacted)
+render  kubeconfig                                          OK
+```
+
+The group is used instead of `system:masters` because RBAC can take a group's access away, which
+it cannot do for `system:masters`. The kubeconfig trusts every certificate the nodes accept for the
+Kubernetes CA, so one written during a rotation of the CAs keeps working through the switch.
+[Operations](../reference/operations.md) lists the flags.
 
 ## A rotation replaces the Kubernetes CAs and keys
 
-[`chalkctl rotate`](../../reference/cli/chalkctl_rotate.md) rotates three Kubernetes kinds in the
-same four phases as the OS CA, accept, switch, refresh and finish, which
-[A rotation replaces a CA in four phases](../node/certificates.md#a-rotation-replaces-a-ca-in-four-phases)
-explains:
+`chalkctl rotate <cluster>/<target>` rotates three Kubernetes targets in the same four phases as
+the OS CA, accept, switch, refresh and finish, which
+[A rotation replaces a CA in four phases](https://chalkos.dev/how-it-works/node/certificates/#a-rotation-replaces-a-ca-in-four-phases)
+explains. The descriptor's `rotations` say what each phase does beyond delivering the materials:
+the control planes take each phase one at a time, and each counts once its hook
+`components-current` finds its Node Ready and its control-plane pods current. The workers get their
+materials after them.
 
-- `cas` replaces the Kubernetes, front-proxy, etcd and kubelet serving CAs. The kubelets
-  request new serving certificates, which the new kubelet serving CA signs. The rotation pauses
-  after the accept and the refresh phases.
-- `serviceAccountKey` replaces the key that signs service-account tokens. It pauses after the
-  refresh.
-- `encryptionKey` replaces the key that encrypts Secrets in etcd. The refresh rewrites every
-  encrypted object under the new key. It pauses after the refresh.
+- `cas` replaces the four CAs together. In its turn, each control plane restarts the add-ons'
+  workloads once `kube-root-ca.crt` holds its CAs, since their pods read the CAs at start. Once
+  every node applied the refresh, every kubelet, the workers' included, removes its serving
+  certificate and requests a new one, which the new kubelet serving CA signs. The rotation pauses
+  after the accept and after the refresh, with a note on kubeconfigs.
+- `serviceAccountKey` replaces the key that signs service-account tokens. Once every control plane
+  applied the refresh, the add-ons' workloads restart, so their pods get tokens of the new key. It
+  pauses after the refresh, naming the Secrets of type `kubernetes.io/service-account-token`, which
+  hold tokens nothing signs again.
+- `encryptionKey` replaces the key that encrypts Secrets in etcd. Once every control plane applied
+  the refresh, the encrypted objects are rewritten under the new key. It pauses after the refresh.
 
-The finish has guards. A service-account key is removed only once the cluster's token lifetime and
-a minute for clock skew have passed after every control plane applied the switch. The lifetime is
-`serviceAccount.maxTokenExpirationSeconds` of the `Cluster` document, one hour by default. The API
-server caps every token at it and runs with `--service-account-extend-token-expiration=false`.
-Otherwise it would give the tokens of projected volumes, which ask for 3607 seconds by default, a
-lifetime of a year whenever the cap allows 3607 seconds. With the cap in force, every token the old
-key signed has expired by the time the guard passes, and the kubelets, which renew a token at 80%
-of its lifetime, have replaced the tokens of running pods. `--now` removes the key earlier and
-refuses the tokens not renewed yet. An encryption key is removed only once every control plane runs
-on the files that encrypt with the new key and etcd then holds no object encrypted with the old
-one.
+The finish has guards. A service-account key is removed no earlier than
+`serviceAccount.maxTokenExpirationSeconds` of the `Cluster` document after the switch, one hour by
+default. The API server caps every token at that lifetime and runs with
+`--service-account-extend-token-expiration=false`, so every token the old key signed has expired
+by then, and the kubelets, which renew a token at 80% of its lifetime, have replaced the tokens of
+running pods. `--finish --now` removes the key earlier and refuses the tokens not renewed yet. An
+encryption key is removed only once etcd holds no object encrypted with the old one. A rotation
+of the service-account key in the lab of the end-to-end tests prints this:
+
+```text
+$ chalkctl rotate lab/serviceAccountKey
+lab/serviceAccountKey: the accept phase
+  cp1: gate components-current on cp1: RETRY "its control plane: kube-apiserver is not Ready"
+  cp1: gate components-current on cp1: OK "its components are current"
+  cp1 applied the accept phase
+lab/serviceAccountKey: every node applied the accept phase
+lab/serviceAccountKey: the switch phase
+  cp1: gate components-current on cp1: RETRY "its Node is not Ready: unknown: Get \"https://192.168.100.11:6443/api/v1/nodes/cp1?timeout=5s\": context deadline exceeded"
+  cp1: gate components-current on cp1: RETRY "its control plane: kube-apiserver is not Ready"
+  cp1: gate components-current on cp1: OK "its components are current"
+  cp1 applied the switch phase
+lab/serviceAccountKey: every node applied the switch phase
+lab/serviceAccountKey: the refresh phase
+  cp1: gate components-current on cp1: OK "its components are current"
+  cp1 applied the refresh phase
+  refresh restart-addons on cp1: OK "restarted 3 workloads"
+lab/serviceAccountKey: every node applied the refresh phase
+Remove the old value with chalkctl rotate lab/serviceAccountKey --finish.
+```
 
 A kubeconfig holds the CA certificates it verifies the API server with, and a rotation cannot reach
-it. Kubeconfigs from before a `cas` rotation stop verifying the API server at the switch
-and are refused at the finish. Kubeconfigs issued after the accept phase carry both CAs and keep
-working through the rotation and after it. They still trust the old CA after the finish, so whoever
-holds the old CA's key could pose as the API server to them, until they are issued again.
+it. Kubeconfigs from before a `cas` rotation stop verifying the API server at the switch and are
+refused at the finish. Kubeconfigs issued after the accept trust both CAs and keep working through
+the rotation and after it. They still trust the old CA after the finish, so whoever holds the old
+CA's key could pose as the API server to them until they are issued again, which the pause's note
+says:
 
-Rotating `cas` is also how a leaked kubeconfig is revoked, and it retires every other
-kubeconfig of the old CA. The default validity of a day limits how long a leak matters.
-[Rotate the Kubernetes CAs and keys](../../kubernetes/rotate-kubernetes-cas.md) gives the steps.
+```text
+Kubeconfigs issued during the rotation trust the old Kubernetes CA besides the new one; issue them again after the finish, with chalkctl k8s kubeconfig.
+```
+
+Rotating `cas` is also how a leaked kubeconfig is revoked, and it retires every other kubeconfig of
+the old CA. The default validity of 8 hours limits how long a leak matters.
+[Rotate the Kubernetes CAs and keys](../k8s/rotate-kubernetes-cas.md) gives the steps.
 
 ## Revocation reaches Kubernetes through retired names
 
-The revocation lists are core: chalkd on every node enforces them, as
-[Revocation lists refuse certificates by name](../node/trust.md#revocation-lists-refuse-certificates-by-name)
+The revocation lists are chalkos's: chalkd on every node enforces them, as
+[Revocation lists refuse certificates by name](https://chalkos.dev/how-it-works/node/trust/#revocation-lists-refuse-certificates-by-name)
 describes. The Kubernetes API server reads neither list: it accepts a kubelet client certificate of
-the Kubernetes CA until the certificate expires. The Kubernetes flavor therefore takes part in a
-revocation only for a retired name, through its built-in hook `revoke`, and a cutoff leaves the
-API server as it was.
+the Kubernetes CA until the certificate expires. The flavor therefore takes part in a revocation
+only for a retired name, through the descriptor's `revoke` phase. A cutoff needs nothing from
+Kubernetes, and the hook answers so.
 
 ### A cutoff leaves the kubelet's client certificates valid
 
-A cutoff refuses the node's old node certificate on every chalkd, so the old machine can renew
-nothing through a control plane: the `issue-node-certificate` hook never runs for a caller the
-cutoff refuses. The machine's kubelet client certificate is signed by the Kubernetes CA, and the
-API server accepts it until it expires. `chalkctl node revoke` says so, with the latest time such
-a certificate can expire, the cutoff plus the kubelet client certificate's lifetime:
-
-```text
-chalkctl: warning: cluster lab (kubernetes): a time cutoff can't block kubelet client certificates by name; w1's kubelet client certificates issued before the cutoff stay valid at the API server until they expire (at most 2027-12-04T09:14:00Z). If w1 may be compromised, rotate the Kubernetes CAs: chalkctl rotate lab/cas
-```
-
-The name stays usable, so a node reinstalled under it gets a new kubelet client certificate and
-registers its Node again. A cutoff therefore fits a machine that is reinstalled. A rotation of the
-cluster's `cas` ends the old kubelet client certificates, but not a kubelet that renewed through
-the API server's certificate signing requests while the old CA still verified, which a node may do
-for its own name. A machine that may be compromised therefore leaves under a retired name.
+A cutoff refuses the node's old node certificate on every chalkd, so the old machine renews
+nothing through a control plane. Its kubelet client certificate is signed by the Kubernetes CA,
+and the API server accepts it until it expires. The name
+stays usable, so a node reinstalled under it gets a new kubelet client certificate and registers
+its Node again. A cutoff therefore fits a machine that is reinstalled. A rotation of the cluster's
+`cas` ends the old kubelet client certificates, but not one a kubelet renewed through the API
+server's certificate signing requests while the old CA still verified, which a node may do for its
+own name. A machine that may be compromised therefore leaves under a retired name.
 
 ### A retired name's kubelet can write nothing
 
-`chalkctl node revoke --retire` has the first control plane that answers run the hook `revoke`
-with the name. The control plane adds the name to the ConfigMap
-`kube-system/chalkos-revoked-nodes`, applies the API server's admission policy again and deletes
-the name's Node:
+`chalkctl node remove`, and `chalkctl node revoke --retire`, retire a name. The descriptor's
+`revoke` phase then runs the hook `revoke` on the first control plane that answers. Its agent adds
+the name to the ConfigMap `kube-system/chalkos-revoked-nodes`, applies the API server's admission
+policy again and deletes the name's Node. The removal of a worker in the end-to-end tests prints
+this:
 
 ```text
-kubernetes (lab): revoke on cp1: w1 added to the admission-policy list; its Node deleted
+$ chalkctl node remove w1
+k8s (lab): remove drain on cp1: OK "cordoned, evicted 0 pods, kept 4"
+retired: w1 (cluster lab). The name can never be issued again.
+trust generation 1 → 2
+k8s (lab): revoke revoke on cp1: OK "w1 added to the admission-policy list; its Node deleted"
+pushed to 2 of 2 nodes
 ```
 
 The list takes effect in two places:
 
 - The ValidatingAdmissionPolicy `chalkos-revoked-nodes` denies every create, update, delete and
-  connect by the user `system:node:<name>` of a retired name, on subresources too. The kubelet can
-  neither register its Node again nor request a new client certificate:
-  `nodes "w1" is forbidden: ValidatingAdmissionPolicy 'chalkos-revoked-nodes' with binding 'chalkos-revoked-nodes' denied request: node w1 is retired`.
-- chalkd's approver leaves the name's kubelet serving certificate requests pending.
+  connect by the user `system:node:<name>` of a retired name, on subresources too, with the message
+  `node w1 is retired`. The kubelet can neither register its Node again nor request a new
+  certificate.
+- The agent's approver leaves the name's kubelet serving certificate requests pending.
 
 A control plane lists the retired names in its status:
 
 ```text
-retired names:
-  w1
+retired names: w1
 ```
 
-The policy takes no parameters. chalkd writes the retired names into the policy's CEL expression
-itself, and the policy fails closed. Every control plane compares the ConfigMap's resource version
-with the one it last applied the policy from, about every 10 seconds, and applies the policy again
-when they differ or its last apply failed. So the policy follows a ConfigMap edited by hand within
-about 10 seconds. The API server of the control plane that ran the hook denies the node's writes
-within seconds, and the other control planes' API servers pick up the policy shortly after.
+The policy takes no parameters. The agent writes the retired names into the policy's CEL
+expression itself, and the policy fails closed. Every control plane compares the ConfigMap's
+resource version with the one it last applied the policy from, about every 10 seconds, and applies
+the policy again when they differ or its last apply failed. So the policy follows a ConfigMap
+edited by hand within about 10 seconds.
 
 A hook that fails, because no control plane answers or its API server is down, leaves the
-revocation pending in the secrets file. The cluster's next command, `chalkctl rotate` and
-`chalkctl node prune-revoked` run it again first. In the meantime chalkd refuses the retired name
-on every node that has received the new lists, since that part needs no control plane. A node that
-was unreachable keeps its older lists, and accepts the name, until a later delivery reaches it.
+revocation pending in the secrets file, and the cluster's next command runs it again first. In the
+meantime chalkd refuses the retired name on every node that has received the new lists, since that
+part needs no control plane.
 
 Retired names are never dropped, so the list only grows. The API server compiles no expression
 longer than 100,000 characters, so a control plane refuses a name that would make the policy's
-list longer than 90,000: about 6,000 names of ten characters, or 350 names of 253 characters, the
-longest Kubernetes allows. The refusal carries the reason
-`kubernetes.chalkos.dev/REVOKED_LIST_FULL`, and `chalkctl status` warns once the list is more than
-80% full:
-
-```text
-retired names:
-  w1
-  ...
-  the list is 83% full; retired names are never dropped
-```
+list longer than 90,000, with the reason `REVOKED_LIST_FULL`. `chalkctl status` marks the line as a
+problem once the list is more than 80% full, as in `retired names: w1, …; the list is 83% full`.
 
 ### A retired name's reads and certificates stay valid
 
 Retiring a name shuts out the kubelet's writes and the node's renewals. Beside the gaps that
-[A node's access ends with its certificate](../node/security.md#a-nodes-access-ends-with-its-certificate)
+[A node's access ends with its certificate](https://chalkos.dev/how-it-works/node/security/#a-nodes-access-ends-with-its-certificate)
 lists for every node, it leaves these:
 
 - The API server's admission sees writes alone. The kubelet can still read what every kubelet
   may: Services, Endpoints and EndpointSlices, and a few cluster-scoped kinds such as Nodes and
   RuntimeClasses. The Secrets and ConfigMaps of the pods bound to the node stay readable until the
   pod garbage collector deletes those pods, shortly after their Node is gone.
-- A control plane's disk holds the Kubernetes CA's key beside the node CA's. Rotating `os-ca`,
-  the cluster's `node-ca` and its `cas` cuts off a former control plane, or a stolen copy of its
+- A control plane's disk holds the Kubernetes CA's key beside the node CA's. Rotating the OS CA,
+  the cluster's node CA and its `cas` cuts off a former control plane, or a stolen copy of its
   disk. Its etcd and front-proxy certificates, and any kubelet serving certificate it signs with
   the kubelet serving CA's key, stay valid until the `cas` rotation has finished.
-- A cluster-admin can edit or delete the ConfigMap and the policy with kubectl. The policy
-  follows the ConfigMap within about 10 seconds. An edited or deleted policy stays so until the
-  ConfigMap changes or chalkd restarts. The secrets file's list stays the authority for chalkd,
-  and `chalkctl node revoke <name> --retire` adds a missing name again.
-- The cluster registry refuses a revoked or retired certificate with HTTP 403 by the lists of the
-  node's `trust.json`. It reads them when it starts, and its unit restarts when chalkd replaces the
-  file, so a registry node that has not received the new lists still serves the certificate.
+- A cluster-admin can edit or delete the ConfigMap and the policy with kubectl. The policy follows
+  the ConfigMap within about 10 seconds. An edited or deleted policy stays so until the ConfigMap
+  changes or the agent restarts. The secrets file's list stays the authority for chalkd, and
+  `chalkctl node revoke <name> --retire` adds a missing name again.
 
-## The cluster registry serves the node certificate
+## The cluster registry checks each request against the node's trust
 
 The [cluster registry](overview.md#the-cluster-registry-serves-images-from-the-control-planes)
 serves HTTPS, TLS 1.3 at least, with the node's node certificate, which names the node's static
 addresses. Its endpoints are such addresses, so containerd and chalkctl verify an endpoint by the
 OS CA, as they verify chalkd.
 
-chalkos-registry runs as a user of its own, which cannot read STATE. systemd hands it copies of
-`/state/chalkd/node.pem` and `/state/chalkd/ca.crt` as credentials of its unit, and the registry
-reads them once as it starts. A path unit watches both files. When chalkd renews the node
-certificate, or a rotation changes the OS CAs, it restarts the registry, which then serves the new
-certificate. containerd passes over the endpoint to the next one while it restarts.
+`chalkos-k8s-registry` runs as a user of its own, which cannot read STATE. chalkd grants its unit
+the node's certificate and key as credentials, and restarts the unit when it renews the node
+certificate. The registry reads the node's public trust, the OS CAs and the revocation and retired
+lists in `/run/chalkos/node`, again at every request, so it follows a rotation of the OS CA or a
+revocation without a restart. containerd passes over an endpoint that restarts to the next one.
 
-The registry takes a client certificate when the client offers one, and checks it per request:
+The registry asks a client for its certificate during the handshake and checks it per request:
 
 - A pull, any GET or HEAD request, the catalog included, needs a certificate of the OS CA: a
-  node's or a client file's of any role. containerd presents the node certificate, which the
-  `hosts.toml` of each mirrored host names as `client` beside the OS CAs as `ca`, and reads both
-  files again for every pull, so a renewed node certificate takes effect at the next pull
-  without a restart of containerd. The registry drops an `Authorization` header from a read, so
-  credentials containerd sends along mean nothing there.
-- Every other request needs a client certificate of the admin role: a push, a delete, and
-  garbage collection through `POST /chalkos/v1/gc`. The registry verifies the certificate against
-  the OS CAs again at the time of each request, after the handshake did, and reads its role as
-  chalkd does. A certificate the node CA issued is a node's, whatever its Organization, so no node
-  writes.
+  node's or a client file's of any role. containerd presents the node certificate, which
+  `k8s-registry-mirrors` writes for it, and reads the file again for every pull. The registry drops
+  an `Authorization` header from a read, so the credentials containerd sends along mean nothing
+  there.
+- Every other request needs a client certificate of the admin role: a push, a delete, and garbage
+  collection through `POST /chalkos/v1/gc`. A certificate the node CA issued is a node's, whatever
+  its Organization, so no node writes.
 
-A client certificate that does not verify against the OS CAs fails the TLS handshake, before any
-request. A request without a certificate, or with one that no longer verifies when the request
-comes, such as one that expired on a kept connection, gets 401; a write with a certificate of
-another role gets 403. The message of a refused read starts with
-`reading the registry needs a certificate of the OS CA`, that of a refused write with
-`writing to the registry needs a client certificate of the admin role`. `chalkctl registry list`
-reads with the client file or the secrets file like any other command. `chalkctl registry push`,
-`delete` and `gc` authenticate with the one-hour admin certificate chalkctl issues from the secrets
-file, or with an admin client file.
+A request without a certificate, or with one that does not verify against the OS CAs at the time
+of the request, such as one that expired on a kept connection, gets 401, and the registry closes
+the connection. One that the revocation list or the retired names refuse gets 403, and so does a
+write with a certificate of another role. The message of a refused read starts with
+`reading the registry needs a certificate of the OS CA, a node's or a client file's`, that of a
+refused write with `writing to the registry needs a client certificate of the admin role`.
+
+An admin pushes images over TLS with an admin client file, as with skopeo, which
+[Run an air-gapped cluster with the cluster registry](../k8s/cluster-registry.md) shows. The
+operations `chalkctl k8s registry-list`, `registry-delete` and `registry-gc` do not reach the
+registry's port: their hooks ask the registry's socket on each node, and chalkd checks the role each hook declares: `registry-list` needs the reader role, `registry-delete` and `registry-gc` the admin role.
 
 ## Limits
 
@@ -370,13 +424,16 @@ file, or with an admin client file.
   of its network. Only the API server trusts such a certificate, when it connects to a kubelet.
 - A control plane holds every Kubernetes CA key. Taking one over gives full access to the
   cluster's Kubernetes.
+- A cutoff leaves a node's kubelet client certificates valid at the API server until they expire.
 
 ## Related pages
 
-- [Certificates](../node/certificates.md): the OS CA, the node CA and how a rotation runs.
-- [Certificates](../../reference/certificates.md) in the reference: every CA and certificate with
-  its lifetime.
+- [Certificates](https://chalkos.dev/how-it-works/node/certificates/): the OS CA, the node CA and
+  how a rotation runs.
 - [The control plane](control-plane.md): the static pods that run on these certificates.
-- [Security model](../node/security.md): what a node's certificates grant and how its access ends.
-- [Add and remove nodes](../../operate/add-remove-nodes.md#revoke-a-nodes-old-certificates): revoking a node and retiring its name.
-- [Rotate the Kubernetes CAs and keys](../../kubernetes/rotate-kubernetes-cas.md).
+- [Security model](https://chalkos.dev/how-it-works/node/security/): what a node's certificates
+  grant and how its access ends.
+- [Add and remove nodes](https://chalkos.dev/operate/add-remove-nodes/): removing a node, revoking
+  its certificates and retiring its name.
+- [Rotate the Kubernetes CAs and keys](../k8s/rotate-kubernetes-cas.md).
+- [Operations](../reference/operations.md) for `chalkctl k8s kubeconfig`.

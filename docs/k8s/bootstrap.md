@@ -1,164 +1,193 @@
 ---
-title: "Bootstrap and get a kubeconfig"
-description: "Start the cluster on its first control plane, watch the other nodes join and issue kubeconfigs for the Kubernetes API"
+title: "Bring up a cluster and get a kubeconfig"
+description: "Bootstrap the first control plane, join the other nodes and issue kubeconfigs for the Kubernetes API"
 ---
 
-# Bootstrap and get a kubeconfig
+# Bring up a cluster and get a kubeconfig
 
-This page is for an operator whose nodes are installed and waiting for their cluster. One command
-starts the cluster on the first control plane, and every other node joins it on its own. At the
-end every node is `Ready` in Kubernetes, and you hold a kubeconfig for the API server. The page
-uses the control planes `cp1`, `cp2` and `cp3` of the `cluster-metal` template, behind the VIP
-`192.168.1.10`.
+This page is for an operator whose nodes are installed and waiting for their cluster. One
+`chalkctl config apply` of the cluster bootstraps Kubernetes on the first control plane and joins
+every other node, through the bring-up that the flavor's orchestration descriptor describes. At the
+end every node is `Ready` in Kubernetes, and you hold a kubeconfig for the API server. The examples
+come from chalkos-k8s's end-to-end test, whose cluster `lab` has the control plane `cp1` and the
+worker `w1`.
 
 In short:
 
 ```sh
-chalkctl status cp1
-chalkctl bootstrap cp1 --secrets=secrets.age
-chalkctl kubeconfig --secrets=secrets.age
+chalkctl secrets sync --cluster lab --secrets=secrets.age   # before the installs
+chalkctl config apply --cluster lab --secrets=secrets.age
+chalkctl k8s kubeconfig --cluster lab --secrets=secrets.age
 kubectl --kubeconfig kubeconfig get nodes
 ```
 
 ## Before you begin
 
-- Every node is installed and back up in normal mode, as [Install a node](../operate/install.md)
-  describes.
+- The secrets file holds the cluster's Kubernetes CAs and keys. The images of chalkos-k8s declare
+  them, and [`chalkctl secrets sync`](https://chalkos.dev/reference/cli/chalkctl_secrets_sync/)
+  generates them once the fleet documents' images can be read; `chalkctl install` needs them.
+- Every node is installed and back up in normal mode, as
+  [Install a node](https://chalkos.dev/operate/install/) describes. An install delivers the node's
+  config and no Kubernetes materials, so the node runs no kubelet yet.
 - The cluster's `Cluster` document names the endpoint you chose in [Plan a cluster](plan.md).
-- You hold the secrets file `secrets.age`. `chalkctl bootstrap` also works with an admin client
-  file; `chalkctl kubeconfig` needs the secrets file. `chalkctl status` runs with your client file.
+- You hold the secrets file, here `secrets.age`. The bring-up and `chalkctl k8s kubeconfig` issue
+  certificates from it; `chalkctl status` runs with your client file.
 - kubectl is on your workstation, for the check at the end.
 
-A cluster starts once, on one control plane. After that, nothing runs a join command: each node
-finds the cluster at the endpoint by itself, as
-[chalkctl bootstrap starts the cluster once](../how-it-works/kubernetes/control-plane.md#chalkctl-bootstrap-starts-the-cluster-once)
-explains.
+## Check that the nodes wait
 
-## Check that the control planes wait
-
-An installed control plane cannot tell whether it should start the cluster or join one, so it waits.
-[`chalkctl status`](../reference/cli/chalkctl_status.md) shows it in the Kubernetes line:
+A node without Kubernetes materials holds no certificates of the cluster, so it waits.
+[`chalkctl status`](https://chalkos.dev/reference/cli/chalkctl_status/) shows it in the flavor's
+section, which the status hook answers:
 
 ```text
-kubernetes controlplane: waiting for the cluster at https://192.168.1.10:6443; bootstrap only the first control plane of a new cluster
+kubernetes: control plane, no materials
 ```
 
-The URL is the cluster endpoint, here the VIP. A worker reads `joined` once it has
-prepared its Kubernetes files, since it has no etcd member to add. Its `node ready` reads `unknown`,
-followed by the error, until its kubelet has registered its node with the API server.
+A worker reads `kubernetes: worker, no materials`.
 
-## Bootstrap the first control plane
+## Bring the cluster up
 
-Run [`chalkctl bootstrap`](../reference/cli/chalkctl_bootstrap.md) on one control plane:
+Run [`chalkctl config apply`](https://chalkos.dev/reference/cli/chalkctl_config_apply/) on the
+cluster. When the secrets file does not record the cluster as initialized, chalkctl brings it up
+before it delivers config. The trail of chalkos-k8s's end-to-end test:
 
 ```console
-$ chalkctl bootstrap cp1 --secrets=secrets.age
-bootstrapping cp1; the control plane pulls its images and starts
-cp1 is bootstrapped; applied 19 objects
+$ chalkctl config apply --cluster lab --secrets=secrets.age
+bootstrap lab on cp1
+  materials cp1
+  bootstrap on cp1: RETRY "etcd cluster 8138989705488bf0; its Node is not Ready yet: False"
+  bootstrap on cp1: RETRY "etcd cluster 8138989705488bf0; its Node is not Ready yet: False"
+  bootstrap on cp1: OK "bootstrapped already: etcd cluster 8138989705488bf0"
+  store     lab initialized, cluster ID 8138989705488bf0
+  materials w1
+join w1: joined
+cluster: health OK
+plan: k8s/plan on cp1 (running image), descriptor sha256:9ef3e33bfb8d…
+cp1 runs config c229b231d4dbcd1d22854f8a3be17e68f914920b47a2952811b2493e6d3a7c6f already
+cp1: waiting for k8s to serve with the config
+cp1: delivered gate components-current on cp1: OK "its components are current"
+w1 runs config 501a0b16c6818ed648234281840dda38c343201b32494e21e127fc31897b8f5d already
+w1: waiting for k8s to serve with the config
+w1: delivered gate components-current on w1: OK "its components are current"
 ```
 
-chalkd on cp1 records the bootstrap on STATE, starts etcd as the cluster's first member and starts
-the API server, the controller-manager and the scheduler. It then applies chalkos's add-ons: RBAC,
-kube-proxy, flannel and CoreDNS. Last come the objects of the `Addon` documents. `applied 19 objects`
-counts all of them; the template has no `Addon` documents, so all 19 are chalkos's.
+The bring-up has three parts:
 
-chalkctl waits until the objects are applied, up to `--timeout`, 20 minutes by default. Most of
-that time goes into pulling the control plane's images. When `--timeout` passes first, chalkctl
-stops with a `deadline_exceeded` error. The bootstrap stays in place and chalkd keeps applying, so
-wait and watch `chalkctl status cp1`. Do not bootstrap again: chalkd refuses the second run.
+1. The bootstrap. The first control plane by name, cp1, receives its materials: the cluster's CAs
+   with their keys, from which it issues its own certificates. The hook `bootstrap` then records
+   the bootstrap on STATE, starts etcd as the cluster's first member, starts the API server, the
+   controller-manager and the scheduler, and applies chalkos-k8s's add-ons and the objects of the
+   `Addon` documents. It answers `RETRY` until the node's Node is Ready and its control-plane pods
+   are current, and then `OK` with the etcd cluster's ID. A hook that answers `RETRY` is asked
+   again, so the last answer of a bootstrap that took a few tries is `bootstrapped already`.
+2. The record. chalkctl writes the etcd cluster's ID into the secrets file as the cluster's
+   `initialized`. From then on chalkctl never bootstraps the cluster again: each later
+   `config apply` checks that the first node that reports an ID reports the recorded one, and stops
+   when another ID answers, as from a cluster created again behind the secrets file's back.
+3. The joins. Every node without materials gets them, in waves: the control planes one at a time,
+   the workers up to five at a time. A control plane counts as joined once it is an etcd voter
+   whose Node is Ready and whose control-plane pods are current; a worker once its Node is Ready.
+   Each node has 20 minutes.
 
-Bootstrap one control plane only. A second bootstrap would start a second etcd cluster, so chalkos
-refuses it in these cases:
+The delivery follows, which here finds every node running its config already. The bootstrap hook
+waits up to 10 minutes; most of that time goes into pulling the control plane's images. A bring-up
+that stops part way, such as on a timeout, continues where it stopped when you run the same command
+again.
 
-- On a node that is bootstrapped already, chalkd answers `the node is bootstrapped already`, and on
-  a control plane that joined the cluster, `the node joined the cluster already`. Both refusals
-  carry the reason `kubernetes.chalkos.dev/BOOTSTRAPPED_ALREADY`, so a program that bootstraps a
-  cluster's first control plane can tell a bootstrap that is done from one that failed.
-- On a node whose cluster answers at the endpoint, chalkd answers `the cluster's API server answers
-  at https://192.168.1.10:6443; this node joins it on its own`.
-- On a worker, chalkctl refuses before it sends anything: `w1 is not a control-plane node;
-  bootstrap one of the cluster's control-plane nodes`.
+Nothing else runs a join command. A node installed into an initialized cluster later, such as a
+new worker, joins at the next `chalkctl config apply` of the cluster, as
+[Add and remove nodes](https://chalkos.dev/operate/add-remove-nodes/) describes.
 
-## Watch the other nodes join
+## Watch the nodes join
 
-Each other control plane finds the cluster at the endpoint, joins etcd and starts its control
-plane. etcd accepts one learner at a time, so control planes join one after another. While a node
-joins, its status names the step after `joining the cluster at <endpoint>:`. In the template it
-reads:
+While a control plane joins, its status names the step after `joining the cluster at <endpoint>:`,
+such as:
 
 ```text
-kubernetes controlplane: joining the cluster at https://192.168.1.10:6443: checking etcd's members
-kubernetes controlplane: joining the cluster at https://192.168.1.10:6443: etcd member <id> catches up
+kubernetes: control plane, joining the cluster at https://192.168.1.10:6443: checking etcd's members
+kubernetes: control plane, joining the cluster at https://192.168.1.10:6443: etcd member <id> catches up
 ```
 
-`<id>` is the new member's etcd ID in hexadecimal. A joined control plane reads `bootstrapped`, the
-same as the first one:
+`<id>` is the new member's etcd ID in hexadecimal. etcd accepts one learner at a time, which is why
+control planes join one after another. A joined control plane reads `bootstrapped`, the same as the
+first one:
 
 ```text
-kubernetes controlplane: bootstrapped, node ready: True, vip standby, control plane current
-kubernetes versions: API server 1.37.2, kubelet 1.37.2, control-plane pods current
+kubernetes: control plane, bootstrapped
+node ready: True
+versions: API server 1.37.3, kubelet 1.37.3, control-plane pods current
+control plane: current
+etcd: voter, leader, cluster 8138989705488bf0
 ```
 
-`vip standby` appears when the cluster has a VIP and another control plane holds it; the holder
-reads `vip holder`. [Run a highly available control plane](ha-control-plane.md) covers the joins of
-three control planes and what stops one.
+When the cluster has a VIP, a control plane's section carries the line `vip: holder` or
+`vip: standby`, and the `etcd` line of a control plane that does not lead reads `voter` without
+`leader`. [Run a highly available control plane](ha-control-plane.md) covers the joins of three
+control planes and what stops one.
 
-A worker's kubelet registers its node at the endpoint with the certificate the worker received at
-install. Once flannel runs on the node, the node is ready:
+A worker's kubelet registers its node at the endpoint with the kubelet client certificate of its
+materials. Once flannel runs on the node, the node is ready:
 
 ```text
-kubernetes worker: joined, node ready: True
-kubernetes versions: API server 1.37.2, kubelet 1.37.2
+kubernetes: worker, joined
+node ready: True
+versions: API server 1.37.3, kubelet 1.37.3
 ```
 
 ## Get a kubeconfig
 
-[`chalkctl kubeconfig`](../reference/cli/chalkctl_kubeconfig.md) writes a kubeconfig for the cluster
-endpoint, with a client certificate it issues from the secrets file:
+The operation `chalkctl k8s kubeconfig` writes an admin kubeconfig for the cluster endpoint, with a
+client certificate it issues from the cluster's Kubernetes CA in the secrets file:
 
 ```console
-$ chalkctl kubeconfig --secrets=secrets.age
-wrote kubeconfig; its certificate is valid for 24h0m0s
+$ chalkctl k8s kubeconfig --cluster lab --user e2e --validity 1h --secrets=secrets.age
+issue   credential from lab/ca, CN=e2e O=chalkos:cluster-admins, 1h OK  sha256:3cb375f381ff… (credential, redacted)
+render  kubeconfig                                          OK
+wrote kubeconfig (mode 0600)
 ```
 
-The defaults write `./kubeconfig`, valid for a day, for the user `admin`. Write a new one from the
-secrets file when it expires, or pass a longer `--ttl` for a kubeconfig that must last. The file
-holds the certificate's private key and is written with mode 0600. chalkctl refuses to replace an
-existing file unless `--overwrite` is given. Other flags change what it writes:
+The trail names the certificate by its SHA-256 and never prints the key. The defaults write
+`./kubeconfig` for the user `admin`, valid for eight hours. Write a new one from the secrets file
+when it expires, or pass a longer `--validity` for a kubeconfig that must last. The file holds the
+certificate's private key and is written with mode 0600. chalkctl leaves an existing file as it is
+unless `--overwrite` is given. The flags:
 
 | Flag | Default | Sets |
 | --- | --- | --- |
-| `--out` | `kubeconfig` | The file to write; `-` writes to standard output. |
-| `--ttl` | `24h` | How long the certificate is valid. |
-| `--name` | `admin` | The user name in the certificate, which the API server's audit log records. |
-| `--context` | the fleet documents' `metadata.name` | The name of the kubeconfig's cluster, user and context. |
-| `--server` | the cluster endpoint | Another URL to reach the API server at, such as a forwarded port. The certificate is still verified for the endpoint. |
+| `--kubeconfig` | `kubeconfig` | The file to write; `-` writes to standard output. |
+| `--validity` | `8h` | How long the certificate is valid. |
+| `--user` | `admin` | The user name in the certificate, which the API server's audit log records. |
+| `--cluster` | the only cluster of the flavor | The cluster of the fleet documents. |
 
-`--context` keeps the names apart when you merge the file into a kubeconfig that holds other
-clusters.
+The kubeconfig names the fleet documents' cluster as its cluster and `<user>@<cluster>` as its
+context, so two clusters' kubeconfigs merge without clashing names. Its server is the URL of the
+endpoint, and it trusts every certificate the nodes accept for the cluster's Kubernetes CA, so it
+keeps working through a rotation of the CA.
+[chalkctl k8s operations](../reference/operations.md#kubeconfig) lists every flag of the operation.
 
 ## Give someone access to the Kubernetes API
 
 Issue each person a kubeconfig of their own, with their name and the shortest validity your routine
 tolerates:
 
-```console
-$ chalkctl kubeconfig --name=alice --ttl=2160h --out=alice.kubeconfig --secrets=secrets.age
-wrote alice.kubeconfig; its certificate is valid for 2160h0m0s
+```sh
+chalkctl k8s kubeconfig --user alice --validity 2160h --kubeconfig alice.kubeconfig --secrets=secrets.age
 ```
 
-Every kubeconfig chalkctl issues puts its holder in the group `chalkos:cluster-admins`, which is
-bound to `cluster-admin`, so each one grants full access to the cluster.
+Every kubeconfig of `chalkctl k8s kubeconfig` puts its holder in the group
+`chalkos:cluster-admins`, which chalkos-k8s's add-ons bind to `cluster-admin`, so each one grants
+full access to the cluster.
 
 Nothing revokes a single kubeconfig. It works until its certificate expires or the Kubernetes CA is
-rotated. [Rotate the Kubernetes CAs and keys](rotate-kubernetes-cas.md#revoke-kubernetes-access)
-takes access away from everyone at once, so a short `--ttl` lets a kubeconfig lapse without a
-rotation.
+rotated. [Rotate the Kubernetes CAs and keys](rotate-kubernetes-cas.md) takes access away from
+everyone at once, so a short `--validity` lets a kubeconfig lapse without a rotation.
 
 Narrower access uses Kubernetes RBAC. The API server accepts only client certificates and
-service-account tokens, as [Configure Kubernetes](configure.md#choose-how-clients-authenticate-to-the-api-server)
-explains. A cluster admin can issue a client certificate for a user and group of their choice
-through the Kubernetes
+service-account tokens, as
+[Configure Kubernetes](configure.md#choose-how-clients-authenticate-to-the-api-server) explains. A
+cluster admin can issue a client certificate for a user and group of their choice through the
+Kubernetes
 [certificate signing request API](https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/#normal-user),
 and bind that user or group to a narrower role.
 
@@ -166,32 +195,35 @@ and bind that user or group to a narrower role.
 
 List the nodes with the kubeconfig:
 
-```console
-$ kubectl --kubeconfig kubeconfig get nodes
-NAME   STATUS   ROLES           AGE   VERSION
-cp1    Ready    control-plane   4m    v1.37.2
-cp2    Ready    control-plane   2m    v1.37.2
-cp3    Ready    control-plane   1m    v1.37.2
+```sh
+kubectl --kubeconfig kubeconfig get nodes
 ```
 
-Every node of the fleet documents appears, with the Kubernetes release of its image.
-`ROLES` shows `control-plane` for the control planes: chalkd on each control plane labels its
-Node `node-role.kubernetes.io/control-plane` once the kubelet registered it, and labels it again
-within about 10 seconds when the label is removed. A worker's `ROLES` shows `<none>`. A node may
-show `NotReady` for the first minute, until flannel runs on it.
+Every node of the cluster appears `Ready`, with the Kubernetes release of its image. `ROLES` shows
+`control-plane` for the control planes: a control plane labels its Node
+`node-role.kubernetes.io/control-plane` once the kubelet registered it, and labels it again within
+about 10 seconds when the label is removed. A worker's `ROLES` shows `<none>`. A node may show
+`NotReady` for the first minute, until flannel runs on it.
 
-`chalkctl status` shows each node's Kubernetes line, as in the sections above.
+`chalkctl status` shows each node's Kubernetes section, as in the sections above, and
+`chalkctl k8s etcd-members --cluster lab` lists etcd's members:
+
+```text
+etcd-members etcd-members on cp1                                 OK  members: 1
+NAME  ID                VOTER  LEADER  HEALTHY  PROBLEM
+cp1   2ba6e48b8cf1a0c1  true   true    true
+```
 
 ## If something goes wrong
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| A control plane stays at `waiting for the cluster at ...; bootstrap only the first control plane of a new cluster` after the bootstrap | It cannot reach the API server at the endpoint. | Check that the endpoint reaches a bootstrapped control plane on port 6443. |
-| A worker's `node ready` stays `unknown` | Its kubelet cannot register at the endpoint. | Check `chalkctl logs <node> --unit=kubelet.service`. |
-| The bootstrap times out | The control plane is still pulling its images. | Wait, and watch `chalkctl status cp1`. |
-| `chalkctl bootstrap` fails with `another control plane may hold the cluster` | Another control plane of the cluster is an etcd member or is joining. A control plane that does not answer gets a warning instead. | Bootstrap only the first control plane of a new cluster. Pass `--ignore-members` only to recover a cluster whose other control planes are lost. |
-| The bootstrap fails with `an API server of another CA answers at ...` | The node was installed from another secrets file than the cluster at the endpoint, or another cluster uses the endpoint. | Reinstall the node from the cluster's secrets file, or give the new cluster an endpoint of its own. |
-| `chalkctl kubeconfig` fails with `no Cluster document of the cluster ... names an endpoint` | The fleet documents' files give no node a `Cluster` document. | Add the `Cluster` document to the files every node gets. |
+| `chalkctl install` or `config apply` misses the cluster's Kubernetes materials | The secrets file holds no materials of the images' flavor yet. | Run `chalkctl secrets sync --cluster <cluster>`. |
+| The bootstrap keeps answering `RETRY` with `its Node is not Ready yet` | The control plane is still pulling its images, or flannel does not run yet. | Wait, and watch `chalkctl status cp1`. Run the same `config apply` again after a timeout. |
+| The bootstrap keeps answering `RETRY` with `the cluster's API server answers at ...; this node joins it on its own` | An API server already answers at the endpoint. | Bootstrap only a new cluster; check the endpoint's addresses. |
+| The bootstrap keeps answering `RETRY` with `an API server of another CA answers at ...` | The node was installed from another secrets file than the cluster at the endpoint, or another cluster uses the endpoint. | Reinstall the node from the cluster's secrets file, or give the new cluster an endpoint of its own. |
+| A control plane's join stops at `... remove it with chalkctl k8s etcd-remove-member --member <name>` | etcd holds a stale member of the node's name. | Remove the member as the message says; [Run a highly available control plane](ha-control-plane.md) explains. |
+| A worker's `node ready` stays `unknown` or `False` | Its kubelet cannot register at the endpoint, or flannel does not run. | Check `chalkctl logs <node> --unit=kubelet.service`. |
 
 [Troubleshoot Kubernetes](troubleshooting.md) covers further symptoms.
 
@@ -199,5 +231,7 @@ show `NotReady` for the first minute, until flannel runs on it.
 
 - [Configure Kubernetes](configure.md): labels, taints, extra flags and add-ons.
 - [Run a highly available control plane](ha-control-plane.md).
-- [Add and remove nodes](../operate/add-remove-nodes.md) to grow the cluster with more workers.
-- [Status, logs and the console](../operate/status-and-logs.md) for the rest of `chalkctl status`.
+- [Add and remove nodes](https://chalkos.dev/operate/add-remove-nodes/) to grow the cluster with
+  more workers.
+- chalkos's [Status, logs and the console](https://chalkos.dev/operate/status-and-logs/#read-a-flavors-section)
+  for the rest of `chalkctl status`.

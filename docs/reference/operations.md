@@ -1,53 +1,253 @@
 ---
-title: "chalkctl kubeconfig"
-description: "Write an admin kubeconfig"
+title: "chalkctl k8s operations"
+description: "Every operation of the k8s flavor that chalkctl k8s runs: the admin kubeconfig, etcd's members and the cluster registry, with their flags, credentials and output"
 ---
 
-# chalkctl kubeconfig
+# chalkctl k8s operations
+
+The k8s flavor declares seven operations in its images' orchestration descriptor, and chalkctl runs
+them as subcommands of `chalkctl k8s`. `chalkctl kubernetes` is an alias, and
+`chalkctl run k8s <operation>` runs the same operation in a form that never takes the flavor for
+one of chalkctl's own commands:
 
 ```sh
-chalkctl kubeconfig [flags]
+chalkctl k8s <operation> [flags]
 ```
 
-Writes a kubeconfig with a client certificate for the Kubernetes API server, issued from the
-secrets file for --name in the group chalkos:cluster-admins, which is bound to cluster-admin,
-and valid for --ttl, a day by default. The file holds the certificate's private key and is
-written with mode 0600. Write a new one from the secrets file when it expires; pass a longer
---ttl for a kubeconfig that must outlast a day, knowing that a leaked one grants cluster-admin
-until it expires or the Kubernetes CA rotates. --server points clients at another URL than the
-cluster endpoint (a forwarded port, for example), while they still verify the API server's
-certificate for the endpoint. The kubeconfig's cluster, user and context are named after the
-cluster, or after --context. An existing file is replaced only with --overwrite.
+chalkctl reads the operations from the descriptor of the images the fleet documents name, so the
+commands exist with fleet documents whose images carry the k8s flavor, or with `--address` naming
+a node that runs such an image. `modules/k8s/operations.nix` and `modules/k8s/registry.nix`
+declare them.
 
-The command needs the secrets file.
+| Operation | What it does | Runs on | Needs |
+| --- | --- | --- | --- |
+| [`kubeconfig`](#kubeconfig) | Writes an admin kubeconfig of the cluster | chalkctl alone | the secrets file |
+| [`etcd-members`](#etcd-members) | Lists the members of the cluster's etcd | the first control plane by name that answers | a reader client file or the secrets file |
+| [`etcd-leave`](#etcd-leave) | Takes a control plane out of the cluster's etcd | the control plane `--node` names | an admin client file or the secrets file |
+| [`etcd-remove-member`](#etcd-remove-member) | Removes a member from etcd through another control plane | the first other control plane by name that answers | an admin client file or the secrets file |
+| [`registry-list`](#registry-list) | Lists the images of the cluster registry | every node | a reader client file or the secrets file |
+| [`registry-delete`](#registry-delete) | Deletes an image from the cluster registry | every node | an admin client file or the secrets file |
+| [`registry-gc`](#registry-gc) | Frees the space of blobs no image references | every node | an admin client file or the secrets file |
 
-## Flags
+The three registry operations exist in images built with `chalkos.k8s.registry.enable`, which is
+on by default.
+
+## Flags of every operation
+
+Every operation takes these flags besides its own:
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--cluster`{ #flag-cluster } | string | the cluster of the nodes named, else every cluster, or the only one | Cluster of the fleet documents to operate. |
-| `--context`{ #flag-context } | string | the cluster's name | Name of the kubeconfig's cluster, user and context. |
-| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
-| `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
-| `--name`{ #flag-name } | string | `admin` | User name in the admin certificate. |
-| `--out`{ #flag-out } | string | `kubeconfig` | File to write, - for standard output. |
-| `--overwrite`{ #flag-overwrite } | boolean | `false` | Replace an existing file. |
-| `--secrets`{ #flag-secrets } | string | the Fleet's spec.secrets.file.path | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
-| `--server`{ #flag-server } | string | — | URL clients reach the API server at, when it differs from the cluster endpoint; the certificate is still verified for the endpoint. |
-| `--ttl`{ #flag-ttl } | duration | `24h0m0s` | Validity of the admin certificate. |
+| `--address` | list of [NODE=]ADDR | each node's address in the fleet documents | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
+| `--cluster` | string | the only cluster whose images carry the flavor | Cluster of the fleet documents to operate; required when several clusters carry the flavor. |
+| `--config` | string | $CHALKOSCONFIG, else ~/.config/chalkos/config, unless --secrets is given | Client file to authenticate with instead of the secrets file. |
+| `--fleet` | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files. |
+| `--identity` | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
+| `--overwrite` | boolean | `false` | Replace the files of the operation's outputs. |
+| `--runs-dir` | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock and run record. |
+| `--secrets` | string | the Fleet's spec.secrets.file.path | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
+| `--timeout` | duration | `10m0s` | How long the whole operation may run; a step whose hook answers RETRY is asked again until then. |
 
-## Examples
+Each operation also takes a flag per output, named after the output, that writes the output to a
+file; `-` is standard output. A flag that is not given takes its default from the descriptor of the
+cluster's images. An operation whose hooks change the cluster, such as `etcd-leave`, takes the
+cluster's run lock first.
+
+chalkctl prints a line per step as it runs, with the hook, the node it ran on, the hook's answer
+and its message, and then the output. The examples on this page come from the e2e test
+TestKubernetesCluster, whose commands also name its fleet documents and secrets file; file paths
+are shortened.
+
+## kubeconfig
 
 ```sh
-chalkctl kubeconfig --secrets secrets.age --out lab.kubeconfig
+chalkctl k8s kubeconfig [--user NAME] [--validity DURATION] [--kubeconfig FILE] [flags]
+```
 
-# With the context home, to merge into a kubeconfig that holds other clusters.
-chalkctl kubeconfig --secrets secrets.age --context home --out home.kubeconfig
+Writes a kubeconfig whose client certificate chalkctl issues from the cluster's Kubernetes CA in
+the secrets file. The certificate names `--user` as its common name and the group
+`chalkos:cluster-admins` as its organization. The control planes bind that group to the
+`cluster-admin` ClusterRole, a binding RBAC can remove, unlike the built-in `system:masters`.
 
-# Through a port forwarded to the API server.
-chalkctl kubeconfig --secrets secrets.age --server https://127.0.0.1:6443 --out -
+The kubeconfig's server is the URL of the `Endpoint` that `spec.endpoint` of the `Cluster`
+document names. It trusts every certificate the nodes accept for the Kubernetes CA, so it keeps
+verifying the API server while the CA rotates. Its cluster is named after the cluster, its user
+after `--user`, and its context is `<user>@<cluster>`.
+
+No node takes part. chalkctl refuses the operation when the flavor's descriptor came from a node
+`--address` names, because a node never decides what chalkctl issues from the cluster's CAs; name
+the image in fleet documents instead.
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--user` | string | `admin` | The user the client certificate names. |
+| `--validity` | duration | `8h` | How long the client certificate is valid. |
+| `--kubeconfig` | string | `kubeconfig` | File to write the kubeconfig to, - for standard output. It is written with mode 0600, and replaces an existing file only with `--overwrite`. |
+
+```console
+$ chalkctl k8s kubeconfig --cluster lab --user e2e --validity 1h --kubeconfig kubeconfig
+issue   credential from lab/ca, CN=e2e O=chalkos:cluster-admins, 1h OK  sha256:3cb375f381ff… (credential, redacted)
+render  kubeconfig                                          OK
+wrote kubeconfig (mode 0600)
+```
+
+A kubeconfig grants `cluster-admin` until its certificate expires or the Kubernetes CA rotates, as
+[Rotate the Kubernetes CAs and keys](../k8s/rotate-kubernetes-cas.md) describes. Write a new one
+when it expires.
+
+## etcd-members
+
+```sh
+chalkctl k8s etcd-members [--members FILE] [flags]
+```
+
+Lists the members of the cluster's etcd as the first control plane by name that answers sees them:
+each member's name, its ID in hex, whether it is a voter or still a learner, whether it leads,
+whether it is healthy, and why an unhealthy one is.
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--members` | string | standard output | File to write the table to, - for standard output. |
+
+```console
+$ chalkctl k8s etcd-members --cluster lab
+etcd-members etcd-members on cp1                                 OK  members: 1
+NAME  ID                VOTER  LEADER  HEALTHY  PROBLEM
+cp1   2ba6e48b8cf1a0c1  true   true    true
+```
+
+## etcd-leave
+
+```sh
+chalkctl k8s etcd-leave --node NODE [--through-others] [--leader MEMBER] [--left FILE] [flags]
+```
+
+Takes the control plane `--node` names out of the cluster's etcd. The node releases the VIP, has
+the other voters remove its member, stops its control plane and etcd, deletes its etcd data and
+records that it left. It does not join the cluster again, also after a reboot; reinstall it to
+bring it back. A node that etcd removed already, as through `etcd-remove-member`, finishes the
+leave locally.
+
+The node itself runs the leave, so it must answer. The leave is refused when the voters left would
+have fewer healthy members than their quorum, the majority of voters etcd needs to accept a write,
+and it fails on the cluster's last voter, which no other voter can remove.
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--node` | string | — | The control plane that leaves. |
+| `--through-others` | boolean | `false` | Remove its member through the other members although it does not answer itself, as when the node lost its pinned address. |
+| `--leader` | string | — | The member to hand etcd's leadership to when the one removed leads; empty lets etcd choose. |
+| `--left` | string | standard output | File to write the result to, - for standard output. |
+
+The node answers `<node> left etcd; reinstall it to join the cluster again`. A refusal names its
+cause:
+
+| Refusal | Cause |
+| --- | --- |
+| `without <node> etcd has <n> voters, <h> healthy, fewer than the <q> a quorum needs` | Another voter is unhealthy. Bring it back first; `etcd-members` shows which one. |
+| `this node's etcd member <node> does not answer at <url>; pass --through-others to remove it through the other members, as when the node lost its pinned address` | The node's own member does not answer. |
+| `the node left etcd already; reinstall it to join the cluster again` | The node left before. |
+| `the node is not an etcd member` | The node never joined. |
+
+[`chalkctl node remove`](https://chalkos.dev/reference/cli/chalkctl_node_remove/) runs the same
+leave on a control plane, without `--through-others`, before it retires the node's name.
+
+## etcd-remove-member
+
+```sh
+chalkctl k8s etcd-remove-member --member MEMBER [--ignore-quorum] [--leader MEMBER] [--removed FILE] [flags]
+```
+
+Removes a member from the cluster's etcd through another control plane, for a control plane whose
+machine is gone or that was reinstalled without leaving. `--member` takes the member's name or its
+ID in hex, as `etcd-members` lists them. The operation runs on the first control plane by name
+other than the member. It refuses that node's own member, which `etcd-leave` takes out.
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--member` | string | — | The member to remove, by name or ID. |
+| `--ignore-quorum` | boolean | `false` | Remove it although the voters left would not keep a healthy quorum. |
+| `--leader` | string | — | The member to hand etcd's leadership to when the one removed leads; empty lets etcd choose. |
+| `--removed` | string | standard output | File to write the result to, - for standard output. |
+
+The control plane answers `removed the etcd member <name> (<id>)`. A removal that would leave fewer
+healthy voters than the quorum is refused with the message of a leave's refusal, followed by
+`pass --ignore-quorum to remove it anyway`. After a removal with `--ignore-quorum`, etcd accepts no
+writes until enough of the remaining members are healthy again.
+
+## registry-list
+
+```sh
+chalkctl k8s registry-list [--images FILE] [flags]
+```
+
+Lists the images of the [cluster registry](../k8s/cluster-registry.md) on every node that serves
+it: each image's node, repository, tag and digest. Every node answers, and one that serves no
+cluster registry says so.
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--images` | string | standard output | File to write the list to, - for standard output. |
+
+```console
+$ chalkctl k8s registry-list --cluster lab
+registry-catalog registry-catalog on cp1                             OK  images: 1
+registry-catalog registry-catalog on w1                              OK  serves no cluster registry
+render  images                                              OK
+NODE             REPOSITORY                                       TAG                  DIGEST
+cp1              cluster-registry.chalkos.test/e2e/busybox        1.37.0               sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4
+```
+
+The diagnostic `chalkctl node diag <node> k8s-registry` lists the repositories of one node's
+registry.
+
+## registry-delete
+
+```sh
+chalkctl k8s registry-delete --image IMAGE [--deleted FILE] [flags]
+```
+
+Deletes an image, with every tag of its manifest, from the cluster registry on every node that
+serves it. The image's blobs stay on disk until `registry-gc` frees them.
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--image` | string | — | The image, `<repository>:<tag>` or `<repository>@<digest>`, its repository below the registry's root, such as docker.io/library/busybox:1.37.0. |
+| `--deleted` | string | standard output | File to write the result to, - for standard output. |
+
+```console
+$ chalkctl k8s registry-delete --cluster lab --image cluster-registry.chalkos.test/e2e/busybox:1.37.0
+registry-delete registry-delete on cp1                              OK  deleted cluster-registry.chalkos.test/e2e/busybox@sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4 and its tags
+registry-delete registry-delete on w1                               OK  serves no cluster registry
+cp1: deleted cluster-registry.chalkos.test/e2e/busybox@sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4 and its tags
+w1: serves no cluster registry
+```
+
+## registry-gc
+
+```sh
+chalkctl k8s registry-gc [--freed FILE] [flags]
+```
+
+Frees the space of the blobs that no image of the cluster registry references, on every node that
+serves it, and reports the bytes freed.
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--freed` | string | standard output | File to write the result to, - for standard output. |
+
+```console
+$ chalkctl k8s registry-gc --cluster lab
+registry-gc registry-gc on cp1                                  OK  freed 2212725 bytes
+registry-gc registry-gc on w1                                   OK  serves no cluster registry
+cp1: freed 2212725 bytes
+w1: serves no cluster registry
 ```
 
 ## See also
 
-- [chalkctl](chalkctl.md): Install and operate chalkos clusters
+- [chalkctl run](https://chalkos.dev/reference/cli/chalkctl_run/) runs the operations of any
+  flavor.
+- [Run a highly available control plane](../k8s/ha-control-plane.md) uses the etcd operations.
+- [The cluster registry](../k8s/cluster-registry.md) pushes the images these operations list and
+  delete.

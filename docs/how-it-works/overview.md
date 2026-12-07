@@ -1,217 +1,313 @@
 ---
 title: "How Kubernetes runs on a node"
-description: "What a Kubernetes node adds to the node OS: its components by node type, its materials and its config"
+description: "What the k8s flavor adds to a chalkos node: its units, the agent and its hooks, the materials, the documents that describe the cluster, and the node's registries"
 ---
 
 # How Kubernetes runs on a node
 
-chalkos runs upstream Kubernetes in the layout kubeadm uses, without kubeadm, on images with the
-Kubernetes flavor. The flavor is a predefined set of NixOS modules that chalkos ships,
-`chalkos.nixosModules.kubernetes`, which an image lists in its modules like any other module. The
-`Node` document of a node gives its type, and the type decides which components run. The diagram
-shows the components of each type of node.
+chalkos-k8s runs upstream Kubernetes in the layout kubeadm uses, without kubeadm. It is an
+out-of-tree flavor of chalkos: a set of NixOS modules, `chalkos-k8s.nixosModules.k8s`, which an
+image lists beside chalkos's own modules. The image then carries the flavor `k8s` and accepts the
+kinds of the API group `k8s.chalkos.dev/v1alpha1`. chalkd, the node's API, stays chalkos's own: it
+delivers the config and the materials and runs the flavor's hooks, and it knows nothing of
+Kubernetes.
+
+The `Node` document of a node gives its type, and the type decides what runs. The diagram shows
+the parts of each type of node.
 
 ```mermaid
 flowchart TB
     subgraph cp["Control plane"]
-        cpchalkd["chalkd"]
+        cpagent["k8s-agent"]
+        cpprep["k8s-prepare"]
         cpkubelet["containerd and the kubelet"]
         pods["Static pods: etcd, API server, controller-manager, scheduler"]
-        cpchalkd -->|renders| pods
+        cpprep -->|renders at boot| pods
+        cpagent -->|renders at bootstrap or join| pods
         cpkubelet -->|runs| pods
     end
     subgraph worker["Worker"]
+        wprep["k8s-prepare"]
         wkubelet["containerd and the kubelet"]
+        wprep -->|kubeconfig and flags| wkubelet
     end
-    subgraph plain["Node of an image without the Kubernetes flavor"]
-        pchalkd["chalkd, no Kubernetes"]
+    subgraph plain["Node whose config holds no cluster"]
+        pchalkd["chalkd, no kubelet"]
     end
     wkubelet -->|registers at the cluster endpoint| pods
-    addons["Cluster objects: kube-proxy, flannel, CoreDNS"]
-    cpchalkd -->|applies through the API server| addons
+    addons["Cluster objects: RBAC, kube-proxy, flannel, CoreDNS, Addon objects"]
+    cpagent -->|applies through the API server| addons
 ```
 
 containerd and the kubelet are systemd units of the image. etcd, the API server, the
-controller-manager and the scheduler run as static pods from the images the config names. chalkd
-renders them on every control plane. Certificates come from the cluster's secrets file instead of
-`kubeadm init`. Control planes join etcd on their own, and chalkd applies the cluster's add-ons at
-every boot. The image fixes the kubelet's release. Every other image and every setting of the
-cluster and of each node is in a config document. [The control plane](control-plane.md) explains
-the static pods, the bootstrap, the joins and the add-ons.
+controller-manager and the scheduler run as static pods from the images the config names.
+Certificates come from the cluster's secrets file instead of `kubeadm init`. The first control
+plane initialises etcd once, when `chalkctl config apply` brings the cluster up, and the other
+control planes join etcd on their own. [The control plane](control-plane.md) describes the static
+pods, the bring-up, the joins and the add-ons.
+
+## The flavor runs as units, an agent and hooks
+
+The flavor's work on a node is split between systemd units, one long-running agent, and hooks
+that chalkd runs on behalf of chalkctl:
+
+| Unit | What it does |
+| --- | --- |
+| `k8s-prepare.service` | Picks the node's addresses and writes the kubelet's files and, on a control plane, the control plane's certificates and static pods, below `/run/k8s`, before the kubelet starts. |
+| `kubelet.service`, `containerd.service` | Run the node's containers. The kubelet starts only once the node is in a cluster and holds a kubeconfig. |
+| `k8s-agent.service` | The agent, `chalkos-k8s agent`. On a control plane it applies the add-ons, approves the kubelets' serving certificates, renews the control plane's certificates, and joins the node to etcd until it is a member. |
+| `k8s-vip.service` | `chalkos-k8s vip`, the VIP election of a control plane, with the capability to add the VIPs to an interface. |
+| `k8s-controlplane.service` | Makes etcd's directory and opens the control plane's ports on a control plane, and closes them on a worker. |
+| `k8s-containerd-config.service`, `k8s-registry-mirrors.service`, `k8s-registry-credentials.service` | Write containerd's pod sandbox image, its registry hosts, and the kubelet's registry credentials from the config. |
+| `k8s-registry.service` | The cluster registry, on the nodes that serve it. |
+| `frr.service` | BGP, on a node whose config holds a `BGPSpeaker`. |
+
+The agent holds the node's state and its long-lived connections to etcd and the API server. It
+answers on the Unix socket `/run/k8s/agent.sock`, which only root may open, with JSON over HTTP,
+such as `GET /status`, `GET /facts`, `POST /bootstrap` or `POST /drain`.
+
+The hooks are thin clients of that socket. One program, `chalkos-k8s-hooks`, serves every hook of
+the flavor, such as `status`, `bootstrap`, `drain` or `etcd-members`. chalkd runs a hook in a
+transient, sandboxed unit, after it checked that the caller holds the role the hook's declaration
+names, and the hook asks the agent and answers chalkd. A hook that cannot reach the agent answers
+`RETRY`, so chalkctl asks again rather than failing a run on an agent that is still starting.
+
+The image also carries an orchestration descriptor: which hooks chalkctl calls, on which nodes,
+and when. It names the phases of a reboot (`beforeReboot`, `ready`, `afterReboot`), of a delivery
+(`beforeDelivery`, `delivered`), of a removal (`remove`, `revoke`), of the cluster's bring-up
+(`bootstrap`, `join`) and of its rotations, and the operations of `chalkctl k8s`. chalkctl reads
+the descriptor from the images of the fleet documents, so the flavor needs no code in chalkctl.
+[Orchestrate a flavor](https://chalkos.dev/build/orchestrate-a-flavor/) describes the descriptor
+in general, and [Write a flavor out of tree](https://chalkos.dev/build/write-a-flavor/) the
+pattern of agent, hooks and grants.
 
 ## The image fixes the kubelet, the config names the other images
 
-Each image fixes the parts of Kubernetes that run on the host: containerd, the CNI plugins and
-the kubelet of the release
-[`chalkos.kubernetes.version`](../../reference/image-options.md#chalkoskubernetesversion) selects,
-the newest one chalkos pins by default. The `images` block of the
-[`Cluster`](../../reference/kinds.md#cluster) document names every other image: the API server,
-the controller-manager, the scheduler, kube-proxy, etcd, CoreDNS, the pod sandbox and, on an image
-with flannel, flannel. containerd pulls them through the `Registry` and `Mirror` documents, which
-[Registries and mirrors](../../operate/registries.md) describes.
+Each image fixes the parts of Kubernetes that run on the host: containerd, the CNI plugins and the
+kubelet of the release `chalkos.k8s.version` selects, by default the newest in
+`modules/k8s/releases.nix`. chalkos-k8s builds the kubelet from Kubernetes's source and publishes
+one image per minor release and platform, such as `k8s-1-37-kvm` and `k8s-1-37-metal`. The image
+records the kubelet's release and its pod network as its flavor facts, in
+`/etc/chalkos/flavor-facts.json`, which the descriptor reads as `node.image`:
+
+```json
+{"cni": "flannel", "kubernetes": "1.37.3"}
+```
+
+The `images` block of the [`Cluster`](../reference/kinds.md) document names every other image: the
+API server, the controller-manager, the scheduler, kube-proxy, etcd, CoreDNS, the pod sandbox and,
+on an image with flannel, flannel. containerd pulls them through the node's `Registry` and
+`Mirror` documents, as [Registries and mirrors](https://chalkos.dev/operate/registries/) describes.
 
 The tags of the API server, the controller-manager, the scheduler and kube-proxy name their
-Kubernetes version. The image's checker holds these versions to Kubernetes's version skew policy
-against the image's kubelet, so a config whose control plane is older than the kubelet is refused.
-[Configure Kubernetes](../../kubernetes/configure.md#name-the-images-of-the-components)
-lists the rules. An upgrade of the kubelet is an image upgrade, which
-[Kubernetes upgrades](upgrades.md) describes.
+Kubernetes version. The image holds these versions to Kubernetes's version skew policy against its
+kubelet, so a config whose API server is older than the kubelet is refused with a message that
+ends:
+
+```text
+images.apiServer: v1.36.7 is older than the image's kubelet 1.37; a kubelet must not be newer than the API server, so upgrade the control plane first
+```
+
+An upgrade of the kubelet is an image upgrade, as [Kubernetes upgrades](upgrades.md) describes.
 
 ## The type of a node decides what runs
 
-`spec.type` of the node's [`Node`](../../reference/kinds.md#node) document decides what the node is
-in Kubernetes, so control planes and workers boot the same image. A `controlplane` runs
-containerd, the kubelet, and etcd and the control plane as static pods. A `worker` runs containerd
-and the kubelet. Images whose modules do not list the
-[Kubernetes flavor](../../reference/mkimages.md#flavors), `chalkos.nixosModules.kubernetes`, lack it.
-They run no Kubernetes and have no `Node` kind, so their nodes have no type. Their chalkd answers
-the methods of KubernetesService, the Kubernetes flavor's API, such as Bootstrap, with
-`UNIMPLEMENTED`. [Components by node type](../../reference/kubernetes.md#components-by-node-type)
-lists them in one table.
+`spec.type` of the node's `Node` document decides what the node is in Kubernetes, so control planes
+and workers boot the same image:
 
-A node keeps its type once it holds its Kubernetes materials. chalkd refuses config that changes
-the type, because the materials a node holds depend on its type.
+- A `controlplane` runs containerd, the kubelet, and etcd and the control plane as static pods. It
+  receives every Kubernetes CA with its key, and the agent runs the control plane's loop on it.
+- A `worker` runs containerd and the kubelet. It receives the certificates of two CAs and a
+  kubelet client certificate issued for its name.
 
-## The Kubernetes materials hold the secrets of a node
-
-The Kubernetes materials are the Kubernetes CAs, keys and certificates a node receives from the
-cluster's secrets file at install, which chalkd keeps on STATE below `/state/materials`. A control
-plane holds the cluster, front-proxy, etcd and kubelet serving CAs with their keys, the
-service-account key, the encryption key and the node CA. A worker holds the certificates of the
-cluster CA and the kubelet serving CA, and a kubelet client certificate issued for it. A node
-without materials, which is not installed yet, runs no kubelet. `chalkctl config apply` delivers
-materials to an installed node that lacks them, and `--materials` delivers them again.
-[Kubernetes certificates](certificates.md) describes what each node holds and what a control plane
-issues from it.
-
-## Four kinds of document describe the cluster
-
-The image fixes what it ships: the kubelet's release and the pod network. It records them in
-`/etc/chalkos/kubernetes/image.json`. Everything else is config, in documents of the kinds of the
-group `kubernetes.chalkos.dev`:
-
-- One [`Cluster`](../../reference/kinds.md#cluster) document, which is required. It holds the URL
-  of the cluster's API server, the address families and ranges, the DNS domain and address, how
-  nodes pick their addresses, the VIP, scheduling on control planes, the images of the cluster's
-  components and extra flags of the control plane's components.
-- One [`Node`](../../reference/kinds.md#node) document, which is required. It holds the node's
-  type and its own labels, taints, addresses, extra flags of its kubelet and the interface it holds
-  the VIP on.
-- At most one [`Flannel`](../../reference/kinds.md#flannel) document, on images with flannel. It
-  holds the MTU flannel assumes and the ranges its VXLAN must come from.
-- Any number of [`Addon`](../../reference/kinds.md#addon) documents, which hold Kubernetes objects
-  the control planes apply.
-
-Two more kinds of the group configure the node's BGP speaker on images that carry it: one
-[`BGPSpeaker`](../../reference/kinds.md#bgpspeaker) and any number of
-[`BGPPeer`](../../reference/kinds.md#bgppeer-kubernetes) documents. They describe the node's
-routing, and a node without them runs no BGP.
-
-The cluster's documents go into the files the fleet documents give every node, so all nodes hold the
-same ones. A node's `Node` goes into its own file, as
-[Config and fleet documents](../node/config.md#fleet-documents-give-each-node-a-set-of-files)
-describes.
-
-On an image with Kubernetes, the node's config must hold one `Cluster` and one `Node` document.
-[`chalkctl validate`](../../reference/cli/chalkctl_validate.md) and chalkd refuse a set without
-one, with one of these messages:
+A node whose config holds neither a `Node` nor a `Cluster` document is in no cluster.
+`k8s-prepare` and the kubelet do not start, and its status says
+`kubernetes: no cluster: the node's config gives none for this image`. A config that holds one of
+the two documents without the other is refused:
 
 ```text
 no Cluster: the config of a node whose image runs Kubernetes holds one Cluster document
 no Node: the config of a node whose image runs Kubernetes holds one Node document
 ```
 
-The `Cluster` document references the cluster endpoint, an `Endpoint` document with the API
-server's address and ports, which every node holds alike, and names the images of the cluster's
-components. Every other field has a default. A cluster on IPv4 with the default ranges needs no
-more than the lab template's documents:
-
-```yaml
---8<-- "templates/lab/cluster/endpoints.yaml"
----
---8<-- "templates/lab/cluster/cluster.yaml"
-```
-
-chalkctl delivers the documents at install and with
-[`chalkctl config apply`](../../reference/cli/chalkctl_config_apply.md). At boot and on every
-apply, chalkd builds the node's cluster from its `Node`, `Cluster` and `Flannel` documents and
-`image.json`. It writes the result to `/run/chalkos/kubernetes/cluster.json`. The file carries the
-release of the image's kubelet as `version` and the Kubernetes version of `images.apiServer`'s tag
-as `apiServerVersion`, such as `1.37.2` for both; the image's rules read them as
-`facts.cluster.version` and `facts.cluster.apiServerVersion`.
-
-## Every node holds the same cluster documents
-
-Every node of fleet documents whose set holds a `Cluster` document must hold the same `Cluster`
-spec, the same `Flannel` spec, or no `Flannel` document on any of them, and likewise the same
-`ClusterRegistry` spec or none, because each node builds the cluster from its own documents. The
-specs compare as written, whatever the documents are called: a field left to its default differs
-from one set to the default value. Only the order of the `Flannel` document's `vxlanSourceSubnets`
-makes no difference. `chalkctl validate` and every chalkctl command that reads the fleet documents
-refuse fleet documents whose nodes differ. The error names the first field that differs, in the
-order of the fields' names, and the nodes of each of its values:
+A node keeps its type once it holds Kubernetes materials, because the materials of a control plane
+and of a worker differ. The image's change rules read the core fact `materials` and refuse
+another type:
 
 ```text
-chalkos.yaml: the nodes hold different Flannel specs: spec.mtu is 1480 on node1 and node2, 1450 on node3; every node of the cluster holds the same Cluster, Flannel and ClusterRegistry specs
+the config changes the node's type from "worker" to "controlplane"; a node keeps its type once it holds Kubernetes materials, so keep it, or reinstall the node as a controlplane
 ```
 
-A node without the `Flannel` document is named as holding none, as in `none on node3`. A node whose
-files chalkctl cannot read, such as one whose files hold a document twice, is left out of the
-comparison, and every command that reads its config refuses it. `chalkctl kubeconfig` points
-clients at the endpoint of the nodes' `Cluster` documents, so it refuses fleet documents without
-nodes.
+## The materials and their grants decide what each unit reads
 
-So the cluster's documents belong in the files every node gets. What differs from node to
-node goes into each node's `Node` document instead, which chalkctl does not compare:
+The Kubernetes materials are the CAs and keys of the cluster's secrets file that a node receives
+when chalkctl delivers its materials. The image declares them in `chalkos.secrets`, with one share
+for the control planes and one for every other node. chalkd keeps them on STATE and hands each
+unit the ones its grant names as systemd credentials, such as `material_ca.cert.pem`.
+`k8s-prepare`, `k8s-agent` and `k8s-vip` are granted the Kubernetes materials the node holds, and
+`k8s-registry-mirrors` and `k8s-registry` the node's own certificate. chalkd restarts a granted
+unit when a delivery changes its materials, because a unit reads its credentials when it starts.
+[Kubernetes certificates](certificates.md#each-node-holds-the-materials-of-its-type) lists the
+materials of each type.
 
-- `type`, `controlplane` or `worker`;
-- `labels` and `taints`;
-- `nodeIP.addresses` and `nodeIP.validSubnets`, the node's own addresses or the subnets it picks
-  them from;
-- `kubeletExtraArgs`, the extra flags of the node's kubelet;
-- `vip.interface`, the interface a control plane adds the VIP to, which a worker leaves null.
+A node without materials runs no kubelet. chalkctl delivers a node its first materials with its
+first `chalkctl config apply` of the cluster, which is how a new node joins.
+`chalkctl config apply <node> --materials` delivers them again, as [Deliver a node's
+materials](https://chalkos.dev/operate/change-config/#deliver-a-nodes-materials) describes.
 
-## The ranges of a cluster are fixed once it exists
+Before a delivery, chalkd runs the flavor's delivery check, `check-delivery`. It refuses materials
+of another type than the `Node` document gives the node, and a worker's kubelet certificate for
+another node. While the agent adds the node's etcd member, it answers `RETRY`, so the delivery
+waits rather than restarting the agent in the middle of the join.
 
-A changed cluster restarts `chalkos-kubernetes` and the kubelet, as their
-[effect](../../reference/builtins.md#effect-kubernetes) says. chalkd on a control plane then
-starts its Kubernetes work again, so the static pods and add-ons follow the new settings.
+## Six kinds of document describe the cluster
 
-Some settings are fixed once the cluster exists: `ipFamilies`, the pod ranges of `podCIDRs`, the
-service ranges of `serviceCIDRs` and the addresses of `dnsIPs`. The certificates, etcd and the
-ranges the control plane allocated were made for them. On a node that holds Kubernetes
-materials, `chalkctl config apply` is refused when it changes them:
+Everything but what the image fixes is config, in documents of the group `k8s.chalkos.dev`:
+
+- One `Cluster` document: the cluster's API endpoint, its address families and ranges, the DNS
+  domain, how nodes pick their addresses, the VIP, scheduling on control planes, the lifetime of
+  service-account tokens, the images of the components and extra flags of the control plane.
+- One `Node` document: the node's type, provider ID, labels, taints, addresses, extra flags of its
+  kubelet, and the interface it holds the VIP on.
+- At most one `Flannel` document, on images with flannel: the MTU flannel assumes and the ranges
+  its VXLAN must come from.
+- Any number of `Addon` documents: Kubernetes objects the control planes apply.
+- At most one `ClusterRegistry` document, on images with `chalkos.k8s.registry.enable`: the
+  cluster registry's hosts and endpoints.
+- One `BGPSpeaker` and any number of `BGPPeer` documents, on images with `chalkos.k8s.bgp.enable`:
+  the node's BGP sessions.
+
+[Kinds](../reference/kinds.md) lists every field. The cluster's documents go into the files the
+fleet documents give every node, and a node's `Node` into its own file, as [Config and fleet
+documents](https://chalkos.dev/how-it-works/node/config/#fleet-documents-give-each-node-a-set-of-files)
+describes. The `Cluster` document references the `Endpoint` of the API server, which every node
+holds alike. Every field but the endpoint and the images has a default, so a control plane of a
+one-family cluster needs no more than these documents, from the repository's
+`examples/control-plane.yaml`:
+
+```yaml
+apiVersion: k8s.chalkos.dev/v1alpha1
+kind: Node
+metadata: {name: default}
+spec: {type: controlplane}
+---
+apiVersion: k8s.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: default}
+spec:
+  endpoint: {endpointRef: {name: api, port: apiserver}}
+  images:
+    apiServer: registry.k8s.io/kube-apiserver:v1.37.3@sha256:1a00343a748fe98faed757d719c4836465dfc63c96a6d3d07f2fc20397971773
+    controllerManager: registry.k8s.io/kube-controller-manager:v1.37.3@sha256:93a91189c9d78dff3143362a1e475a3edd04e8f01b91e621f23fdac3dea7cf8d
+    scheduler: registry.k8s.io/kube-scheduler:v1.37.3@sha256:baff652412202ea98dddc5caa2070800afb267374b3527b344105ae16689f933
+    proxy: registry.k8s.io/kube-proxy:v1.37.3@sha256:bc290f252d4d1dbfd92dbfc66acf2d1f5a83855a0f3e2656e2acb0128dcfcea2
+    etcd: registry.k8s.io/etcd:3.7.0-0@sha256:6ecefbe2510c4a30573a62a4d6dd175acf881ca67003fcd91849a16df7a724d5
+    coredns: registry.k8s.io/coredns/coredns:v1.14.6@sha256:900f9c109f7a33545d3c811516e8376df9019147b750f5ce3e254468769176ea
+    pause: registry.k8s.io/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
+    flannel: ghcr.io/flannel-io/flannel:v0.28.9@sha256:708a2c9c1cfbfe529d1dbb249cb7113af117f3ed26b5e3e4c8ee015e10555204
+---
+apiVersion: chalkos.dev/v1alpha1
+kind: Endpoint
+metadata: {name: api}
+spec:
+  addresses: [10.0.0.11]
+  ports:
+    - {name: apiserver, port: 6443}
+```
+
+## The output k8s-cluster renders the node's cluster
+
+The units do not read the documents themselves. The output `k8s-cluster` renders them with
+`chalkos-k8s render cluster`, from the node's `Node`, `Cluster`, `Flannel`, `Endpoint`, `Host`,
+`Network` and `Volume` documents and the image's flavor facts. It writes two files below
+`/run/chalkos/outputs/k8s-cluster`:
+
+- `cluster.json`, the cluster as this node sees it: its type, the endpoint, the families and
+  ranges, the VIP, the images and flags, the image's kubelet release as `version`, and the
+  Kubernetes version of `images.apiServer`'s tag as `apiServerVersion`;
+- `node.json`, the node's own settings: its name, host name, addresses, provider ID, labels and
+  taints.
+
+chalkd renders the output at every boot and on every delivery that changes its inputs. A render
+that fails, such as one for a label the kubelet would not start with, makes the node refuse the
+delivery. A changed output restarts `k8s-prepare` and the kubelet, then the agent and `k8s-vip`,
+which read the cluster when they start.
+
+## Every node holds the same Cluster and Flannel specs
+
+Each node builds the cluster from its own documents, so the nodes' documents must agree. Two
+checks hold them to it:
+
+- The fields of the `Cluster` kind marked fixed per cluster, among them `endpoint`, `domain`,
+  `ipFamilies`, the ranges and `serviceAccount.maxTokenExpirationSeconds`, are compared across the
+  nodes of the fleet documents. `chalkctl validate` names the nodes that disagree, and
+  `chalkctl config apply` refuses to deliver to them, as
+  [Guard changes](https://chalkos.dev/build/guard-changes/) describes for any kind.
+- The descriptor's consistency rules refuse a run whose nodes hold different `Cluster` or
+  `Flannel` specs, or more than one document of either kind:
+
+```text
+the nodes' Cluster documents differ; every node of a cluster holds the same Cluster spec
+```
+
+What differs from node to node goes into each node's `Node` document: `type`, `providerID`,
+`labels`, `taints`, `kubeletExtraArgs`, `nodeIP` and `vip.interface`.
+
+## Some settings are fixed once a node holds materials
+
+The cluster's certificates, etcd and the ranges the control plane allocated were made for some
+settings, so the image's change rules refuse a change of `ipFamilies`, `podCIDRs`, `serviceCIDRs`,
+`dnsIPs` or `domain` on a node that holds Kubernetes materials:
 
 ```text
 the config changes the cluster's podCIDRs from ipv4 10.244.0.0/16 to ipv4 10.245.0.0/16; they are fixed once the node holds Kubernetes materials, so keep them, or reinstall the node into a new cluster
 ```
 
-The [change rules](../../build/guard-changes.md) of the `Cluster` kind decide this.
+The kubelet applies a node's labels and taints, and the control-plane taint that
+`allowSchedulingOnControlPlanes` decides, only when it registers the node. `providerID`, `labels`,
+`taints` and `allowSchedulingOnControlPlanes` are therefore fixed too, and kubectl changes the
+Node object instead:
 
-## chalkos-kubernetes prepares a node before its kubelet starts
+```text
+the config changes the node's labels; the value applies when the node registers with the cluster, so changing it on a running node changes nothing; change the Node object with kubectl label instead, or reinstall the node
+```
 
-containerd and the kubelet run as systemd units from the image. Before the kubelet starts,
-`chalkos-kubernetes.service` prepares the node. It picks the node's addresses, as
-[Kubernetes networking](networking.md) describes, and issues a control plane's certificates. It
-writes the kubelet's kubeconfig and per-node flags below `/run/chalkos/kubernetes`.
+## k8s-prepare readies the node before its kubelet starts
 
-chalkd renders the kubelet's configuration from the node's cluster into
-`/run/chalkos/kubernetes/kubelet/config.json`. The configuration is the same on every node of the
+`k8s-prepare.service` runs at boot, after the node's addresses settled, and again whenever the
+output or the materials change. It:
+
+1. picks the node's addresses, as [Kubernetes networking](networking.md) describes;
+2. on a control plane, issues the control plane's certificates into `/run/k8s/pki`, and renders the
+   static pods of a node that is an etcd member into `/run/k8s/manifests`;
+3. writes the kubelet's configuration, flags, CA bundle and kubeconfig to `/run/k8s/kubelet`, the
+   kubeconfig last, because the kubelet starts once it exists;
+4. fills the firewall's VXLAN table with the picked addresses, on an image with flannel.
+
+A step that fails removes what the attempt wrote, so the kubelet never starts on half a
+preparation, and writes the reason to `/run/k8s/prepare.error`. The status then shows
+`preparation failed: <reason>`.
+
+The kubelet's configuration, `/run/k8s/kubelet/config.json`, is the same on every node of the
 cluster:
 
-- webhook authentication and authorisation;
-- no anonymous access and no read-only port;
-- the systemd cgroup driver;
+- webhook authentication and authorisation, no anonymous access and no read-only port;
+- the systemd cgroup driver and `protectKernelDefaults`;
 - the cluster's DNS address and domain;
-- `rotateCertificates` and `serverTLSBootstrap`.
+- `rotateCertificates` and `serverTLSBootstrap`;
+- the static pods in `/run/k8s/manifests`.
 
-The kubelet gets what differs per node as flags in `$KUBELET_ARGS`. These are the node name, which
-is the node's [name in the fleet documents](../node/config.md#a-nodes-name-is-its-key-in-its-pool),
-and the addresses, labels, taints and extra flags of its `Node` document. This worker carries fast
-storage and keeps other workloads off:
+What differs per node goes into `$KUBELET_ARGS`: the node's name in the fleet documents, its
+addresses, its provider ID, labels and taints, and the extra flags of its `Node` document. A
+control plane registers with the taint `node-role.kubernetes.io/control-plane:NoSchedule` unless
+the `Cluster` document sets `allowSchedulingOnControlPlanes: true`. The kubelet may not set
+`node-role.kubernetes.io/` labels on its own Node, so the agent on each control plane labels its
+Node `node-role.kubernetes.io/control-plane` through the API server once the kubelet registered
+it, and sets the label again when it is gone. This worker carries fast storage and keeps other
+workloads off:
 
 ```yaml
-apiVersion: kubernetes.chalkos.dev/v1alpha1
+apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Node
 metadata: {name: default}
 spec:
@@ -220,62 +316,38 @@ spec:
   taints: [{key: dedicated, value: storage, effect: NoSchedule}]
 ```
 
-A control plane is tainted `node-role.kubernetes.io/control-plane:NoSchedule` unless the `Cluster`
-document sets `allowSchedulingOnControlPlanes: true`. The kubelet applies the labels and taints,
-this taint among them, only when it registers the node. So `labels`, `taints` and
-`allowSchedulingOnControlPlanes` are fixed once the node holds Kubernetes materials, and kubectl
-changes them on the Kubernetes node. The kubelet may not set `node-role.kubernetes.io/` labels on
-its own node, so chalkd on each control plane labels its Node
-`node-role.kubernetes.io/control-plane` through the API server once the kubelet registered it. It
-checks the label about every 10 seconds and sets it again when it is gone.
-`kubeletExtraArgs` of a node's `Node` document adds flags to
-its kubelet. [Protected kubelet flags](../../reference/kubernetes.md#protected-kubelet-flags) lists
-the flags chalkos refuses there.
-
 ## containerd pulls through the mirrors of the node
 
-containerd pulls through the endpoints of the `Mirror` documents. It tries them in order before
-the registry itself. Each document names one registry, as image references name it, in
-`spec.registry`:
+containerd's own config is built with the image and is read-only. Besides `runc`, it holds the
+runtime handlers of `chalkos.k8s.containerd.runtimes`, which a `RuntimeClass` names in its
+`handler`. containerd reads CDI specifications from the image's `/etc/cdi` and from
+`/var/run/cdi`, where units write them at boot. Three units write the parts that come from
+config:
 
-```yaml
-apiVersion: oci.chalkos.dev/v1alpha1
-kind: Mirror
-metadata: {name: docker.io}
-spec:
-  registry: docker.io
-  endpoints: [https://mirror.example.com]
-```
+- `k8s-containerd-config.service` writes the pod sandbox's image of the `Cluster` document to
+  `/run/containerd/conf.d/k8s.toml`, which containerd imports.
+- `k8s-registry-mirrors.service` writes a `hosts.toml` per registry below
+  `/run/containerd/certs.d` from the `Mirror`, `Registry` and `ClusterRegistry` documents. It
+  writes them to a new directory and swaps it in with one rename, so containerd never reads a mix
+  of two configs. containerd reads the files on every pull.
+- `k8s-registry-credentials.service` writes the kubelet's registry credentials, as
+  [Pods pull private images with node credentials](#pods-pull-private-images-with-node-credentials)
+  describes.
 
-`chalkos-registry-mirrors.service` writes containerd's
-`/run/containerd/certs.d/<registry>/hosts.toml` from the `Mirror` and
-[`Registry`](../../reference/kinds.md#registry) documents. It runs before containerd starts and
-whenever the documents change. containerd reads those files on every pull. Each file lists the
-endpoints as the `Mirror` names them, then the registry itself. A host that a `ClusterRegistry`
-mirrors gets the cluster registry's endpoints before them, as
-[the next section](#the-cluster-registry-serves-images-from-the-control-planes) describes.
+Each `hosts.toml` lists the endpoints of the registry's `Mirror` in order, then the registry
+itself. A registry whose `Registry` sets `insecure` is reached over plain HTTP and gets a file even
+without a `Mirror`.
 
-A registry whose `Registry` sets `insecure` is reached over HTTP. It gets a file even without a
-`Mirror`. An `http://` endpoint needs a `Registry` of its host with `insecure: true`, because
-nothing authenticates what a plain HTTP endpoint serves.
-
-containerd's config is built with the image and is read-only. Besides `runc`, it holds the runtime
-handlers of
-[`chalkos.kubernetes.containerd.runtimes`](../../reference/image-options.md#chalkoskubernetescontainerdruntimes),
-which a `RuntimeClass` names in its `handler`. containerd reads CDI specifications from the
-image's `/etc/cdi` and from `/var/run/cdi`, where units write them at boot.
-
-`/lib/modules` leads to the image's module tree, whose files are its own, so a DaemonSet that
-mounts it by `hostPath` reads the modules without the store. Programs in
-[`chalkos.kubernetes.hostTools`](../../reference/image-options.md#chalkoskuberneteshosttools)
-are linked into `/usr/bin` and `/usr/sbin`, for operators that run them in the host's mount
-namespace through `nsenter`.
+`/lib/modules` leads to the image's module tree, so a DaemonSet that mounts it by `hostPath` reads
+the modules without the store. Programs in `chalkos.k8s.hostTools` are linked into `/usr/bin` and
+`/usr/sbin`, for operators that run them in the host's mount namespace through `nsenter`.
 
 ## The cluster registry serves images from the control planes
 
-A [`ClusterRegistry`](../../reference/kinds.md#clusterregistry) document runs a registry on the
-control planes, for clusters that cannot reach the registries their images come from. A node
-whose static address is 192.0.2.12, with a `ClusterRegistry` of the endpoints `fd00::11` and
+A `ClusterRegistry` document runs a registry on the nodes whose static addresses its endpoints
+name, every control plane among them, for clusters that cannot reach the registries their images
+come from. containerd on every node pulls the images of the mirrored hosts from it first. A node
+whose static address is `192.0.2.12`, with a `ClusterRegistry` of the endpoints `fd00::11` and
 `192.0.2.12` that mirrors `docker.io`, and a `Mirror` of `docker.io` at `https://mirror.example`,
 gets this `docker.io/hosts.toml`:
 
@@ -285,53 +357,69 @@ server = "https://registry-1.docker.io"
 [host."https://192.0.2.12:5000/v2/docker.io"]
   capabilities = ["pull", "resolve"]
   override_path = true
-  ca = "/state/chalkd/ca.crt"
+  ca = "/run/chalkos/node/os-ca.pem"
+  client = "/run/containerd/certs.d/k8s-registry-client.pem"
 
 [host."https://[fd00::11]:5000/v2/docker.io"]
   capabilities = ["pull", "resolve"]
   override_path = true
-  ca = "/state/chalkd/ca.crt"
+  ca = "/run/chalkos/node/os-ca.pem"
+  client = "/run/containerd/certs.d/k8s-registry-client.pem"
 
 [host."https://mirror.example"]
   capabilities = ["pull", "resolve"]
 ```
 
 The node serves `192.0.2.12`, so that endpoint comes first, then the others in the order of
-`endpoints`, then the `Mirror`'s, then the host. containerd verifies the cluster registry by the OS
-CAs in STATE's `chalkd/ca.crt`. A node serves the cluster registry when one of its static
-addresses is an endpoint, and the image's rule on `endpoints` refuses a control plane that does
-not.
+`endpoints`, then the `Mirror`'s, then the host. containerd verifies the endpoints by the OS CAs in
+`/run/chalkos/node`, which chalkd keeps current, and presents the node's certificate, which
+`k8s-registry-mirrors` writes from its credentials. The image's rule on `endpoints` refuses a
+control plane whose static addresses the endpoints do not name:
 
-chalkos-registry is the registry: distribution's registry handlers with its filesystem storage,
-in a binary of chalkos's own. It runs as `chalkos-registry.service` under its own user, ID 333,
-without capabilities, and keeps the images in `/var/lib/chalkos-registry`. The output
-`cluster-registry` renders its port and firewall table on serving nodes alone, and the unit does
-not start without them. The unit is ready once the registry listens, and the `kubernetes` effect
-runs after the registry's effects, so a kubelet restarted by the same delivery finds its node's
-registry answering. At boot the registry starts before the kubelet. The unit requires the mount
-of its directory, and its effect also restarts it when a `Volume` mounted at or above
-`/var/lib/chalkos-registry` changes, since systemd gives a new file system to the registry's user
-only as the unit starts.
+```text
+the control plane cp1 serves the cluster registry, but the ClusterRegistry's endpoints name none of its static addresses (10.0.0.11); add one of them to the endpoints and apply the config to every node
+```
+
+The registry is `chalkos-k8s-registry`: distribution's registry handlers with its filesystem
+storage. It runs as `k8s-registry.service` under its own user, ID 333, without capabilities, and
+keeps the images in `/var/lib/k8s-registry`. The output `k8s-registry` renders its port and its
+firewall table on serving nodes alone, and the unit does not start without them. The unit is
+ready once the registry listens, and it starts before the kubelet, so containerd's first pulls of
+the control plane's images find it serving. A change of a `Volume` mounted at or above
+`/var/lib/k8s-registry` restarts the unit, since systemd hands a new file system to the registry's
+user only as the unit starts.
 
 The registry holds each image below its host's name: `docker.io/library/nginx` lives at
 `<endpoint>:5000/docker.io/library/nginx`. containerd's `override_path` makes the endpoint's path,
 `/v2/docker.io`, the root of the registry API it asks, so one registry serves every mirrored
-host.
-[Kubernetes certificates](certificates.md#the-cluster-registry-serves-the-node-certificate)
-describes who may read and write. Nothing copies images between the endpoints:
-`chalkctl registry push` and `chalkctl registry delete` act on each endpoint in turn.
+host. [Kubernetes certificates](certificates.md#the-cluster-registry-checks-each-request-against-the-nodes-trust)
+describes who may read and write.
 
-Nothing deletes images on its own. A tag deleted leaves its manifest. A manifest deleted leaves
-its layers until an admin asks for garbage collection, which runs distribution's mark and sweep
-and keeps untagged manifests. While it runs, the registry serves reads and refuses writes with
-503, so no upload lands in the middle of a sweep. A push whose layers went up before the
-collection and whose manifest comes after it fails, and is pushed again. A second collection
-asked for while one runs gets 409. A collection runs to its end even when its client goes away.
+Nothing copies images between the endpoints, and nothing deletes images on its own. An admin
+pushes each image to every endpoint. `chalkctl k8s registry-delete` deletes an image's manifest
+and its tags on every serving node, and `chalkctl k8s registry-gc` runs distribution's mark and
+sweep on each, which frees the blobs no manifest references and keeps untagged manifests:
+
+```text
+$ chalkctl k8s registry-gc --cluster lab
+registry-gc registry-gc on cp1                                  OK  freed 2212725 bytes
+registry-gc registry-gc on w1                                   OK  serves no cluster registry
+cp1: freed 2212725 bytes
+w1: serves no cluster registry
+```
+
+While a collection runs, the registry serves reads and refuses writes with 503, so no upload lands
+in the middle of a sweep. A push whose layers went up before the collection and whose manifest
+comes after it fails, and is pushed again. A second collection asked for while one runs gets 409.
+A collection runs to its end even when its client goes away. The hooks of these operations reach
+the registry through its socket, `/run/k8s-registry/registry.sock`, which serves reads, deletions
+of manifests by digest and collections to the registry's group alone.
+[Run an air-gapped cluster with the cluster registry](../k8s/cluster-registry.md) gives the steps.
 
 ## Pods pull private images with node credentials
 
-A [`Registry`](../../reference/kinds.md#registry) with `username` and `password` gives every pod on
-the node the images of its host, without `imagePullSecrets`:
+A `Registry` document with `username` and `password` gives every pod on the node the images of its
+host, without `imagePullSecrets`:
 
 ```yaml
 apiVersion: oci.chalkos.dev/v1alpha1
@@ -343,77 +431,60 @@ spec:
   password: {secretRef: {name: registry, key: token}}
 ```
 
-The kubelet runs chalkd as its image credential provider. It asks chalkd for the credentials of an
-image's host, and hands them to containerd as it hands over those of a pull secret.
+The kubelet runs `chalkos-k8s credential-provider` as its image credential provider. It asks the
+provider for the credentials of an image's host and hands them to containerd as it hands over
+those of a pull secret. The kubelet names Docker Hub `docker.io`. An IPv6 host needs its port,
+`443` included, because the kubelet reads a bracketed address without a port as a glob character
+class.
 
-The kubelet matches the `host`, in lower case and port included, against the image's host as the
-pod spec writes it. It names Docker Hub `docker.io`. The comparison is case-sensitive, so
-`GHCR.io/org/app` gets no credentials. An IPv6 host needs its port, `443` included, in both the
-`Registry` and the image. The kubelet reads a bracketed address without a port as a glob character
-class, so chalkd refuses such a `Registry` with credentials.
+`k8s-registry-credentials.service` writes the provider's configuration and the credentials to
+`/run/k8s/credential-provider/`, readable by root alone. A node without a `Registry` that has
+credentials runs the kubelet without a credential provider. When the unit fails, the kubelet still
+starts and pulls without the node's credentials.
 
-`chalkos-registry-credentials.service` writes the provider's configuration and the credentials to
-`/run/chalkos/kubernetes/credential-provider/`. Only root reads its `credentials.json`. A node
-without a `Registry` that has credentials runs the kubelet without a credential provider. When the
-unit fails, the kubelet still starts and pulls without the node's credentials.
-
-The kubelet reads the provider's configuration when it starts, and keeps each answer for 5
-minutes. So a change of a `Registry`, or of a password it references, restarts both
-`chalkos-registry-credentials.service` and `kubelet.service`. The restart empties that cache, and
+The kubelet reads the provider's configuration when it starts and keeps each answer for 5 minutes.
+A change of a `Registry`, or of a password it references, therefore restarts both
+`k8s-registry-credentials.service` and `kubelet.service`. The restart empties that cache, and
 running pods keep running.
 
 ### A mirror receives the credentials of its registry
 
-containerd sends the credentials the kubelet gives it for the image's registry to every endpoint of
-a `Mirror` that asks for credentials, and to the token service such an endpoint names. This holds
-for credentials from the node's `Registry` and from an `imagePullSecret` alike. The kubelet passes
-them without the host they belong to, so containerd 2.4 cannot tell a mirror from the registry. In
-other words, a mirror of an authenticated registry receives that registry's credentials. An
+containerd sends the credentials the kubelet gives it for an image's registry to every endpoint of
+a `Mirror` that asks for credentials. This holds for credentials from the node's `Registry` and
+from an `imagePullSecret` alike, because the kubelet passes them without the host they belong to.
+In other words, a mirror of an authenticated registry receives that registry's credentials, and an
 `http://` endpoint, allowed by an `insecure` `Registry` of its host, receives them over plain HTTP.
-The credentials of an endpoint's own `Registry` do not reach containerd.
-
-chalkd pulls OS images through the same `Mirror` documents. It authenticates each endpoint with the
-`Registry` of the endpoint's host instead, and sends each host only its own credentials, as
-[Pull through a mirror](../../operate/registries.md#pull-through-a-mirror) describes. The
-[`e2e-kubernetes`](../../contribute/testing.md#end-to-end-tests) check pins this behaviour. Its
-worker pulls a private image through a mirror endpoint that accepts only the credentials of the
-image's registry.
+chalkd pulls OS images through the same `Mirror` documents but sends each host only its own
+credentials, as [Pull through a mirror](https://chalkos.dev/operate/registries/#pull-through-a-mirror)
+describes. The cluster registry drops the credentials containerd sends it, as it authenticates by
+certificate.
 
 ## Limits
 
-- A node keeps its type, labels and taints once it holds Kubernetes materials. A new type needs a
-  reinstall, and kubectl changes labels and taints.
-- Node credentials hold for every pod on the node, in every namespace. Any pod scheduled there can
-  pull every image those credentials read. Images that only some workloads may read need an
-  `imagePullSecret` in their namespace.
+- A node keeps its type, provider ID, labels and taints once it holds Kubernetes materials. A new
+  type needs a reinstall, and kubectl changes labels and taints.
+- Node credentials hold for every pod on the node, in every namespace. Images that only some
+  workloads may read need an `imagePullSecret` in their namespace.
 - A mirror of an authenticated registry receives that registry's credentials on container pulls,
   so it needs the trust the registry has.
-- Image hosts in a pod spec match a `Registry` only in lower case.
 - The endpoints of the cluster registry do not copy images to each other. An endpoint that missed
   a push lacks the image until it is pushed again.
 - containerd mirrors whole hosts, so the cluster registry cannot mirror some repositories of a host
   alone.
 - An endpoint of the cluster registry is a node's static address, which its node certificate
   names, so a VIP cannot be one.
-- The cluster registry's port is open to every source. A client without a certificate of the OS CA
-  completes the TLS handshake, and the registry answers its requests with 401.
 - The node's noexec mounts bind the node's processes, not pods: runc mounts a pod's `hostPath`
-  volumes with flags of its own. A program a pod leaves below `/var`, outside the exec paths, does
-  not run on the node, as [Mount options](../../reference/image-layout.md#mount-options)
-  describes. Restricting what pods mount is the job of Pod Security admission.
-- Flexvolume drivers are not supported. The kubelet runs them from
-  `/usr/libexec/kubernetes/kubelet-plugins/volume/exec`, which is on the noexec root. CSI drivers
-  run in pods and are not affected.
+  volumes with flags of its own, as
+  [Mount options](https://chalkos.dev/reference/image-layout/#mount-options) describes. Restricting
+  what pods mount is the job of Pod Security admission.
 
 ## Related pages
 
-- [The control plane](control-plane.md): the static pods, the bootstrap, the joins and the add-ons.
-- [Run an air-gapped cluster with the cluster registry](../../kubernetes/cluster-registry.md).
+- [The control plane](control-plane.md): the static pods, the bring-up, the joins and the add-ons.
 - [Kubernetes networking](networking.md), [Kubernetes certificates](certificates.md) and
   [Kubernetes upgrades](upgrades.md).
-- [Config and fleet documents](../node/config.md): how the Kubernetes documents reach the nodes.
-- [Configure Kubernetes](../../kubernetes/configure.md) and
-  [Registries and mirrors](../../operate/registries.md) for the tasks.
-- [Config kinds](../../reference/kinds.md#cluster) for every field of `Cluster`, `Node`, `Flannel`
-  and `Addon`, and [Kubernetes](../../reference/kubernetes.md) for the components, flags, add-ons
-  and status states.
+- [Configure Kubernetes](../k8s/configure.md) and
+  [Run an air-gapped cluster with the cluster registry](../k8s/cluster-registry.md) for the tasks.
+- [Kinds](../reference/kinds.md) for every field of the k8s kinds.
+- [Write a flavor out of tree](https://chalkos.dev/build/write-a-flavor/): the pattern of agent,
+  hooks and grants this flavor follows.
