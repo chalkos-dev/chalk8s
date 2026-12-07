@@ -189,7 +189,7 @@ func (a *Agent) EtcdLeave(ctx context.Context, throughOthers bool, leader string
 		// etcd removed the member already: what is left is local, and the cluster need not answer.
 		k.membership.Lock()
 		defer k.membership.Unlock()
-		return k.finishLeave(ctx, cp.cluster)
+		return k.finishLeave(ctx, cp.cluster, cp.name)
 	case m == knode.MembershipLeft:
 		return refuse(ReasonLeftEtcd, "the node left etcd already; reinstall it to join the cluster again")
 	case mayBeMember(m, leftovers):

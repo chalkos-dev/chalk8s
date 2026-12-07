@@ -216,13 +216,13 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 		stop()
 	}
 	restart = false
-	return k.finishLeave(ctx, c)
+	return k.finishLeave(ctx, c, name)
 }
 
 // finishLeave runs the local steps of a leave once etcd has no member of the node: it marks the
 // node as left, stops its control plane and etcd, and deletes what the membership left behind.
 // The caller holds the membership lock.
-func (k *side) finishLeave(ctx context.Context, c k8s.Cluster) error {
+func (k *side) finishLeave(ctx context.Context, c k8s.Cluster, node string) error {
 	// A renewal of the control plane's certificates renders the static pods while it holds this
 	// lock: it ends first, and none renders them once the node is marked as left.
 	unlock, err := k.state.LockPKI(ctx)
@@ -238,7 +238,7 @@ func (k *side) finishLeave(ctx context.Context, c k8s.Cluster) error {
 		return fmt.Errorf("the node left etcd, but stopping its control plane failed: %w", err)
 	}
 	if err := k.hooks.EtcdStopped(ctx, c); err != nil {
-		return fmt.Errorf("the node left etcd, but its etcd did not stop: %w; its data stays in %s until chalkctl k8s etcd-leave runs again", err, k.state.EtcdData)
+		return fmt.Errorf("the node left etcd, but its etcd did not stop: %w; its data stays in %s until chalkctl k8s etcd-leave --node %s runs again", err, k.state.EtcdData, node)
 	}
 	if err := k.state.RemoveEtcdData(); err != nil {
 		return fmt.Errorf("the node left etcd, but deleting its etcd data failed: %w", err)

@@ -272,7 +272,7 @@ func TestEtcdLeaveAfterMemberRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	testwait.Eventually(t, "the join to stop", func() bool {
-		return strings.Contains(s.Status(t).State, "run chalkctl k8s etcd-leave and reinstall the node")
+		return strings.Contains(s.Status(t).State, "run chalkctl k8s etcd-leave --node n1 and reinstall the node")
 	})
 	// The learner's etcd wrote its data.
 	write(t, filepath.Join(k.state.EtcdData, "member", "snap", "db"), "")

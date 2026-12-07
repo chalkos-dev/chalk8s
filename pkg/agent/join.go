@@ -30,10 +30,16 @@ var errLeft = errors.New("the node left etcd; reinstall it to join the cluster a
 
 // errMemberRemoved stops the join: an operator removed the member the node started etcd with,
 // and joining again would start etcd with that member's data.
-var errMemberRemoved = errors.New("the node's etcd member was removed while joining; run chalkctl k8s etcd-leave and reinstall the node")
+var errMemberRemoved = errors.New("the node's etcd member was removed while joining")
 
 // errEarlierData refuses a fresh join: etcd would start with the data of another membership.
-var errEarlierData = errors.New("etcd data from an earlier membership is present on VAR; run chalkctl k8s etcd-leave and reinstall the node")
+var errEarlierData = errors.New("etcd data from an earlier membership is present on VAR")
+
+// recovery is err with what the operator does about it: take the node out of etcd and reinstall
+// it.
+func recovery(err error, node string) error {
+	return fmt.Errorf("%w; run chalkctl k8s etcd-leave --node %s and reinstall the node", err, node)
+}
 
 // waitingError means the cluster to join is not there yet.
 type waitingError struct{ err error }
@@ -229,7 +235,7 @@ func (k *side) joinOnce(ctx context.Context) error {
 		return err
 	}
 	if !ok {
-		if err := k.checkFreshJoin(); err != nil {
+		if err := k.checkFreshJoin(n.Name); err != nil {
 			k.setJoinStep(err.Error())
 			return err
 		}
@@ -268,7 +274,7 @@ func (k *side) joinOnce(ctx context.Context) error {
 	defer cancel()
 	switch err := cli.Promote(pctx, own.ID, k.timing.Poll, k.timing.EtcdTimeout); {
 	case errors.Is(err, etcd.ErrMemberRemoved):
-		return errMemberRemoved
+		return recovery(errMemberRemoved, n.Name)
 	case err != nil && ctx.Err() == nil && pctx.Err() != nil:
 		return fmt.Errorf("etcd member %x did not catch up with the leader within %v", own.ID, promoteTimeout)
 	case err != nil:
@@ -373,16 +379,16 @@ func (k *side) mayJoin() error {
 
 // checkFreshJoin refuses adding the node to etcd when it finds no member of its own but etcd ran
 // on it already: the member it started etcd with was removed, or its data is from an earlier
-// membership. It deletes nothing.
-func (k *side) checkFreshJoin() error {
+// membership. It deletes nothing; its error tells the operator to take the node out of etcd.
+func (k *side) checkFreshJoin(node string) error {
 	_, leftovers, err := k.state.ReadMembership()
 	switch {
 	case err != nil:
 		return err
 	case leftovers.InitialCluster:
-		return errMemberRemoved
+		return recovery(errMemberRemoved, node)
 	case leftovers.EtcdData:
-		return errEarlierData
+		return recovery(errEarlierData, node)
 	}
 	return nil
 }

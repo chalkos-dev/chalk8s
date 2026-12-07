@@ -462,7 +462,7 @@ func TestJoinRefusesEarlierEtcdData(t *testing.T) {
 	db := filepath.Join(k.state.EtcdData, "member", "snap", "db")
 	write(t, db, "")
 	k.startLoops()
-	want := "joining the cluster at https://192.168.100.11:6443: etcd data from an earlier membership is present on VAR; run chalkctl k8s etcd-leave and reinstall the node"
+	want := "joining the cluster at https://192.168.100.11:6443: etcd data from an earlier membership is present on VAR; run chalkctl k8s etcd-leave --node n1 and reinstall the node"
 	testwait.Eventually(t, "the refusal's state", func() bool { return s.Status(t).State == want })
 	stopJoin(t, k)
 	if list := members(t, cli); len(list) != 1 {
@@ -489,7 +489,7 @@ func TestJoinStopsWhenLearnerRemoved(t *testing.T) {
 	if err := cli.Remove(context.Background(), members(t, cli)[learner].ID, false, ""); err != nil {
 		t.Fatal(err)
 	}
-	want := "joining the cluster at https://192.168.100.11:6443: the node's etcd member was removed while joining; run chalkctl k8s etcd-leave and reinstall the node"
+	want := "joining the cluster at https://192.168.100.11:6443: the node's etcd member was removed while joining; run chalkctl k8s etcd-leave --node n1 and reinstall the node"
 	testwait.Eventually(t, "the join to stop", func() bool {
 		k.mu.Lock()
 		defer k.mu.Unlock()
