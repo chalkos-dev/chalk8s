@@ -11,10 +11,11 @@
       system = "x86_64-linux";
       pkgs = chalkos.inputs.nixpkgs.legacyPackages.${system};
       # The image every node runs, for bare metal, and the installer that installs it. Both carry
-      # the OS CA of secrets.pub.json, the public part of the secrets chalkctl gen secrets writes,
-      # so a machine that waits in the installer accepts only the cluster's clients.
+      # the cluster CA of cluster.pub.json, the public part of the secrets chalkctl gen secrets
+      # writes, as their Bootstrap CA, so a machine that waits in the installer accepts only the
+      # cluster's clients.
       images = chalkos.lib.mkImages {
-        osCA = ./secrets.pub.json;
+        bootstrapCA = ./bootstrap-ca.pem;
         # The commit the images are built from, which chalkctl shows beside an image's root hash.
         revision = self.rev or self.dirtyRev or null;
         images = [
@@ -27,7 +28,7 @@
       };
     in
     {
-      # nix build .#node-metal -o images/node-metal: the image where the fleet documents,
+      # nix build .#node-metal -o images/node-metal: the image where the cluster files,
       # chalkos.yaml, point. nix build .#installer -o installer: the installer's raw image and ISO.
       packages.${system} = {
         inherit (images) node-metal installer;

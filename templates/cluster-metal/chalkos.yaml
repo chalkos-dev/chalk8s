@@ -1,21 +1,16 @@
-# The fleet documents of the cluster: the image its nodes run and the secrets file, the cluster of
-# the Kubernetes flavor, whose nodes all get cluster/, and its three nodes, the address chalkctl
+# The cluster files of the cluster: the cluster of the Kubernetes flavor, the image its nodes run
+# and its secrets file, whose nodes all get cluster/, and its three nodes, the address chalkctl
 # reaches each at and each node's own file in nodes/. Replace the addresses with free ones of your
 # network, here and in the nodes' files.
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: cluster}
-spec:
-  images:
-    # nix build .#node-metal -o images/node-metal puts the image here.
-    node-metal: {source: {directory: images/node-metal}}
-  secrets: {file: {path: secrets.age}}
----
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: cluster}
 spec:
   flavor: k8s
+  images:
+    # nix build .#node-metal -o images/node-metal puts the image here.
+    node-metal: {source: {directory: images/node-metal}}
+  secrets: {file: {path: cluster.age}}
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1

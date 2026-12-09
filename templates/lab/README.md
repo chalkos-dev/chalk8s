@@ -12,9 +12,9 @@ The files:
 
 - `flake.nix` pins chalkos-k8s, whose chalkos provides the tools, and builds the image the nodes
   run, `k8s-kvm`, with `chalkos.lib.mkImages` and `chalkos-k8s.nixosModules.k8s`.
-- `chalkos.yaml` holds the fleet documents: the image, the secrets file, the cluster `lab` of the
-  flavor `k8s` and its nodes with their addresses and config files. chalkctl reads the secrets file
-  the Fleet names, so its commands need no `--secrets`.
+- `chalkos.yaml` holds the cluster files: the cluster `lab` of the flavor `k8s` with its image and
+  secrets file, and its nodes with their addresses and config files. chalkctl reads the secrets
+  file the Cluster names, so its commands need no `--secrets`.
 - `cluster/` holds the config every node gets, `nodes/` each node's own.
 - `chalklab.yaml` names the nodes chalklab runs, the MAC address of each and the port it forwards to
   cp1's API server.
@@ -22,31 +22,32 @@ The files:
 ```sh
 # The flake sees the files git tracks.
 git init && git add .
-# A shell with chalklab, chalkctl and kubectl of the chalkos that chalkos-k8s pins.
+# A shell with chalklab, chalkctl, kubectl and jq of the chalkos that chalkos-k8s pins.
 nix develop
-# The cluster's secrets: secrets.json, which stays out of git, and secrets.pub.json, whose OS CA
-# the image carries.
-chalkctl gen secrets --plaintext
-git add secrets.pub.json
-# The image where the fleet documents point.
+# The cluster's secrets: lab.json, which stays out of git, and lab.pub.json, their public part.
+chalkctl gen secrets --cluster lab --plaintext
+# The cluster CA, which the image carries as its Bootstrap CA.
+jq -r '.ca[0]' lab.pub.json > bootstrap-ca.pem
+git add lab.pub.json bootstrap-ca.pem
+# The image where the cluster files point.
 nix build .#k8s-kvm -o images/k8s-kvm
-# The materials the image declares, such as the Kubernetes CAs, into secrets.json.
+# The materials the image declares, such as the Kubernetes CAs, into lab.json.
 chalkctl secrets sync --cluster lab
 # Commit flake.lock with the rest, so the lab keeps the same versions.
 git add . && git commit -m "A chalkos-k8s lab"
 # Check the nodes' config against the image, start the VMs and install the nodes.
 chalkctl validate
-chalklab create --secrets=secrets.json
+chalklab create --secrets=lab.json
 ```
 
 `chalklab create` prints the commands that follow, which export the lab's client file as
-`CHALKOSCONFIG` and its fleet documents as `CHALKOSFLEET`. Bring the cluster up and write an admin
+`CHALKOSCONFIG` and its cluster files as `CHALKOSFILE`. Bring the cluster up and write an admin
 kubeconfig:
 
 ```sh
 # cp1 bootstraps the cluster, then w1 joins it.
-chalkctl config apply --cluster lab --secrets=secrets.json
-chalkctl k8s kubeconfig --secrets=secrets.json
+chalkctl config apply --cluster lab --secrets=lab.json
+chalkctl k8s kubeconfig --secrets=lab.json
 ```
 
 The kubeconfig names the API server at cp1's address on the lab network, `192.168.100.11`, which
@@ -65,7 +66,7 @@ To change a node's config, edit the YAML of `cluster/` or `nodes/`, check it, an
 
 ```sh
 chalkctl validate
-chalkctl config apply w1 --secrets=secrets.json
+chalkctl config apply w1 --secrets=lab.json
 ```
 
 To upgrade the lab after a change to `flake.nix`, commit, build the image again, sign a copy of it

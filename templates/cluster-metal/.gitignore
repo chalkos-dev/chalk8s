@@ -1,7 +1,8 @@
 # The cluster's secrets in plain text, should you generate them without a recipient.
-# secrets.pub.json, their public part, belongs to the repository: the flake reads it.
-secrets.json
-# What nix build links: the image the fleet documents point at, the installer, and the signed copies
+# cluster.pub.json, their public part, and bootstrap-ca.pem, its cluster CA, belong to the
+# repository: the flake reads bootstrap-ca.pem.
+cluster.json
+# What nix build links: the image the cluster files point at, the installer, and the signed copies
 # chalkbuild sign writes beside them.
 result*
 images/
@@ -12,6 +13,6 @@ installer-signed/
 # record every command that changes nodes keeps in runs/.
 *.key
 kubeconfig
-secrets.age.prev
-secrets.age.lock
+cluster.age.prev
+cluster.age.lock
 runs/

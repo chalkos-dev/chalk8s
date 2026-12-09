@@ -16,7 +16,7 @@ machine's ports and disks, adapt these files, install the nodes and test a failo
 | File | Holds |
 | --- | --- |
 | `flake.nix` | Builds `router-metal` with chalkos-router's router module, `node-metal` with the k8s flavor, and the installer. |
-| `chalkos.yaml` | The fleet documents: the cluster `edge` of the router and the cluster `lab` of the three nodes, the address chalkctl reaches each node at, their images and files, and the secrets file. |
+| `chalkos.yaml` | The cluster files: the cluster `edge` of the router and the cluster `lab` of the three nodes, each with its image, files and secrets file, and the address chalkctl reaches each node at. |
 | `router/router.yaml` | The router's ports, disk, firewall, resolver, time server, BGP and WireGuard. |
 | `router/nat64.yaml` | The router's NAT64, the fabric's way to the IPv4 internet. |
 | `router/secrets.yaml` | The router's WireGuard key and BGP password, as example values. |
@@ -24,7 +24,7 @@ machine's ports and disks, adapt these files, install the nodes and test a failo
 | `cluster/endpoints.yaml` | The Endpoint of the API server, whose address is the VIP. |
 | `bgp/fabric.yaml`, `bgp/secrets.yaml` | The nodes' ports, their BGP sessions with the router, and the password. |
 | `nodes/node1.yaml` to `nodes/node3.yaml` | Each node's ports, disk, address and BGP speaker. |
-| `chalkos-air-gapped.yaml`, `air-gapped/` | The optional variant without internet access: the fleet documents without the NAT64, and the nodes' cluster registry and time server. |
+| `chalkos-air-gapped.yaml`, `air-gapped/` | The optional variant without internet access: the cluster files without the NAT64, and the nodes' cluster registry and time server. |
 | `vm/vm.sh` | Creates the lab as libvirt VMs with the files' MACs and disk serials, plugs the installer in as a USB stick, pulls cables and deletes the lab. |
 
 The secrets in `router/secrets.yaml` and `bgp/secrets.yaml` are public example values. Replace them
