@@ -40,7 +40,7 @@ const (
 )
 
 // Secrets are the Kubernetes materials a node holds, as its role's shares give them: every CA
-// with its key, the keys and the node CA on a control plane; the Kubernetes and kubelet serving
+// with its key, the keys and the node issuer on a control plane; the Kubernetes and kubelet serving
 // CAs' certificates and a kubelet client certificate on a worker.
 type Secrets struct {
 	// CA is the Kubernetes CA: with its key on control-plane nodes, the certificate alone on
@@ -298,7 +298,7 @@ func VerifyKubeletClient(cert *x509.Certificate, roots *x509.CertPool, at time.T
 
 // validateAccepted checks what the materials accept besides the values that issue, the name of the
 // key that encrypts, accepted or not, and that no CA they accept shares a key with one that issues
-// or with the node CA.
+// or with the node issuer.
 func (s Secrets) validateAccepted() error {
 	k := s.secrets()
 	if err := k.ValidateAccepted(); err != nil {

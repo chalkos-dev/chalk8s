@@ -1,10 +1,10 @@
 // Package registry is the cluster registry of chalkos-k8s: distribution's registry handlers with
-// their filesystem storage, served over TLS with the node certificate. A certificate of the OS CA
-// reads, a node's or a client file's of any role; one of the admin role writes and deletes, and
-// collects garbage, which runs on request alone: nothing deletes an image on its own. A
-// certificate the node's revocation list or retired names refuse does neither, as chalkd refuses
-// it. The registry reads the node's trust from the files chalkd keeps current at each request, so
-// it follows a rotation of the OS CA or a revocation without a restart. A Unix socket on the node
+// their filesystem storage, served over TLS with the node certificate. A certificate of the cluster
+// CA reads, a node's or a client file's of any role; one of the admin role writes and deletes, and
+// collects garbage, which runs on request alone: nothing deletes an image on its own. A certificate
+// the node's revocation list or retired names refuse does neither, as chalkd refuses it. The
+// registry reads the node's trust from the files chalkd keeps current at each request, so it
+// follows a rotation of the cluster CA or a revocation without a restart. A Unix socket on the node
 // serves reads without a certificate, to whoever its file mode lets connect.
 package registry
 
@@ -65,7 +65,7 @@ type Config struct {
 	// node gets them in $CREDENTIALS_DIRECTORY. The registry reads them once, at New: a renewal
 	// gives the node a new key, and chalkd restarts the unit with it.
 	Credentials string
-	// Trust holds the node's public trust, nodetrust.Dir on a node: the OS CAs client
+	// Trust holds the node's public trust, nodetrust.Dir on a node: the cluster CAs client
 	// certificates verify against, and the revocation list and retired names that refuse
 	// certificates by name as chalkd does. The registry reads it at every request.
 	Trust string
@@ -179,18 +179,18 @@ func (s *Server) serveRead(w http.ResponseWriter, r *http.Request) {
 	s.app.ServeHTTP(w, r)
 }
 
-// client refuses a request, which does what, without a certificate of the OS CA that grants
+// client refuses a request, which does what, without a certificate of the cluster CA that grants
 // need: pki.RoleReader takes a node's or a client's of any role, pki.RoleAdmin a client's of the
 // admin role alone. It verifies the certificate at the time of the request, against the node's
-// trust as chalkd keeps it then, as chalkd does: a verification at the handshake would last as
-// long as the client keeps the connection. On a failure the connection closes, so the client's
-// next one takes a new handshake. pki.ClientRole makes a certificate of the node CA a node's, whatever its
-// Organization, so no node writes. A certificate the lists refuse, a revoked or retired node's or
-// client's, does nothing.
+// trust as chalkd keeps it then, as chalkd does: a verification at the handshake would last as long
+// as the client keeps the connection. On a failure the connection closes, so the client's next one
+// takes a new handshake. pki.ClientRole makes a certificate of the node issuer a node's, whatever
+// its Organization, so no node writes. A certificate the lists refuse, a revoked or retired node's
+// or client's, does nothing.
 func (s *Server) client(w http.ResponseWriter, r *http.Request, what string, need pki.Role) (int, error) {
 	needs := what + " the registry needs a client certificate of the admin role"
 	if need == pki.RoleReader {
-		needs = what + " the registry needs a certificate of the OS CA, a node's or a client file's"
+		needs = what + " the registry needs a certificate of the cluster CA, a node's or a client file's"
 	}
 	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
 		return http.StatusUnauthorized, errors.New(needs)
@@ -200,7 +200,7 @@ func (s *Server) client(w http.ResponseWriter, r *http.Request, what string, nee
 		return http.StatusInternalServerError, err
 	}
 	roots := x509.NewCertPool()
-	for _, ca := range trust.OSCAs {
+	for _, ca := range trust.ClusterCAs {
 		roots.AddCert(ca)
 	}
 	chains, err := pki.VerifyClient(r.TLS.PeerCertificates, roots, time.Now())

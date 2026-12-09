@@ -1,5 +1,5 @@
-// Package k8ssecretstest builds secrets files for tests: a fleet's core material with a cluster
-// whose materials are those the k8s images declare, and the materials a node of it receives.
+// Package k8ssecretstest builds secrets files for tests: those of a cluster whose materials are
+// those the k8s images declare, and the materials a node of it receives.
 package k8ssecretstest
 
 import (
@@ -43,41 +43,34 @@ func KubernetesDeclarations() *materials.Declarations {
 			},
 		},
 		Shares: []materials.Share{
-			{To: "role.coordinator", Key: []string{"ca", "frontProxyCA", "etcdCA", "kubeletServingCA", "serviceAccountKey", "encryptionKey", materials.NodeCA}},
+			{To: "role.coordinator", Key: []string{"ca", "frontProxyCA", "etcdCA", "kubeletServingCA", "serviceAccountKey", "encryptionKey", materials.NodeIssuer}},
 			{To: "!role.coordinator", Trust: []string{"ca", "kubeletServingCA"}, Leaves: []string{"kubeletClient"}},
 		},
 	}
 }
 
-// Kubernetes is a secrets file with a Kubernetes cluster of the name, its node CA and its six
+// Kubernetes is the secrets of a Kubernetes cluster of the name, with its node issuer and its six
 // materials as the Kubernetes images declare them, generated at now.
 func Kubernetes(t testing.TB, cluster string, now time.Time) clustersecrets.Secrets {
 	t.Helper()
-	s, err := clustersecrets.Generate(now)
+	s, err := clustersecrets.Generate(cluster, "k8s", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	AddKubernetes(t, &s, cluster, now)
-	return s
-}
-
-// AddKubernetes adds a Kubernetes cluster of the name to the secrets, with its materials
-// generated at now.
-func AddKubernetes(t testing.TB, s *clustersecrets.Secrets, cluster string, now time.Time) {
-	t.Helper()
-	if _, err := s.Sync([]clustersecrets.ClusterDeclarations{{Name: cluster, Flavor: "k8s", Declarations: KubernetesDeclarations()}}, now); err != nil {
+	if _, err := s.Sync(KubernetesDeclarations(), now); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	return s
 }
 
 // KubernetesSecrets are the Kubernetes view of a cluster's materials generated at now, as a
 // Kubernetes share is cut from.
 func KubernetesSecrets(t testing.TB, now time.Time) *k8ssecrets.KubernetesSecrets {
 	t.Helper()
-	k, err := k8ssecrets.Of(Kubernetes(t, "test", now), "test")
+	k, err := k8ssecrets.Of(Kubernetes(t, "test", now))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,59 +78,41 @@ func KubernetesSecrets(t testing.TB, now time.Time) *k8ssecrets.KubernetesSecret
 }
 
 // KubernetesMaterials are the materials a node of the kind and name receives, cut at now as the
-// Kubernetes images' shares give them from the Kubernetes view k and the node CA.
-func KubernetesMaterials(t testing.TB, k k8ssecrets.KubernetesSecrets, nodeCA pki.CertKey, kind, node string, now time.Time) *nodev1.Materials {
+// Kubernetes images' shares give them from the Kubernetes view k and the node issuer.
+func KubernetesMaterials(t testing.TB, k k8ssecrets.KubernetesSecrets, nodeIssuer pki.CertKey, kind, node string, now time.Time) *nodev1.Materials {
 	t.Helper()
-	s := clustersecrets.Secrets{Clusters: map[string]*clustersecrets.Cluster{"lab": {Flavor: "k8s"}}}
-	s.SetNodeCA("lab", nodeCA)
-	if err := SetKubernetes(&s, "lab", k); err != nil {
-		t.Fatal(err)
+	s := clustersecrets.Secrets{
+		Cluster: "lab", Flavor: "k8s",
+		NodeIssuer: clustersecrets.Material{Type: materials.X509CA, Current: clustersecrets.Value{Certificate: nodeIssuer.Certificate, Key: nodeIssuer.Key}},
 	}
+	SetKubernetes(&s, k)
 	n := sdkmaterials.Node{Name: node, Role: sdkflavor.Role{Names: []string{kind}}}
 	if kind == "controlplane" {
 		n.Role.Coordinator = true
 	}
-	ms, err := sdkmaterials.Cut(s, "lab", KubernetesDeclarations(), n, now)
+	ms, err := sdkmaterials.Cut(s, KubernetesDeclarations(), n, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return ms
 }
 
-// NodeCA is the node CA of the secrets' cluster: the one cluster they hold, or lab.
-func NodeCA(t testing.TB, s clustersecrets.Secrets) pki.CertKey {
-	t.Helper()
-	cluster := "lab"
-	if names := s.ClusterNames(); len(names) == 1 {
-		cluster = names[0]
-	}
-	ca, err := s.NodeCAOf(cluster)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ca
-}
-
 // SetKubernetes writes the Kubernetes view k back into the cluster's materials of s, keeping each
 // material's declaration digest and next value. A view read during a rotation's accept phase
 // accepts the next value; that projection is not written back as accepted, since the next value
-// still holds it. It changes the cluster s holds in place.
-func SetKubernetes(s *clustersecrets.Secrets, cluster string, k k8ssecrets.KubernetesSecrets) error {
-	c, err := s.ClusterOf(cluster)
-	if err != nil {
-		return err
-	}
-	if c.Materials == nil {
-		c.Materials = map[string]*clustersecrets.Material{}
+// still holds it. It changes the materials of s in place.
+func SetKubernetes(s *clustersecrets.Secrets, k k8ssecrets.KubernetesSecrets) {
+	if s.Materials == nil {
+		s.Materials = map[string]*clustersecrets.Material{}
 	}
 	set := func(name string, t materials.Type, current clustersecrets.Value, accepted []clustersecrets.Value) {
-		m := c.Materials[name]
+		m := s.Materials[name]
 		if m == nil {
 			m = &clustersecrets.Material{Type: t}
-			c.Materials[name] = m
+			s.Materials[name] = m
 		}
 		if m.Next != nil {
-			if eff, err := c.Effective(name); err == nil && len(eff.Accepted) > 0 {
+			if eff, err := s.Effective(name); err == nil && len(eff.Accepted) > 0 {
 				next := eff.Accepted[len(eff.Accepted)-1]
 				accepted = slices.DeleteFunc(accepted, func(v clustersecrets.Value) bool {
 					return v.Certificate == next.Certificate && v.PublicKey == next.PublicKey && v.Name == next.Name && v.Key == next.Key
@@ -170,5 +145,4 @@ func SetKubernetes(s *clustersecrets.Secrets, cluster string, k k8ssecrets.Kuber
 		accepted = append(accepted, clustersecrets.Value{Name: a.Name, Key: base64.StdEncoding.EncodeToString(a.Key)})
 	}
 	set("encryptionKey", materials.NamedSymmetricKey, clustersecrets.Value{Name: k.EncryptionKeyName, Key: base64.StdEncoding.EncodeToString(k.EncryptionKey)}, accepted)
-	return nil
 }

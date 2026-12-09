@@ -1,8 +1,8 @@
 # The k8s flavor's managed secrets: the cluster's four CAs, the service-account key and the
 # encryption key, which chalkctl generates per cluster, and the kubelet client certificate issued
-# for each worker. Control-plane nodes receive every material with its key and the node CA, with
-# which they renew node certificates; workers receive the certificates of the Kubernetes and kubelet
-# serving CAs and their kubelet's certificate. node.nix grants them to k8s-prepare.
+# for each worker. Control-plane nodes receive every material with its key and the node issuer,
+# with which they renew node certificates; workers receive the certificates of the Kubernetes and
+# kubelet serving CAs and their kubelet's certificate. node.nix grants them to k8s-prepare.
 { chalkosLib, ... }:
 let
   inherit (chalkosLib) cel;
@@ -50,7 +50,7 @@ in
             "kubeletServingCA"
             "serviceAccountKey"
             "encryptionKey"
-            "nodeCA"
+            "nodeIssuer"
           ];
         }
         {

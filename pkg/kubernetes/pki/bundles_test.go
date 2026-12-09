@@ -2,13 +2,13 @@ package pki
 
 import (
 	"encoding/json"
-	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets"
-	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets/k8ssecretstest"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets/k8ssecretstest"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
@@ -25,10 +25,10 @@ func rotating(t *testing.T, kind clustersecrets.Target) (accepting, switched *cl
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := after.RecordApplied(kind.Cluster, now); err != nil {
+	if err := after.RecordApplied(now); err != nil {
 		t.Fatal(err)
 	}
-	if err := after.SwitchRotation(kind.Cluster); err != nil {
+	if err := after.SwitchRotation(); err != nil {
 		t.Fatal(err)
 	}
 	return &s, &after

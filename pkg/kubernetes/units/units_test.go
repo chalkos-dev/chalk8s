@@ -120,7 +120,7 @@ func TestRegistryMirrorsWithoutDocuments(t *testing.T) {
 }
 
 // The cluster registry's endpoints come before the Mirror's, the one the node serves first, each
-// below the mirrored host's path, verified by the OS CAs of the node's trust and presented the
+// below the mirrored host's path, verified by the cluster CAs of the node's trust and presented the
 // node's credential, and a mirrored host that no Mirror names gets a hosts.toml.
 func TestRegistryHostsClusterRegistry(t *testing.T) {
 	runDir := runtimeDocs(t, `apiVersion: networkd.chalkos.dev/v1alpha1
@@ -142,7 +142,7 @@ spec: {registry: docker.io, endpoints: ["https://mirror.example"]}
 	if err != nil {
 		t.Fatal(err)
 	}
-	const endpoint = "\n[host.\"https://%s:5000/v2/%s\"]\n  capabilities = [\"pull\", \"resolve\"]\n  override_path = true\n  ca = \"/run/chalkos/node/os-ca.pem\"\n  client = \"/run/containerd/certs.d/k8s-registry-client.pem\"\n"
+	const endpoint = "\n[host.\"https://%s:5000/v2/%s\"]\n  capabilities = [\"pull\", \"resolve\"]\n  override_path = true\n  ca = \"/run/chalkos/node/cluster-ca.pem\"\n  client = \"/run/containerd/certs.d/k8s-registry-client.pem\"\n"
 	want := map[string]string{
 		"docker.io": "server = \"https://registry-1.docker.io\"\n" +
 			fmt.Sprintf(endpoint, "192.0.2.12", "docker.io") +

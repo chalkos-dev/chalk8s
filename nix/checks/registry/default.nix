@@ -69,7 +69,7 @@ pkgs.testers.runNixOSTest {
     assert "needs a client certificate of the admin role" in out, out
     machine.succeed(f"{skopeo} inspect --cert-dir ${certs}/reader ${target} >&2")
     out = machine.fail(f"{skopeo} inspect --cert-dir ${certs}/anonymous ${target} 2>&1")
-    assert "needs a certificate of the OS CA" in out, out
+    assert "needs a certificate of the cluster CA" in out, out
     out = machine.succeed("${lib.getExe registry} catalog ${socket}")
     assert "registry.k8s.io/pause" in out, out
   '';

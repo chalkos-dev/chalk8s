@@ -21,8 +21,8 @@ in
     # files in for /run/containerd/certs.d in one rename, so containerd never reads a mix of two
     # configs nor finds none; a document it cannot read leaves them as they were. With the cluster
     # registry, its endpoints come first, the one the node serves first of them, by the node's
-    # static addresses; containerd verifies them by the OS CAs in /run/chalkos/node and presents
-    # the node's certificate, which chalkd grants the unit and renews by restarting it.
+    # static addresses; containerd verifies them by the cluster CAs in /run/chalkos/node and
+    # presents the node's certificate, which chalkd grants the unit and renews by restarting it.
     systemd.services.k8s-registry-mirrors = {
       description = "Write containerd's registry hosts from the config";
       chalkos.kinds = [

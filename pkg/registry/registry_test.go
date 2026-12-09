@@ -30,13 +30,13 @@ func init() {
 
 // testRegistry is a registry and a client of each kind: "anyone" presents no certificate,
 // "admin" and "reader" client certificates of those roles, "node" the registry's own node
-// certificate, and "node admin" a certificate of the node CA whose Organization says admin.
+// certificate, and "node admin" a certificate of the node issuer whose Organization says admin.
 // "e2e" is a node with Basic credentials, as containerd sends a host's Registry's, and "basic"
 // is Basic credentials without a certificate.
 type testRegistry struct {
 	*registrytest.Registry
-	osCA    pki.CertKey
-	clients map[string]http.RoundTripper
+	clusterCA pki.CertKey
+	clients   map[string]http.RoundTripper
 }
 
 func startRegistry(t *testing.T) *testRegistry { return startWrapped(t, nil) }
@@ -45,29 +45,29 @@ func startRegistry(t *testing.T) *testRegistry { return startWrapped(t, nil) }
 func startWrapped(t *testing.T, wrap func(http.Handler) http.Handler) *testRegistry {
 	t.Helper()
 	now := time.Now()
-	osCA, err := pki.NewOSCA(now)
+	clusterCA, err := pki.NewClusterCA("lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := registrytest.Start(t, osCA, false, wrap)
-	r := &testRegistry{Registry: reg, osCA: osCA, clients: map[string]http.RoundTripper{"anyone": reg.Transport(t, nil)}}
+	reg := registrytest.Start(t, clusterCA, false, wrap)
+	r := &testRegistry{Registry: reg, clusterCA: clusterCA, clients: map[string]http.RoundTripper{"anyone": reg.Transport(t, nil)}}
 	for _, role := range []pki.Role{pki.RoleAdmin, pki.RoleReader} {
-		c, err := pki.IssueClient(osCA, "client-"+string(role), role, time.Hour, now)
+		c, err := pki.IssueClient(clusterCA, "client-"+string(role), role, time.Hour, now)
 		if err != nil {
 			t.Fatal(err)
 		}
 		r.clients[string(role)] = reg.Transport(t, &c)
 	}
-	node, err := pki.IssueNode(reg.NodeCA, pki.NodeNames{CommonName: "n1"}, now)
+	node, err := pki.IssueNode(reg.NodeIssuer, pki.NodeNames{CommonName: "n1"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.clients["node"] = reg.Transport(t, &node)
-	nodeAdmin, err := pki.IssueLeaf(reg.NodeCA, pki.Leaf{CommonName: "n2", Organization: []string{string(pki.RoleAdmin)}, Client: true}, now)
+	nodeAdmin, err := pki.IssueLeaf(reg.NodeIssuer, pki.Leaf{CommonName: "n2", Organization: []string{string(pki.RoleAdmin)}, Client: true}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeAdmin.Certificate += reg.NodeCA.Certificate
+	nodeAdmin.Certificate += reg.NodeIssuer.Certificate
 	r.clients["node admin"] = reg.Transport(t, &nodeAdmin)
 	return r
 }
@@ -121,7 +121,7 @@ func (r *testRegistry) do(t *testing.T, method, path, who string, out any) int {
 
 // TestRegistry serves the reads of a node's certificate, also with Basic credentials, which
 // containerd sends for a host's Registry, and of every client role, and the admin's writes and
-// deletes; a reader, a node's certificate, one of the node CA that claims the admin role, and a
+// deletes; a reader, a node's certificate, one of the node issuer that claims the admin role, and a
 // client without one cannot write. A client without a certificate reads nothing, Basic
 // credentials or not.
 func TestRegistry(t *testing.T) {
@@ -204,19 +204,19 @@ func TestRegistry(t *testing.T) {
 
 // TestRegistryRefusesRevoked checks that the registry refuses, by name, the certificates the
 // node's trust refuses, as chalkd does: an admin client issued before its cutoff pushes and pulls
-// nothing, nor does a node of a retired name, while the others go on; a list no OS CA signed
+// nothing, nor does a node of a retired name, while the others go on; a list no cluster CA signed
 // starts no registry.
 func TestRegistryRefusesRevoked(t *testing.T) {
 	now := time.Now()
-	osCA, err := pki.NewOSCA(now)
+	clusterCA, err := pki.NewClusterCA("lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	admin, err := pki.IssueClient(osCA, "alice", pki.RoleAdmin, time.Hour, now)
+	admin, err := pki.IssueClient(clusterCA, "alice", pki.RoleAdmin, time.Hour, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Issued under an OS CA made just now, the certificate's issue time is the CA's, before the
+	// Issued under a cluster CA made just now, the certificate's issue time is the CA's, before the
 	// cutoff.
 	cutoff := time.Now()
 	sign := func(ca pki.CertKey, version uint64, v any) *trustlists.SignedList {
@@ -236,16 +236,16 @@ func TestRegistryRefusesRevoked(t *testing.T) {
 			Retired:     sign(ca, 1, trustlists.Retired{Version: 1, Names: []string{"n1"}}),
 		}
 	}
-	reg := registrytest.StartTrusting(t, osCA, trust(osCA))
+	reg := registrytest.StartTrusting(t, clusterCA, trust(clusterCA))
 	clients := map[string]http.RoundTripper{"alice": reg.Transport(t, &admin)}
 	for _, name := range []string{"n1", "n2"} {
-		node, err := pki.IssueNode(reg.NodeCA, pki.NodeNames{CommonName: name}, now)
+		node, err := pki.IssueNode(reg.NodeIssuer, pki.NodeNames{CommonName: name}, now)
 		if err != nil {
 			t.Fatal(err)
 		}
 		clients[name] = reg.Transport(t, &node)
 	}
-	bob, err := pki.IssueClient(osCA, "bob", pki.RoleAdmin, time.Hour, now)
+	bob, err := pki.IssueClient(clusterCA, "bob", pki.RoleAdmin, time.Hour, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,17 +272,17 @@ func TestRegistryRefusesRevoked(t *testing.T) {
 		}
 	}
 
-	other, err := pki.NewOSCA(now)
+	other, err := pki.NewClusterCA("lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	node, err := pki.IssueNode(reg.NodeCA, pki.NodeNames{CommonName: "registry"}, now)
+	node, err := pki.IssueNode(reg.NodeIssuer, pki.NodeNames{CommonName: "registry"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := registrytest.Files(t, t.TempDir(), osCA, reg.NodeCA, node, trust(other))
-	if _, err := registry.New(context.Background(), c); err == nil || !strings.Contains(err.Error(), "the node's lists: revocations v2: the list's signature does not verify under any trusted OS CA") {
-		t.Errorf("a registry with lists of another OS CA: %v", err)
+	c := registrytest.Files(t, t.TempDir(), clusterCA, reg.NodeIssuer, node, trust(other))
+	if _, err := registry.New(context.Background(), c); err == nil || !strings.Contains(err.Error(), "the node's lists: revocations v2: the list's signature does not verify under any trusted cluster CA") {
+		t.Errorf("a registry with lists of another cluster CA: %v", err)
 	}
 }
 
@@ -357,11 +357,11 @@ func TestCollect(t *testing.T) {
 
 // TestRegistryOnIPv6 serves on ::1 with a node certificate for it.
 func TestRegistryOnIPv6(t *testing.T) {
-	osCA, err := pki.NewOSCA(time.Now())
+	clusterCA, err := pki.NewClusterCA("lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := registrytest.Start(t, osCA, true, nil)
+	reg := registrytest.Start(t, clusterCA, true, nil)
 	if !strings.HasPrefix(reg.Host, "[::1]:") {
 		t.Errorf("Host = %s, want [::1]:<port>", reg.Host)
 	}
@@ -369,7 +369,7 @@ func TestRegistryOnIPv6(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader, err := pki.IssueClient(osCA, "reader", pki.RoleReader, time.Hour, time.Now())
+	reader, err := pki.IssueClient(clusterCA, "reader", pki.RoleReader, time.Hour, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

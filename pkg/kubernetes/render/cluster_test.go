@@ -8,14 +8,14 @@ import (
 	"testing"
 
 	"github.com/chalkos-dev/chalkos/pkg/config"
-	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // input is the renderer's input of the homelab's node, its documents with their schema defaults,
 // as chalkd hands them to a renderer.
 func input(t *testing.T, node string) []byte {
 	t.Helper()
-	f, err := os.Open(schematest.Path(t, "test/fixtures/homelab/"+node+".yaml"))
+	f, err := os.Open("../../../test/fixtures/homelab/" + node + ".yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,11 @@ func input(t *testing.T, node string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := config.NewSet(docs, schematest.Load(t, "test/fixtures/schemas"))
+	schemas, err := schema.LoadSchemas("../../../test/fixtures/schemas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := config.NewSet(docs, schemas)
 	if err != nil {
 		t.Fatal(err)
 	}

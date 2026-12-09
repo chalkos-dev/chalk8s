@@ -34,7 +34,7 @@ const usage = `usage: chalkos-k8s-registry serve [--port PORT] [--socket SOCKET]
 
 serve serves the registry on PORT of every address of both families, 5000 unless given, over
 TLS with the node's certificate and key from the credentials directory, $CREDENTIALS_DIRECTORY
-unless given. It verifies client certificates against the OS CAs of the node's trust in
+unless given. It verifies client certificates against the cluster CAs of the node's trust in
 --trust, /run/chalkos/node unless given, refuses those its revocation list and retired names
 refuse, and keeps the images in DIR, /var/lib/k8s-registry unless given. With --socket it also
 serves reads without a certificate on the Unix socket SOCKET, which its group may connect to.
@@ -169,8 +169,8 @@ func run(ctx context.Context, l, local net.Listener, s *registry.Server) error {
 	return err
 }
 
-// get prints path of the registry whose socket is socket. The diagnostic that calls it sees
-// neither the node certificate nor the OS CA, and reads over the socket as a member of its group.
+// get prints path of the registry whose socket is socket. The diagnostic that calls it sees neither
+// the node certificate nor the cluster CA, and reads over the socket as a member of its group.
 func get(ctx context.Context, w io.Writer, socket, path string) error {
 	var d net.Dialer
 	client := &http.Client{

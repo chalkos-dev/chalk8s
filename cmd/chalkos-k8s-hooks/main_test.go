@@ -26,7 +26,7 @@ func TestConform(t *testing.T) {
 		Env:  []string{"CHALKOS_K8S_HOOKS_PROGRAM=1"},
 		Calls: []hooktest.Call{
 			{Hook: "check-delivery", Args: map[string]any{"apiVersion": "delivery.chalkos.dev/v1", "phase": "apply", "dryRun": false,
-				"config": nil, "running": nil, "materials": nil, "trust": map[string]any{"cluster": "", "replaced": false, "osCA": ""}, "nodeCertificate": false},
+				"config": nil, "running": nil, "materials": nil, "trust": map[string]any{"cluster": "", "replaced": false, "clusterCA": ""}, "nodeCertificate": false},
 				Want: "RESULT_OK"},
 			{Hook: "facts", Want: "RESULT_RETRY"},
 			{Hook: "node-health", Want: "RESULT_RETRY"},

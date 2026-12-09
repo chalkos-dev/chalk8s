@@ -1,5 +1,5 @@
-// Package registrytest serves pkg/registry on loopback for tests, with a node certificate of an
-// OS CA the test gives, as chalkd grants it, and the node's trust, as chalkd keeps it.
+// Package registrytest serves pkg/registry on loopback for tests, with a node certificate of a
+// cluster CA the test gives, as chalkd grants it, and the node's trust, as chalkd keeps it.
 package registrytest
 
 import (
@@ -26,8 +26,8 @@ type Registry struct {
 	*registry.Server
 	// Host is the registry's address and port, as image references name it.
 	Host string
-	// NodeCA issued the registry's node certificate.
-	NodeCA pki.CertKey
+	// NodeIssuer issued the registry's node certificate.
+	NodeIssuer pki.CertKey
 	// Trust is the directory of the node's trust, which a test may write again.
 	Trust string
 
@@ -36,37 +36,37 @@ type Registry struct {
 }
 
 // Start serves a registry until the test ends: on ::1 with ipv6, else on 127.0.0.1, with a node
-// certificate for both addresses and for ips from a node CA of osCA, as a node serving the cluster
-// registry at those endpoints has. wrap, when not nil, wraps the registry's handler, as a test
-// that breaks or holds some requests does.
-func Start(t testing.TB, osCA pki.CertKey, ipv6 bool, wrap func(http.Handler) http.Handler, ips ...net.IP) *Registry {
+// certificate for both addresses and for ips from a node issuer of clusterCA, as a node serving the
+// cluster registry at those endpoints has. wrap, when not nil, wraps the registry's handler, as a
+// test that breaks or holds some requests does.
+func Start(t testing.TB, clusterCA pki.CertKey, ipv6 bool, wrap func(http.Handler) http.Handler, ips ...net.IP) *Registry {
 	t.Helper()
-	return start(t, osCA, ipv6, wrap, trustlists.File{}, ips...)
+	return start(t, clusterCA, ipv6, wrap, trustlists.File{}, ips...)
 }
 
 // StartTrusting is Start on 127.0.0.1 with the lists of the node's trust, which refuse
 // certificates.
-func StartTrusting(t testing.TB, osCA pki.CertKey, lists trustlists.File) *Registry {
+func StartTrusting(t testing.TB, clusterCA pki.CertKey, lists trustlists.File) *Registry {
 	t.Helper()
-	return start(t, osCA, false, nil, lists)
+	return start(t, clusterCA, false, nil, lists)
 }
 
-func start(t testing.TB, osCA pki.CertKey, ipv6 bool, wrap func(http.Handler) http.Handler, lists trustlists.File, ips ...net.IP) *Registry {
+func start(t testing.TB, clusterCA pki.CertKey, ipv6 bool, wrap func(http.Handler) http.Handler, lists trustlists.File, ips ...net.IP) *Registry {
 	t.Helper()
 	now := time.Now()
-	nodeCA, err := pki.NewNodeCA(osCA, "lab", now)
+	nodeIssuer, err := pki.NewNodeIssuer(clusterCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	names := pki.NodeNames{CommonName: "registry", IPs: append([]net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback}, ips...)}
-	cert, err := pki.IssueNode(nodeCA, names, now)
+	cert, err := pki.IssueNode(nodeIssuer, names, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	c := Files(t, dir, osCA, nodeCA, cert, lists)
-	r := &Registry{NodeCA: nodeCA, Trust: c.Trust, roots: x509.NewCertPool()}
-	r.roots.AppendCertsFromPEM([]byte(osCA.Certificate))
+	c := Files(t, dir, clusterCA, nodeIssuer, cert, lists)
+	r := &Registry{NodeIssuer: nodeIssuer, Trust: c.Trust, roots: x509.NewCertPool()}
+	r.roots.AppendCertsFromPEM([]byte(clusterCA.Certificate))
 	if r.Server, err = registry.New(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
@@ -93,9 +93,9 @@ func start(t testing.TB, osCA pki.CertKey, ipv6 bool, wrap func(http.Handler) ht
 }
 
 // Files writes the node's credentials and trust below dir, as chalkd grants and keeps them for a
-// node of nodeCA with the certificate cert, and returns the registry's config of them, which
+// node of nodeIssuer with the certificate cert, and returns the registry's config of them, which
 // stores below dir too.
-func Files(t testing.TB, dir string, osCA, nodeCA, cert pki.CertKey, lists trustlists.File) registry.Config {
+func Files(t testing.TB, dir string, clusterCA, nodeIssuer, cert pki.CertKey, lists trustlists.File) registry.Config {
 	t.Helper()
 	c := registry.Config{Storage: filepath.Join(dir, "storage"), Credentials: filepath.Join(dir, "credentials"), Trust: filepath.Join(dir, "trust")}
 	if err := os.MkdirAll(c.Credentials, 0o700); err != nil {
@@ -106,14 +106,14 @@ func Files(t testing.TB, dir string, osCA, nodeCA, cert pki.CertKey, lists trust
 			t.Fatal(err)
 		}
 	}
-	lists.Cluster, lists.NodeCA = "lab", nodeCA.Certificate
-	if err := nodetrust.Write(c.Trust, osCA.Certificate, lists, cert.Certificate); err != nil {
+	lists.Cluster, lists.NodeIssuer = "lab", nodeIssuer.Certificate
+	if err := nodetrust.Write(c.Trust, clusterCA.Certificate, lists, cert.Certificate); err != nil {
 		t.Fatal(err)
 	}
 	return c
 }
 
-// Transport reaches the registry trusting the OS CA, presenting client when it is not nil.
+// Transport reaches the registry trusting the cluster CA, presenting client when it is not nil.
 func (r *Registry) Transport(t testing.TB, client *pki.CertKey) *http.Transport {
 	t.Helper()
 	config := &tls.Config{RootCAs: r.roots}

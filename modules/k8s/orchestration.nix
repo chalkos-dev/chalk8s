@@ -65,7 +65,7 @@ in
       vipHolder = cel "node.status.k8s.vip.holder";
     };
     holdNote = "cordoned";
-    messages.noCoordinator = "%s is drained through a control plane, but the cluster has none to ask; pass --fleet, or give a control plane's address with --address";
+    messages.noCoordinator = "%s is drained through a control plane, but the cluster has none to ask; pass --file, or give a control plane's address with --address";
     changes.apiServer = cel ''
       desired.config.documents.exists(d, d.kind == "Cluster")
         ? string(imageVersion(desired.config.documents.filter(d, d.kind == "Cluster")[0].spec.images.apiServer))

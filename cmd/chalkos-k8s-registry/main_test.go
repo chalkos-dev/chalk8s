@@ -24,20 +24,20 @@ import (
 // catalog the diagnostic prints on its socket, and ends without an error when its context ends.
 func TestRun(t *testing.T) {
 	now := time.Now()
-	osCA, err := pki.NewOSCA(now)
+	clusterCA, err := pki.NewClusterCA("lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, err := pki.NewNodeCA(osCA, "lab", now)
+	nodeIssuer, err := pki.NewNodeIssuer(clusterCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	node, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n1", IPs: []net.IP{net.IPv4(127, 0, 0, 1)}}, now)
+	node, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n1", IPs: []net.IP{net.IPv4(127, 0, 0, 1)}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	c := registrytest.Files(t, dir, osCA, nodeCA, node, trustlists.File{})
+	c := registrytest.Files(t, dir, clusterCA, nodeIssuer, node, trustlists.File{})
 	socket := filepath.Join(dir, "notify")
 	notify, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: socket, Net: "unixgram"})
 	if err != nil {
@@ -75,7 +75,7 @@ func TestRun(t *testing.T) {
 		t.Fatalf("the notification: %q, %v", buf[:n], err)
 	}
 	roots := x509.NewCertPool()
-	roots.AppendCertsFromPEM([]byte(osCA.Certificate))
+	roots.AppendCertsFromPEM([]byte(clusterCA.Certificate))
 	conn, err := tls.Dial("tcp", l.Addr().String(), &tls.Config{RootCAs: roots, NextProtos: []string{"h2"}})
 	if err != nil {
 		t.Fatalf("a handshake once ready: %v", err)

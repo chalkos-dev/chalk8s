@@ -136,20 +136,16 @@ func (k *KubernetesSecrets) validate(prefix string) error {
 }
 
 // Of reads a Kubernetes cluster's materials as the Kubernetes code reads them.
-func Of(s clustersecrets.Secrets, cluster string) (KubernetesSecrets, error) {
-	c, err := s.ClusterOf(cluster)
-	if err != nil {
-		return KubernetesSecrets{}, err
-	}
+func Of(s clustersecrets.Secrets) (KubernetesSecrets, error) {
 	// Each material is read as the nodes receive it: a rotation's next value is accepted in its
 	// accept phase.
 	get := func(name string) (*clustersecrets.Material, error) {
-		if m, ok := c.Materials[name]; !ok || m == nil {
-			return nil, fmt.Errorf("cluster %s holds no Kubernetes materials; generate them with chalkctl secrets sync --cluster %s", cluster, cluster)
+		if m, ok := s.Materials[name]; !ok || m == nil {
+			return nil, fmt.Errorf("cluster %s holds no Kubernetes materials; generate them with chalkctl secrets sync --cluster %s", s.Cluster, s.Cluster)
 		} else if m.Type != kubernetesMaterials[name] {
-			return nil, fmt.Errorf("clusters.%s.materials.%s is %s; Kubernetes reads it as %s", cluster, name, m.Type, kubernetesMaterials[name])
+			return nil, fmt.Errorf("materials.%s is %s; Kubernetes reads it as %s", name, m.Type, kubernetesMaterials[name])
 		}
-		m, err := c.Effective(name)
+		m, err := s.Effective(name)
 		return &m, err
 	}
 	var k KubernetesSecrets
@@ -176,13 +172,13 @@ func Of(s clustersecrets.Secrets, cluster string) (KubernetesSecrets, error) {
 		return KubernetesSecrets{}, err
 	}
 	if k.EncryptionKey, err = base64.StdEncoding.DecodeString(enc.Current.Key); err != nil {
-		return KubernetesSecrets{}, fmt.Errorf("clusters.%s.materials.%s: %w", cluster, materialEncryptionKey, err)
+		return KubernetesSecrets{}, fmt.Errorf("materials.%s: %w", materialEncryptionKey, err)
 	}
 	k.EncryptionKeyName = enc.Current.Name
 	for _, a := range enc.Accepted {
 		key, err := base64.StdEncoding.DecodeString(a.Key)
 		if err != nil {
-			return KubernetesSecrets{}, fmt.Errorf("clusters.%s.materials.%s: %w", cluster, materialEncryptionKey, err)
+			return KubernetesSecrets{}, fmt.Errorf("materials.%s: %w", materialEncryptionKey, err)
 		}
 		k.Accepted.EncryptionKeys = append(k.Accepted.EncryptionKeys, EncryptionKey{Name: a.Name, Key: key})
 	}

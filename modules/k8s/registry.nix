@@ -4,7 +4,7 @@
 # a user of its own, behind a firewall table that opens the port. The unit is ready once the port
 # listens, so the effects after its restart, the kubelet's among them, find it answering. chalkd
 # grants it the node's certificate and key, and it reads the node's trust from /run/chalkos/node
-# at each request: its port serves reads to a certificate of the OS CA, a node's or a client
+# at each request: its port serves reads to a certificate of the cluster CA, a node's or a client
 # file's, and writes to an admin's client file alone. Its socket serves reads to its group, as the
 # diagnostic k8s-registry lists its repositories. The hooks registry-catalog, registry-delete and
 # registry-gc reach the socket as members of its group, and the operations registry-list,
