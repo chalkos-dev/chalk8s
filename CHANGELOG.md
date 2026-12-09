@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.7.0...v0.8.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* the images need chalkos v0.26.0 clusters: secrets files of version 5 of one cluster each, and a Bootstrap CA in place of the OS CA.
+
+### Features
+
+* follow chalkos 0.26 and rotate without pauses ([#47](https://github.com/chalkos-dev/chalkos-k8s/issues/47)) ([108dd9e](https://github.com/chalkos-dev/chalkos-k8s/commit/108dd9efb9154584abe05a3410f1633a0a6798e4))
+
 ## [0.7.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.6.0...v0.7.0) (2026-12-07)
 
 
