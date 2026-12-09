@@ -846,9 +846,10 @@ skopeo checks every image against a trust policy and stops without one; the exam
 
 ```sh
 for ref in $(yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml); do
-  dir="images/containers/${ref%%@*}"
+  name="${ref%%@*}"    # registry/repository:tag
+  dir="images/containers/$name"
   rm -rf "$dir" && mkdir -p "$dir"
-  skopeo copy --policy policy.json --all --preserve-digests "docker://$ref" "dir:$dir"
+  skopeo copy --policy policy.json --all --preserve-digests "docker://${name%:*}@${ref#*@}" "dir:$dir"
 done
 ```
 
