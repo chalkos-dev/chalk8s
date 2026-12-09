@@ -75,24 +75,6 @@
       depNameTemplate: 'Mic92/hestia',
       datasourceTemplate: 'github-releases',
     },
-    {
-      // The chalkos-controller release the guides install: the chart's version, the install.yaml
-      // asset's tag and the example classes' tag, a match string per form, all moved together.
-      customType: 'regex',
-      description: 'The chalkos-controller release of the guides',
-      managerFilePatterns: ['/^docs/.+\\.md$/'],
-      matchStrings: [
-        'charts/chalkos-controller \\\\\\n\\s+--version (?<currentValue>\\d+\\.\\d+\\.\\d+)',
-        'charts/chalkos-controller:(?<currentValue>\\d+\\.\\d+\\.\\d+)',
-        'chalkos-controller/releases/download/v(?<currentValue>\\d+\\.\\d+\\.\\d+)/',
-        'chalkos-controller//examples/classes\\?ref=v(?<currentValue>\\d+\\.\\d+\\.\\d+)',
-      ],
-      depNameTemplate: 'chalkos-controller',
-      packageNameTemplate: 'chalkos-dev/chalkos-controller',
-      datasourceTemplate: 'github-releases',
-      extractVersionTemplate: '^v(?<version>\\d+\\.\\d+\\.\\d+)$',
-      versioningTemplate: 'semver',
-    },
   ],
   packageRules: [
     {
@@ -120,7 +102,7 @@
     {
       // Actions' patch and minor releases and digests in one pull request, merged once CI passes.
       matchManagers: ['github-actions', 'custom.regex'],
-      matchDepNames: ['!kubernetes-*', '!chalkos-controller'],
+      matchDepNames: ['!kubernetes-*'],
       matchUpdateTypes: ['minor', 'patch', 'digest', 'pin', 'pinDigest'],
       groupName: 'the GitHub Actions',
       groupSlug: 'github-actions',
@@ -193,15 +175,6 @@
       commitMessageTopic: 'the newest Kubernetes minor',
       dependencyDashboardApproval: true,
       automerge: false,
-    },
-    {
-      // The guides' controller release in a pull request of its own. docs, not deps: the guides
-      // are not what chalkos-k8s ships, so the update does not release chalkos-k8s.
-      matchDepNames: ['chalkos-controller'],
-      groupName: 'the chalkos-controller release of the guides',
-      groupSlug: 'chalkos-controller',
-      semanticCommitType: 'docs',
-      semanticCommitScope: 'guides',
     },
     {
       matchUpdateTypes: ['major'],
