@@ -1,6 +1,6 @@
 # BIRD BGP extension
 
-This example accompanies [Write a BGP extension](../../docs/guides/bgp-extension.md).
+This example accompanies [Write a BGP extension](https://k8s.chalkos.dev/guides/bgp-extension/).
 It builds a chalkos-k8s node image, `node-bird-metal`, that leaves out chalkos-k8s's FRR
 (`chalkos.k8s.bgp.enable = false`) and adds BIRD with chalkos's extension API: the
 `Speaker` and `Peer` config kinds, an output that renders and checks `bird.conf`, an
