@@ -29,12 +29,12 @@ puts them in the order of the work and links to them where the details matter.
 You need:
 
 - a chalkos-k8s checkout and the homelab example in a git repository of its own beside it, with
-  the flake's shell, as [Prepare the files](home-lab.md#prepare-the-files) and
-  [Get the tools](home-lab.md#get-the-tools) of the home lab set them up. Run every command of
+  the flake's shell, as [Prepare the files](../guides/home-lab.md#prepare-the-files) and
+  [Get the tools](../guides/home-lab.md#get-the-tools) of the home lab set them up. Run every command of
   this page in that shell, in the homelab's repository;
 - some Nix: NixOS modules, options and `let` bindings;
 - for the last part, a node of the home lab, which [Try it on a node](#try-it-on-a-node) moves to
-  `node-bird-metal`. [Build a home lab](home-lab.md) installs up to three, as VMs or on
+  `node-bird-metal`. [Build a home lab](../guides/home-lab.md) installs up to three, as VMs or on
   machines. The extension needs a BGP neighbour on an IPv6 network, which the
   [quick start](../get-started/quick-start.md)'s lab lacks, so that lab can run the steps up to the
   node but not the sessions.

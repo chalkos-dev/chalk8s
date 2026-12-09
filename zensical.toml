@@ -37,7 +37,7 @@ nav = [
     { "Troubleshoot" = "k8s/troubleshooting.md" },
   ] },
   { "Extend" = [
-    { "BGP extension" = "guides/bgp-extension.md" },
+    { "BGP extension" = "extend/bgp-extension.md" },
   ] },
   { "How it works" = [
     { "Overview" = "how-it-works/overview.md" },

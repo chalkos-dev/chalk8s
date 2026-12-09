@@ -686,4 +686,4 @@ lists the common causes.
 - [Announce addresses with BGP](../k8s/bgp.md) covers the nodes' BGP speaker.
 - [chalkos-router](https://router.chalkos.dev/) covers the router's firewall, BGP, NAT64, time
   server and WireGuard.
-- [Write a BGP extension](bgp-extension.md) writes a BGP speaker of your own for the lab's nodes.
+- [Write a BGP extension](../extend/bgp-extension.md) writes a BGP speaker of your own for the lab's nodes.

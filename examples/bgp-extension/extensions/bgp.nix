@@ -1,5 +1,5 @@
 # BGP sessions with bird, in place of chalkos-k8s's FRR, built with chalkos's extension API: the
-# running example of docs/guides/bgp-extension.md. The Speaker kind holds the node's own side of
+# running example of docs/extend/bgp-extension.md. The Speaker kind holds the node's own side of
 # its sessions and the Peer kind its neighbours. The validator bgp-peers refuses an interface the
 # node does not configure, the output bird-conf renders bird's config from them, bird reloads when
 # that config changes, and the diagnostic bird-protocols shows bird's sessions. bird announces the
@@ -206,7 +206,7 @@ in
       };
       # --8<-- [end:tests]
       # A Peer keeps its AS number: the change rule of the field asn refuses a new one, with the
-      # refusal docs/guides/bgp-extension.md shows.
+      # refusal docs/extend/bgp-extension.md shows.
       bgp-new-asn = {
         before = ./bgp-examples/fabric.yaml;
         config = ./tests/new-asn.yaml;
@@ -220,7 +220,7 @@ in
         ];
       };
     }
-    # The refusal docs/guides/bgp-extension.md shows.
+    # The refusal docs/extend/bgp-extension.md shows.
     // validatorTest "unconfigured-peer-interface" [
       {
         kind = "Peer";

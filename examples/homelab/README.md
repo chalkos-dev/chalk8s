@@ -31,4 +31,4 @@ The secrets in `router/secrets.yaml` and `bgp/secrets.yaml` are public example v
 before you use the files, as the guide describes.
 
 The [BGP extension example](../bgp-extension/) accompanies the separate guide
-[Write a BGP extension](https://k8s.chalkos.dev/guides/bgp-extension/), which builds on this lab.
+[Write a BGP extension](https://k8s.chalkos.dev/extend/bgp-extension/), which builds on this lab.
