@@ -147,7 +147,7 @@ Run every later command in `homelab`. The example's files explain themselves in 
 | `router/secrets.yaml` | The router's WireGuard key and BGP password. |
 | `cluster/cluster.yaml` | The Kubernetes cluster that all three nodes share, with the container images it runs. |
 | `cluster/endpoints.yaml` | The Endpoint of the API server, whose address is the VIP. |
-| `cluster/air-gapped.yaml` | The nodes' cluster registry and time server in the lab without internet access, an optional variant near the end of this tutorial. |
+| `cluster/air-gapped.yaml` | The nodes' cluster registry and time server in the lab without internet access, which [Run the home lab without internet access](home-lab-air-gap.md) switches to. |
 | `bgp/fabric.yaml`, `bgp/secrets.yaml` | The nodes' ports, their BGP sessions with the router, and the password. |
 | `nodes/node1.yaml` to `nodes/node3.yaml` | Each node's ports, disk, address and BGP speaker. |
 | `vm.sh` | Creates and runs the VMs; `./vm.sh help` lists its commands. |
@@ -792,176 +792,6 @@ The VMs keep running until you stop them. `./vm.sh shutdown <vm>` shuts one down
 lab: the VMs with their disks, firmware variables and TPMs, and both networks. The files and the
 secrets stay. To build the lab again, start at [Create the VMs](#create-the-vms).
 
-## Run the lab without internet access (optional)
-
-The example holds a variant that cuts the fabric off the internet. Two lines of `chalkos.yaml`,
-each marked `AIR GAP`, switch to it:
-
-```yaml title="chalkos.yaml"
-  files:
-    - router/router.yaml
-    - router/secrets.yaml
-    # AIR GAP: the NAT64 to the IPv4 internet; in when connected, commented out when air-gapped.
-    - router/nat64.yaml
----
-  files:
-    # The cluster's files by name: a glob would take cluster/air-gapped.yaml in too.
-    - cluster/cluster.yaml
-    - cluster/endpoints.yaml
-    - bgp/fabric.yaml
-    - bgp/secrets.yaml
-    # AIR GAP: the cluster registry and the router's time; commented out when connected, in when
-    # air-gapped.
-    # - cluster/air-gapped.yaml
-```
-
-Without `router/nat64.yaml`, the router drops its NAT64. `cluster/air-gapped.yaml` holds a
-`ClusterRegistry`, which serves the container images from the control planes at their node
-addresses on port 5000, and a `TimeSync` that makes the router's time server,
-`fdc8:a1b2:c3d4:1::1`, the nodes' time server. The images and the installer stay the same: the
-variant changes only the config. [Build an air-gapped cluster](air-gapped.md) explains the steps
-on a cluster of its own.
-
-The nodes then pull every container image from the cluster registry, so the registry must hold
-each image before a node needs it. The workstation keeps its own internet access: it pulls the
-images from their registries once, and pushes them through the tunnel to each control plane. You
-can switch a running lab, or install the lab air-gapped from the start; both pull and push the
-images the same way.
-
-### Pull the container images
-
-The cluster runs the eight images of the `images` block of the `Cluster` document in
-`cluster/cluster.yaml`, each pinned by its digest:
-
-```yaml title="cluster/cluster.yaml"
---8<-- "examples/homelab/cluster/cluster.yaml:images"
-```
-
-They are the API server, the controller-manager, the scheduler, kube-proxy, etcd, CoreDNS and the
-pod sandbox from `registry.k8s.io`, and flannel from `ghcr.io`. The k8s flavor runs no other
-container image: FRR and the cluster registry run from the nodes' image. Pull each image into a
-directory of its own below `images/containers/`, which the example's `.gitignore` keeps out of git.
-skopeo checks every image against a trust policy and stops without one; the example's
-`policy.json` accepts any image, as the digests in `cluster/cluster.yaml` pin them already:
-
-```sh
-for ref in $(yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml); do
-  name="${ref%%@*}"    # registry/repository:tag
-  dir="images/containers/$name"
-  rm -rf "$dir" && mkdir -p "$dir"
-  skopeo copy --policy policy.json --all --preserve-digests "docker://${name%:*}@${ref#*@}" "dir:$dir"
-done
-```
-
-`${ref%%@*}` is the reference without its digest, such as
-`registry.k8s.io/kube-apiserver:v1.37.3`. skopeo's `dir:` transport keeps the manifest list as the
-registry serves it, with every platform, so the digest stays the one `cluster/cluster.yaml` pins.
-An OCI layout does not serve here, as
-[Prepare on a connected machine](air-gapped.md#prepare-on-a-connected-machine) explains. Pull the
-images of your workloads the same way.
-
-### Push the images to the cluster registry
-
-Each control plane serves the registry from its first boot with `cluster/air-gapped.yaml`, before
-the cluster comes up. The registry accepts pushes only from a client certificate of the admin role;
-your operator client file reads it but does not push. skopeo takes no IPv6 address in an image
-reference, so first give the workstation the nodes' names. Each node's certificate names the node,
-so skopeo verifies the registry at `node1:5000` as it would at the address:
-
-```sh
-sudo tee -a /etc/hosts <<'EOF'
-fdc8:a1b2:c3d4:ff::11 node1
-fdc8:a1b2:c3d4:ff::12 node2
-fdc8:a1b2:c3d4:ff::13 node3
-EOF
-```
-
-Issue an admin client file for eight hours and split it into the three files skopeo reads from a
-directory, as [Push the images](../k8s/cluster-registry.md#push-the-images)
-explains. Then push every image to each control plane, below its host's name:
-
-```sh
-chalkctl client new -c lab --name push --role admin --ttl 8h --out admin.json
-mkdir -p registry-certs
-jq -r .certificate admin.json >registry-certs/client.cert
-jq -r .key admin.json >registry-certs/client.key
-jq -r .clusterCA admin.json >registry-certs/ca.crt
-for ref in $(yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml); do
-  for node in node1 node2 node3; do
-    skopeo copy --policy policy.json --all --preserve-digests --dest-cert-dir registry-certs \
-      "dir:images/containers/${ref%%@*}" "docker://$node:5000/${ref%%@*}"
-  done
-done
-```
-
-The example's `.gitignore` keeps `admin.json` and `registry-certs/` out of git. Nothing copies
-images between the control planes, so each image goes to each of them. Check that every control
-plane holds every image:
-
-```sh
-chalkctl k8s registry-list -c lab
-```
-
-Every image shows once for each of node1, node2 and node3; push again to a node whose rows lack an
-image. When you change an image in `cluster/cluster.yaml` later, pull and push the new one before
-you deliver the file.
-
-### Switch a running lab
-
-Deliver the nodes' config first, while the NAT64 still runs: uncomment
-`- cluster/air-gapped.yaml` in the `Cluster` `lab`, then check the files and deliver them:
-
-```sh
-chalkctl validate -c lab
-chalkctl config apply -c lab
-```
-
-Each control plane starts the cluster registry on port 5000, and containerd on every node looks
-there first for the images of `docker.io`, `ghcr.io` and `registry.k8s.io`. Until the registry holds
-an image, containerd still pulls it from its host through the NAT64.
-[Pull](#pull-the-container-images) and [push](#push-the-images-to-the-cluster-registry) the
-images, then comment out `- router/nat64.yaml` in the `Cluster` `edge` and deliver the router's
-config, which removes the NAT64:
-
-```sh
-chalkctl config apply router -c edge --try 5m
-```
-
-### Install the lab air-gapped
-
-Switch both lines before you install the router, and install the router and the nodes as the guide
-describes. The router's section of `chalkctl status router` then lists no NAT64. Stop before
-[Bring the cluster up](#bring-the-cluster-up): each control plane serves the cluster registry from
-its first boot, but the registry holds no images yet. [Pull](#pull-the-container-images) and
-[push](#push-the-images-to-the-cluster-registry) the images, check them with
-`chalkctl k8s registry-list -c lab`, then bring the cluster up:
-
-```sh
-chalkctl config apply -c lab
-```
-
-The control planes pull their images from the cluster registry. The checks of the NAT64 with
-`dns-query` and `tcp-connect` in [Bring the cluster up](#bring-the-cluster-up) do not apply: the
-resolver still answers, but no connection leaves the fabric.
-
-### Check the air gap
-
-The fabric reaches no internet from now on. The `time:` line of `chalkctl status node1 -c lab`
-names `fdc8:a1b2:c3d4:1::1` as the server the clock follows. A pod whose image is not in the
-registry fails to pull it. DNS queries still leave through the router's resolver, so the variant
-is no strict air gap.
-
-To connect the lab again, switch both lines back and deliver the config to the router and then to
-the nodes:
-
-```sh
-chalkctl config apply router -c edge --try 5m
-chalkctl config apply -c lab
-```
-
-The nodes stop the cluster registry and take their default time servers again; the registry's
-images stay on the control planes' disks.
-
 ## Troubleshooting
 
 ### A VM does not boot the installer
@@ -1061,6 +891,6 @@ lists the common causes.
   and how to replace a control plane.
 - [Announce addresses with BGP](../k8s/bgp.md) covers the nodes' BGP speaker: its peers, the
   default route, its diagnostics and the deliveries it refuses.
-- [Serve images from the cluster registry](../k8s/cluster-registry.md) covers the
-  registry's endpoints, its disk and the `chalkctl k8s registry-*` operations.
+- [Run the home lab without internet access](home-lab-air-gap.md) cuts the fabric off the
+  internet and serves the container images from the cluster registry.
 - [Write a BGP extension](bgp-extension.md) writes a BGP speaker of your own for the lab's nodes.

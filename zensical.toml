@@ -16,6 +16,7 @@ nav = [
   ] },
   { "Guides" = [
     { "Home lab" = "guides/home-lab.md" },
+    { "Home lab without internet" = "guides/home-lab-air-gap.md" },
     { "Real machines" = "guides/cluster-on-machines.md" },
     { "Air-gapped cluster" = "guides/air-gapped.md" },
     { "KubeVirt" = "guides/kubevirt.md" },

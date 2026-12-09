@@ -11,7 +11,8 @@ each node whose address the `ClusterRegistry` document lists, and containerd on 
 there first for the images of the hosts the document mirrors. This page writes the document, copies
 the cluster's images with skopeo, pushes them with an admin client file, and lists, deletes and
 collects them with the operations `chalkctl k8s registry-list`, `registry-delete` and
-`registry-gc`. [Build an air-gapped cluster](../guides/air-gapped.md) uses these steps.
+`registry-gc`. The guides [Build an air-gapped cluster](../guides/air-gapped.md) and
+[Run the home lab without internet access](../guides/home-lab-air-gap.md) use these steps.
 
 A cluster that reaches the registries, or a mirror on its network that holds every image, needs no
 cluster registry; the `Mirror` and `Registry` documents cover those.
