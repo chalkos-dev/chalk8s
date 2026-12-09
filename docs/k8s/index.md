@@ -14,10 +14,12 @@ install its nodes, because a few of its settings are fixed once it runs.
 ## Read in this order
 
 1. [Plan a cluster](plan.md) fixes the settings that cannot change later.
-2. [Bring up a cluster](bootstrap.md) bootstraps the first control plane and
-   joins the other nodes with `chalkctl config apply`.
-3. [Run a highly available control plane](ha-control-plane.md) adds the other control planes.
-4. [Upgrade Kubernetes](upgrade-kubernetes.md) moves the cluster to a newer release.
+2. [Configure Kubernetes](configure.md) writes the cluster's and each node's documents.
+3. [Bring up a cluster](bootstrap.md) bootstraps the first control plane and joins the other
+   nodes with `chalkctl config apply`.
+4. [Get kubeconfigs](kubeconfig.md) gives you and others access to the Kubernetes API.
+5. [Run a highly available control plane](ha-control-plane.md) adds the other control planes.
+6. [Upgrade Kubernetes](upgrade-kubernetes.md) moves the cluster to a newer release.
 
 ## Set up
 
@@ -33,17 +35,29 @@ that need kernel modules or programs of the host.
 
     Decide the control planes, the cluster endpoint, the address families and scheduling before installing a cluster
 
--   __[Bring up a cluster](bootstrap.md)__
-
-    ---
-
-    Bootstrap the first control plane, join the other nodes and issue kubeconfigs for the Kubernetes API
-
 -   __[Configure Kubernetes](configure.md)__
 
     ---
 
     Set the cluster's settings, each node's labels, taints and flags, the pod network and your own add-ons
+
+-   __[Install with Secure Boot](secure-boot.md)__
+
+    ---
+
+    Sign the image and the installer with your own keys and enrol the keys on each machine
+
+-   __[Bring up a cluster](bootstrap.md)__
+
+    ---
+
+    Bootstrap the first control plane and join the other nodes with one chalkctl config apply
+
+-   __[Get kubeconfigs](kubeconfig.md)__
+
+    ---
+
+    Write admin kubeconfigs, give people their own, and keep them current through a CA rotation
 
 -   __[Run a highly available control plane](ha-control-plane.md)__
 
@@ -51,17 +65,17 @@ that need kernel modules or programs of the host.
 
     Run three control planes behind a VIP, and add, replace or remove one while etcd keeps its quorum
 
--   __[Serve images from the cluster registry](cluster-registry.md)__
-
-    ---
-
-    Serve container images from the control planes to a cluster that cannot reach their registries
-
 -   __[Announce addresses with BGP](bgp.md)__
 
     ---
 
     Announce a node's addresses and the routed VIP with the flavor's BGP speaker
+
+-   __[Serve images from the cluster registry](cluster-registry.md)__
+
+    ---
+
+    Copy the cluster's images with skopeo and serve them from the control planes to a cluster that cannot reach their registries
 
 -   __[Storage and GPU workloads](storage-and-gpu.md)__
 
