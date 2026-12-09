@@ -6,8 +6,8 @@
   # packages of FRR's config and status serve the BGP of chalkos-k8s, on the same chalkos.
   # go.mod requires the same versions once a package of chalkos-k8s imports them; they move
   # together.
-  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.26.0";
-  inputs.chalkos-router.url = "github:chalkos-dev/chalkos-router/v0.9.0";
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.27.0";
+  inputs.chalkos-router.url = "github:chalkos-dev/chalkos-router/v0.10.0";
   inputs.chalkos-router.inputs.chalkos.follows = "chalkos";
   inputs.nixpkgs.follows = "chalkos/nixpkgs";
 
@@ -199,7 +199,7 @@
             chalkos
             chalkos-k8s
             ;
-          # The newest minor's KVM image, with the test secrets' cluster CA as its Bootstrap CA,
+          # The newest minor's KVM image, with the test secrets' cluster CAs as its Bootstrap CA,
           # which the e2e tests install the nodes with.
           image =
             (chalkos.lib.mkImages {
@@ -207,8 +207,8 @@
               revision = self.rev or self.dirtyRev or null;
               images = builtins.filter (i: i.name == imageName newest "kvm") imageList;
             }).${imageName newest "kvm"};
-          # chalkos-router's router image with the same Bootstrap CA, which TestKubernetesBGP peers
-          # with.
+          # chalkos-router's router image with the same Bootstrap CA, whose bundle holds the CA of
+          # the cluster net, of the router that TestKubernetesBGP peers with.
           routerImage =
             (chalkos.lib.mkImages {
               bootstrapCA = ./test/fixtures/secrets/bootstrap-ca.pem;

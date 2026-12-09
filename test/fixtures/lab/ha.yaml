@@ -8,6 +8,9 @@ spec:
   flavor: k8s
   images:
     k8s-kvm: {source: {directory: images/k8s-kvm}}
+  # labtest.Setup links the test secrets, CHALKLAB_SECRETS, there, and the test writes a copy in
+  # its place; chalklab installs the cluster's nodes with it.
+  secrets: {file: {path: secrets.json}}
   files: [cluster/registries.yaml, cluster/time.yaml, ha/k8s.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1

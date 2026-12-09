@@ -181,10 +181,11 @@ that the image refuses.
 ## Create the lab
 
 [`chalklab create`](https://chalkos.dev/reference/cli/chalklab_create/) starts both virtual
-machines and installs each node. In chalkos-k8s's end-to-end test it printed:
+machines and installs each node with the secrets file the Cluster names in `spec.secrets.file`,
+`lab.json`. In chalkos-k8s's end-to-end test it printed:
 
 ```console
-$ chalklab create --secrets=lab.json
+$ chalklab create
 creating the lab's Secure Boot keys in /home/alice/.local/state/chalklab/lab/keys
 copying the image of cp1 from /home/alice/lab/images/k8s-kvm
 copying the image of w1 from /home/alice/lab/images/k8s-kvm
@@ -447,11 +448,11 @@ reads another cluster:
 unset KUBECONFIG CHALKOSCONFIG CHALKOSFILE
 ```
 
-The files and the image stay, so `chalklab create --secrets=lab.json` makes the same virtual
-machines again. The secrets file still records the cluster `lab` as initialized, with the ID of the
-etcd cluster that was just removed, and chalkctl never bootstraps an initialized cluster again. To
-bring a new cluster up in the lab, start from a copy of `lab.json` taken before the first
-bring-up, or run the tutorial again in a new directory.
+The files and the image stay, so `chalklab create` makes the same virtual machines again. The
+secrets file still records the cluster `lab` as initialized, with the ID of the etcd cluster that
+was just removed, and chalkctl never bootstraps an initialized cluster again. To bring a new
+cluster up in the lab, start from a copy of `lab.json` taken before the first bring-up, or run the
+tutorial again in a new directory.
 
 ## Fix a lab that does not start
 

@@ -28,16 +28,16 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1796817674,
-        "narHash": "sha256-XiEaECyLszQMJg36ee09Xx2wfATgOVCApXhoBhjltRU=",
+        "lastModified": 1796820900,
+        "narHash": "sha256-023N/J5wFnYUVQY/2m0RQdGnDHctEX7T6FmeVfh2ygM=",
         "owner": "chalkos-dev",
         "repo": "chalkos",
-        "rev": "8e62a3fd935261b48038b68327a40e62f83615bf",
+        "rev": "5b89f89888be434ea921c356b50f517f83bf027f",
         "type": "github"
       },
       "original": {
         "owner": "chalkos-dev",
-        "ref": "v0.26.0",
+        "ref": "v0.27.0",
         "repo": "chalkos",
         "type": "github"
       }
@@ -54,16 +54,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1796817927,
-        "narHash": "sha256-ziJlK6PbPlQfXMZaVCLPcJVlqGrH91kwMah7+Fc6LxI=",
+        "lastModified": 1796822900,
+        "narHash": "sha256-IQiABz75Umhkj7Xp1BE70w2xK2oebX0ApGzUx3qMnLg=",
         "owner": "chalkos-dev",
         "repo": "chalkos-router",
-        "rev": "59dcce39bc071bbec00231c50ec2e165380bf8a2",
+        "rev": "af36bc78210a8b3e1cca36ac24e2edb6775b02a6",
         "type": "github"
       },
       "original": {
         "owner": "chalkos-dev",
-        "ref": "v0.9.0",
+        "ref": "v0.10.0",
         "repo": "chalkos-router",
         "type": "github"
       }

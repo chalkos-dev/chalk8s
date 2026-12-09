@@ -1,5 +1,6 @@
-# The nodes of TestKubernetesBGP: k1, a k8s node in no Kubernetes cluster yet, peers with r1, a
-# chalkos-router router, on the lab's switch.
+# The nodes of TestKubernetesBGP: k1, a k8s node of the cluster lab in no Kubernetes cluster yet,
+# peers with r1, a chalkos-router router of the cluster net, on the lab's switch. Each cluster has
+# its own secrets file.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}
@@ -7,6 +8,9 @@ spec:
   flavor: k8s
   images:
     k8s-kvm: {source: {directory: images/k8s-kvm}}
+  # labtest.Setup links the test secrets, CHALKLAB_SECRETS, there, and the test writes a copy in
+  # its place; chalklab installs the cluster's nodes with it.
+  secrets: {file: {path: secrets.json}}
   files: [cluster/time.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -25,6 +29,8 @@ spec:
   flavor: router
   images:
     router-kvm: {source: {directory: images/router-kvm}}
+  # The test writes a copy of CHALKLAB_NET_SECRETS, test/fixtures/secrets/net.json, there.
+  secrets: {file: {path: net.json}}
   files: [cluster/time.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1

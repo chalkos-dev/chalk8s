@@ -65,7 +65,7 @@ func startHA(t *testing.T) *haCluster {
 	t.Helper()
 	labtest.RequireEnv(t, "CHALKLAB_CHALKLAB", "CHALKLAB_CHALKCTL", "CHALKLAB_SECRETS", "CHALKLAB_FIXTURES", "CHALKOS_K8S_IMAGE_DIR", "CHALKLAB_K8S_IMAGES")
 	dir := labtest.VMDir(t)
-	writableSecrets(t, dir, filepath.Join(fixtures, "ha.yaml"), clusterName)
+	labSecrets(t, filepath.Join(fixtures, "ha.yaml"))
 	forward := registryGuest + "=" + startRegistry(t)
 	labtest.StartNTP(t)
 	l := labtest.StartLab(t, dir, haLab, filepath.Join(fixtures, "ha-lab.yaml"), "--guest-forward", forward)

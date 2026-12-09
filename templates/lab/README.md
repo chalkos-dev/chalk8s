@@ -13,8 +13,9 @@ The files:
 - `flake.nix` pins chalkos-k8s, whose chalkos provides the tools, and builds the image the nodes
   run, `k8s-kvm`, with `chalkos.lib.mkImages` and `chalkos-k8s.nixosModules.k8s`.
 - `chalkos.yaml` holds the cluster files: the cluster `lab` of the flavor `k8s` with its image and
-  secrets file, and its nodes with their addresses and config files. chalkctl reads the secrets
-  file the Cluster names, so its commands need no `--secrets`.
+  secrets file, and its nodes with their addresses and config files. chalkctl and chalklab read
+  the secrets file the Cluster names, so `chalkctl secrets sync` and `chalklab create` need no
+  `--secrets`.
 - `cluster/` holds the config every node gets, `nodes/` each node's own.
 - `chalklab.yaml` names the nodes chalklab runs, the MAC address of each and the port it forwards to
   cp1's API server.
@@ -37,7 +38,7 @@ chalkctl secrets sync --cluster lab
 git add . && git commit -m "A chalkos-k8s lab"
 # Check the nodes' config against the image, start the VMs and install the nodes.
 chalkctl validate
-chalklab create --secrets=lab.json
+chalklab create
 ```
 
 `chalklab create` prints the commands that follow, which export the lab's client file as
