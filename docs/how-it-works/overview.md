@@ -160,7 +160,7 @@ of another type than the `Node` document gives the node, and a worker's kubelet 
 another node. While the agent adds the node's etcd member, it answers `RETRY`, so the delivery
 waits rather than restarting the agent in the middle of the join.
 
-## Six kinds of document describe the cluster
+## Seven kinds of document describe the cluster
 
 Everything but what the image fixes is config, in documents of the group `k8s.chalkos.dev`:
 

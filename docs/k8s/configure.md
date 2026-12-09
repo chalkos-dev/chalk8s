@@ -277,10 +277,6 @@ kubectl taint node w1 dedicated=storage:NoSchedule-
 
 A reinstall registers the node again with the labels and taints of its `Node` document.
 
-`providerID` sets the provider ID the node registers with, such as `kubevirt://w1`, by which
-Cluster API links a Machine to its node; like the labels, it is fixed once the node holds
-Kubernetes materials.
-
 The `Node` document also holds the node's own address settings, `nodeIP`, and on a control plane
 the interface it holds the VIP on, `vip.interface`. [Kubernetes networking](../how-it-works/networking.md)
 explains both.

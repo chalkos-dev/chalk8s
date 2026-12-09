@@ -180,7 +180,7 @@ in
           providerID = chalkosLib.mkOption {
             type = types.nullOr types.nonEmptyStr;
             default = null;
-            description = "Provider ID the node registers with, such as kubevirt://w1, by which Cluster API finds the node of a Machine; null registers the node without one. It holds no whitespace, quotes, control characters or backslashes, as it is one of the kubelet's arguments. It is fixed once the node holds Kubernetes materials.";
+            description = "Provider ID the node registers with, such as kubevirt://w1, which the kubelet sets as the Node object's spec.providerID; null registers the node without one. It holds no whitespace, quotes, control characters or backslashes, as it is one of the kubelet's arguments. It is fixed once the node holds Kubernetes materials.";
             rules = [
               (registered {
                 description = "The node keeps its provider ID once it holds Kubernetes materials.";

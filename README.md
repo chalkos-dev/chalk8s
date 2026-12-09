@@ -1,9 +1,9 @@
 # chalkos-k8s
 
-chalkos-k8s is the Kubernetes flavor of [chalkos](https://github.com/chalkos-dev/chalkos): a network
-OS built from NixOS modules, configured through chalkd's API. It runs on a stock chalkd and the
-stock modules of chalkos, as an out-of-tree flavor. Its kinds are in the API group
-`k8s.chalkos.dev/v1alpha1`, and its images carry the flavor `k8s`. Its documentation is at
+chalkos-k8s is the Kubernetes flavor of [chalkos](https://chalkos.dev/), which builds API-driven,
+immutable Linux distributions from NixOS modules. It runs on a stock chalkd and the stock modules of
+chalkos, as an out-of-tree flavor. Its kinds are in the API group `k8s.chalkos.dev/v1alpha1`, and
+its images carry the flavor `k8s`. Its documentation is at
 [k8s.chalkos.dev](https://k8s.chalkos.dev/), built from `docs/` with `nix build .#docs`.
 
 ## What the flavor holds
@@ -23,8 +23,8 @@ stock modules of chalkos, as an out-of-tree flavor. Its kinds are in the API gro
 - The rollout: upgrades, reboots and deliveries through the descriptor, control planes first behind etcd's quorum, drain and uncordon, the VIP handed to another control plane before its holder reboots, the plan of an API server change under the version skew policy, with `--set k8s.allowDowngrade=true` to undo an upgrade some control planes have not reached, and the cluster's health
 - Removal and revocation: `chalkctl node remove` drains a node through a control plane, and a control plane leaves etcd, before its name is retired; a retired name is refused by the API server's admission policy and its Node deleted, and the status lists the retired names
 - Rotations: `chalkctl rotate lab/cas`, `lab/serviceAccountKey` and `lab/encryptionKey`, the control planes in turn, with the kubelets' serving certificates, the add-ons' restart and the encrypted objects' rewrite
-- The cluster registry: the kind `ClusterRegistry` of `chalkos.k8s.registry`, `chalkos-k8s-registry` in `k8s-registry.service` on the nodes its endpoints name, the output `k8s-registry`, the diagnostic `k8s-registry`, and the registry mirrors that pull from it first; `chalkctl k8s registry-list`, `registry-delete` and `registry-gc`, and pushing with skopeo and an admin client file, as [docs/k8s/cluster-registry.md](docs/k8s/cluster-registry.md) describes
-- BGP: the kinds `BGPSpeaker` and `BGPPeer` of `chalkos.k8s.bgp`, FRR from chalkos-router's `nixosModules.frr` with the outputs `k8s-frr` and `k8s-bfd`, and the BGP block of `chalkctl status`, as [docs/k8s/bgp.md](docs/k8s/bgp.md) describes
+- The cluster registry: the kind `ClusterRegistry` of `chalkos.k8s.registry`, `chalkos-k8s-registry` in `k8s-registry.service` on the nodes its endpoints name, the output `k8s-registry`, the diagnostic `k8s-registry`, and the registry mirrors that pull from it first; `chalkctl k8s registry-list`, `registry-delete` and `registry-gc`, and pushing with skopeo and an admin client file, as [Run an air-gapped cluster with the cluster registry](https://k8s.chalkos.dev/k8s/cluster-registry/) describes
+- BGP: the kinds `BGPSpeaker` and `BGPPeer` of `chalkos.k8s.bgp`, FRR from chalkos-router's `nixosModules.frr` with the outputs `k8s-frr` and `k8s-bfd`, and the BGP block of `chalkctl status`, as [Announce addresses with BGP](https://k8s.chalkos.dev/k8s/bgp/) describes
 - Templates `lab` and `cluster-metal` (`nix flake init -t github:chalkos-dev/chalkos-k8s#lab`), and the examples `homelab` and `bgp-extension`
 
 ## Build and test
@@ -36,9 +36,9 @@ nix flake check                # the image's tests, the Go tests and the lint
 nix run .#update-pins          # after a change of releases.nix: the hashes of the releases' sources
 ```
 
-`flake.nix` pins chalkos to a commit of its main branch and chalkos-router, the router flavor, to a
-release, whose FRR module chalkos-k8s's BGP uses. `go.mod` requires the same versions once a package
-of chalkos-k8s imports them, and the `lint` check fails when they differ.
+`flake.nix` pins chalkos and chalkos-router, the router flavor whose FRR module chalkos-k8s's BGP
+uses, each to a release. `go.mod` requires the same versions once a package of chalkos-k8s imports
+them, and the `lint` check fails when they differ.
 
 ## Licence
 
@@ -51,4 +51,8 @@ release-please cuts the releases from the Conventional Commits on main. On each 
 `release` workflow opens or updates a draft release pull request with the next version and its
 changelog. A maintainer marks it ready for review and merges it, and release-please then tags the
 release, `vX.Y.Z`, and creates its GitHub release. `version.nix` holds the version, which
-release-please sets. Publishing images and assets with a release is not set up yet.
+release-please sets. The `release` workflow then pushes each image to
+`ghcr.io/chalkos-dev/chalkos-k8s`, with a KubeVirt containerDisk of each KVM image, and signs it
+with cosign. It uploads the images' SPDX SBOMs and their checksums as the release's assets, signed
+and with provenance attestations, and adds the image digests and the commands that verify them to
+the release notes.

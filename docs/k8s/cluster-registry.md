@@ -15,8 +15,8 @@ operations `chalkctl k8s registry-list`, `registry-delete` and `registry-gc`.
 A cluster that reaches the registries, or a mirror on its network that holds every image, needs no
 cluster registry; the `Mirror` and `Registry` documents cover those.
 
-The examples come from a lab cluster whose control plane `cp1` at `192.168.100.11` serves the
-registry and whose worker `w1` pulls from it.
+The examples come from a lab cluster whose control planes `cp1`, `cp2` and `cp3`, at
+`192.168.1.11` to `192.168.1.13`, serve the registry and whose worker `w1` pulls from it.
 
 ## Before you begin
 
@@ -25,8 +25,9 @@ registry and whose worker `w1` pulls from it.
   `ClusterRegistry`, the registry and its operations.
 - The workstation has the cluster's secrets file, which issues an admin client file for pushing.
 - The workstation reaches every endpoint on the registry's port, TCP 5000 by default.
-- skopeo and jq are on the workstation, and the images to push are in OCI image layouts or in a
-  registry the workstation reaches.
+- skopeo and jq are on the workstation, and the workstation reaches the images' registries or
+  holds copies that skopeo's `dir:` transport made on a workstation that reaches them, as
+  [Build an air-gapped cluster](../guides/air-gapped.md) carries them in.
 
 ## Write the ClusterRegistry
 
@@ -96,14 +97,28 @@ jq -r .key admin.json >registry-certs/client.key
 jq -r .clusterCA admin.json >registry-certs/ca.crt
 ```
 
-`ca.crt` holds the cluster CAs, which issue the node certificates the endpoints serve. Push each
-image to every endpoint below its host's name, with its digest kept. skopeo stops without a trust
-policy; `policy.json` here holds `{"default": [{"type": "insecureAcceptAnything"}]}`:
+`ca.crt` holds the cluster CAs, which issue the node certificates the endpoints serve.
+
+Copy the image by its digest into a directory of its own with skopeo's `dir:` transport, which
+keeps the image's manifest list as the registry serves it, so the digest stays the one you pinned.
+skopeo checks every image against a trust policy and stops without one; the digest pins the image
+already, so a policy that accepts any image will do:
+
+```sh
+printf '%s\n' '{"default": [{"type": "insecureAcceptAnything"}]}' >policy.json
+ref=docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+name="${ref%%@*}"    # registry/repository:tag
+dir="images/containers/$name"
+rm -rf "$dir" && mkdir -p "$dir"
+skopeo copy --policy policy.json --all --preserve-digests "docker://${name%:*}@${ref#*@}" "dir:$dir"
+```
+
+Then push it to every endpoint below its host's name:
 
 ```sh
 for endpoint in 192.168.1.11 192.168.1.12 192.168.1.13; do
   skopeo copy --policy policy.json --all --preserve-digests --dest-cert-dir registry-certs \
-    oci:images/busybox docker://$endpoint:5000/docker.io/library/busybox:1.37.0
+    "dir:$dir" "docker://$endpoint:5000/$name"
 done
 ```
 
@@ -112,11 +127,11 @@ cluster registry. Nothing copies images between the endpoints, so an endpoint th
 a push lacks the image until it is pushed there again; containerd pulls it from the next endpoint
 meanwhile.
 
-crane takes no client certificate, so it cannot push to the cluster registry. skopeo keeps no
-Docker manifest list in an OCI layout, so `--preserve-digests` stops on an image that
-registry.k8s.io serves as one. Copy such an image straight from its registry to each endpoint, as
-`skopeo copy --policy policy.json --all --preserve-digests docker://registry.k8s.io/pause:3.10.2 docker://<endpoint>:5000/registry.k8s.io/pause:3.10.2`
-does, which keeps the list's digest.
+`--all` copies every platform of the list, which the list's digest covers, and
+`--preserve-digests` makes skopeo stop rather than push an image whose digest would change on the
+way. An OCI layout does not serve here: skopeo writes no Docker manifest list into one, so
+`--preserve-digests` stops on the images that registries such as registry.k8s.io serve as such
+lists. crane takes no client certificate, so it cannot push to the cluster registry.
 
 The registry refuses a push of another role with `writing to the registry needs a client
 certificate of the admin role`, and any request without a certificate of the cluster CA with
@@ -131,10 +146,14 @@ lists each with its digest and node:
 ```console
 $ chalkctl k8s registry-list --cluster lab
 registry-catalog registry-catalog on cp1                             OK  images: 1
+registry-catalog registry-catalog on cp2                             OK  images: 1
+registry-catalog registry-catalog on cp3                             OK  images: 1
 registry-catalog registry-catalog on w1                              OK  serves no cluster registry
 render  images                                              OK
 NODE             REPOSITORY                                       TAG                  DIGEST
-cp1              cluster-registry.chalkos.test/e2e/busybox        1.37.0               sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4
+cp1              docker.io/library/busybox                        1.37.0               sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+cp2              docker.io/library/busybox                        1.37.0               sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+cp3              docker.io/library/busybox                        1.37.0               sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
 ```
 
 Each serving node lists what it holds, so an endpoint that lacks a tag, or holds it with another
@@ -144,7 +163,7 @@ lists one node's repositories:
 
 ```console
 $ chalkctl node diag cp1 k8s-registry
-{"repositories":["cluster-registry.chalkos.test/e2e/busybox"]}
+{"repositories":["docker.io/library/busybox"]}
 ```
 
 ## Delete images and free space
@@ -155,10 +174,14 @@ by tag or digest below the registry's root. It deletes the manifest the referenc
 tag of it; a node that does not hold it counts as done:
 
 ```console
-$ chalkctl k8s registry-delete --cluster lab --image cluster-registry.chalkos.test/e2e/busybox:1.37.0
-registry-delete registry-delete on cp1                              OK  deleted cluster-registry.chalkos.test/e2e/busybox@sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4 and its tags
+$ chalkctl k8s registry-delete --cluster lab --image docker.io/library/busybox:1.37.0
+registry-delete registry-delete on cp1                              OK  deleted docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec and its tags
+registry-delete registry-delete on cp2                              OK  deleted docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec and its tags
+registry-delete registry-delete on cp3                              OK  deleted docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec and its tags
 registry-delete registry-delete on w1                               OK  serves no cluster registry
-cp1: deleted cluster-registry.chalkos.test/e2e/busybox@sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4 and its tags
+cp1: deleted docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec and its tags
+cp2: deleted docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec and its tags
+cp3: deleted docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec and its tags
 w1: serves no cluster registry
 ```
 
@@ -168,8 +191,12 @@ on every serving node:
 ```console
 $ chalkctl k8s registry-gc --cluster lab
 registry-gc registry-gc on cp1                                  OK  freed 2212725 bytes
+registry-gc registry-gc on cp2                                  OK  freed 2212725 bytes
+registry-gc registry-gc on cp3                                  OK  freed 2212725 bytes
 registry-gc registry-gc on w1                                   OK  serves no cluster registry
 cp1: freed 2212725 bytes
+cp2: freed 2212725 bytes
+cp3: freed 2212725 bytes
 w1: serves no cluster registry
 ```
 
