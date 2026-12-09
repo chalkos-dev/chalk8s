@@ -186,8 +186,8 @@ spec:
 ---
 # The fabric's time server: the router's chrony serves the time it keeps over wan, and the firewall
 # accepts NTP from the lab's addresses on the fabric's first address alone. The nodes of the
-# air-gapped lab, with air-gapped/nodes.yaml in chalkos.yaml, take their time from it; the nodes of
-# the connected lab keep their default time servers on the internet. A router without an uplink
+# air-gapped lab, with cluster/air-gapped.yaml in chalkos.yaml, take their time from it; the nodes
+# of the connected lab keep their default time servers on the internet. A router without an uplink
 # would need `localStratum: 10` here to serve its own clock, which drifts from the real time.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: TimeServer

@@ -12,11 +12,10 @@
       system = "x86_64-linux";
       pkgs = chalkos.inputs.nixpkgs.legacyPackages.${system};
       # The router's image carries the router flavor, and the nodes' image the k8s flavor with its
-      # BGP speaker. Both carry the cluster CAs of edge.pub.json and lab.pub.json, the public parts
-      # of the secrets chalkctl gen secrets writes, as their Bootstrap CA, so in maintenance mode
-      # they accept only the clusters' clients.
+      # BGP speaker. They carry no Bootstrap CA, so in maintenance mode they accept any client, and
+      # chalkctl reaches them with --insecure. bootstrapCA = ./bootstrap-ca.pem; would make them
+      # accept only clients of that CA.
       images = chalkos.lib.mkImages {
-        bootstrapCA = ./bootstrap-ca.pem;
         # The commit the images are built from, which chalkctl shows beside an image's root hash.
         revision = self.rev or self.dirtyRev or null;
         images = [
@@ -35,7 +34,8 @@
     in
     {
       # nix build .#<image> -o images/<image>: the images where the cluster files, chalkos.yaml,
-      # point. nix build .#installer builds the raw image and ISO that install them.
+      # point, and the installer's raw image and ISO, which vm.sh and the USB stick take from
+      # images/installer.
       packages.${system} = {
         inherit (images)
           router-metal
