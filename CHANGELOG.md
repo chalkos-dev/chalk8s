@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.10.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.9.0...v0.10.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* follow chalkos 0.27 and chalkos-router 0.10 ([#51](https://github.com/chalkos-dev/chalkos-k8s/issues/51))
+
+### Features
+
+* follow chalkos 0.27 and chalkos-router 0.10 ([#51](https://github.com/chalkos-dev/chalkos-k8s/issues/51)) ([99bc8be](https://github.com/chalkos-dev/chalkos-k8s/commit/99bc8beec690956d5d1ce2c999e8e7249ad0b3c1))
+
 ## [0.9.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.8.0...v0.9.0) (2026-12-09)
 
 
