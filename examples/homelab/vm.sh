@@ -11,7 +11,8 @@
 #   reset VM                            resets a VM at once
 #   console VM                          opens a VM's serial console (Ctrl+] leaves it)
 #   screen VM                           opens a VM's graphical console in virt-manager
-#   insert VM [RAW]                     plugs a copy of the installer's raw image in as a USB stick
+#   insert VM [RAW]                     plugs a copy of the installer's raw image, by default
+#                                       images/installer/chalkos-installer.raw, in as a USB stick
 #   eject VM                            unplugs the USB stick and deletes its copy
 #   link NODE a|b up|down               plugs or pulls the cable of a node's port fabric-a or fabric-b
 #   cleanup [VM]                        deletes a VM with its disks, NVRAM and TPM, or the whole lab
@@ -48,7 +49,7 @@ VM is router, node1, node2 or node3.
   console VM                          Open the serial console (leave with Ctrl+])
   screen VM                           Open the graphical console in a detached virt-manager
   insert VM [RAW]                     Attach a copy of the installer's raw image as a USB stick
-                                      (default: the example's installer/chalkos-installer.raw)
+                                      (default: images/installer/chalkos-installer.raw)
   eject VM                            Detach the USB stick and delete its copy
   link NODE a|b up|down               Plug or pull the cable of the node's port fabric-a or fabric-b
   cleanup [VM]                        Delete a VM with its disks, NVRAM and TPM, or the whole lab
@@ -278,8 +279,8 @@ usb_attached() {
 
 insert() {
   local vm=$1 domain=$prefix-$1 raw bytes volume=$prefix-$1-installer.raw
-  raw=${2:-$example_dir/installer/chalkos-installer.raw}
-  [[ -f $raw ]] || fail "the installer's raw image is missing: $raw (nix build .#installer -o installer)"
+  raw=${2:-$example_dir/images/installer/chalkos-installer.raw}
+  [[ -f $raw ]] || fail "the installer's raw image is missing: $raw (nix build .#installer -o images/installer)"
   raw=$(realpath -- "$raw")
   if virsh vol-info --pool "$pool" "$volume" >/dev/null 2>&1; then
     fail "$vm has a USB stick already: run ./vm.sh eject $vm first."

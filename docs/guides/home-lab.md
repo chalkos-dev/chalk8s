@@ -18,10 +18,9 @@ builds and the installs.
 The same files run on real machines. Notes titled "On real hardware" say what changes at each step:
 the ports' MAC addresses, the disks' serials and the router's address on your home network.
 
-The lab builds its own images with Nix, so that the images and the installer carry the cluster CAs
-of the lab as their Bootstrap CA and can be signed for Secure Boot.
-[The Bootstrap CA in the images](https://chalkos.dev/get-started/decisions/#the-bootstrap-ca-in-the-images)
-explains the choice.
+The lab builds its own images and installer with Nix, so you can sign them for Secure Boot. The
+images carry no Bootstrap CA: a machine that waits for its install accepts any chalkctl, and you
+check the machine by the certificate fingerprint on its console.
 
 !!! info "An advanced IPv6 and BGP setup"
 
@@ -146,11 +145,11 @@ Run every later command in `homelab`. The example's files explain themselves in 
 | `router/router.yaml` | The router's ports, disk, firewall, resolver, time server, BGP and WireGuard. |
 | `router/nat64.yaml` | The router's NAT64, the fabric's way to the IPv4 internet. |
 | `router/secrets.yaml` | The router's WireGuard key and BGP password. |
-| `cluster/cluster.yaml` | The Kubernetes cluster that all three nodes share. |
+| `cluster/cluster.yaml` | The Kubernetes cluster that all three nodes share, with the container images it runs. |
 | `cluster/endpoints.yaml` | The Endpoint of the API server, whose address is the VIP. |
+| `cluster/air-gapped.yaml` | The nodes' cluster registry and time server in the lab without internet access, an optional variant near the end of this tutorial. |
 | `bgp/fabric.yaml`, `bgp/secrets.yaml` | The nodes' ports, their BGP sessions with the router, and the password. |
 | `nodes/node1.yaml` to `nodes/node3.yaml` | Each node's ports, disk, address and BGP speaker. |
-| `air-gapped/nodes.yaml` | The nodes' cluster registry and time server in the lab without internet access, an optional variant near the end of this tutorial. |
 | `vm.sh` | Creates and runs the VMs; `./vm.sh help` lists its commands. |
 
 The files hold two clusters, so every chalkctl command of this tutorial names its cluster with
@@ -199,18 +198,13 @@ chalkctl client new -c lab --name=alice --role=operator
 ```
 
 `gen secrets` writes `edge.age` and `lab.age` and their public halves, `edge.pub.json` and
-`lab.pub.json`. A client file belongs to one cluster: the lab's goes to `~/.config/chalkos/config`,
-where chalkctl reads it by default, and the router's commands that take a client file name the
-edge's with `--config`. `flake.nix` names `bootstrap-ca.pem` in the `bootstrapCA` of `mkImages`.
-Put both cluster CAs into it:
-
-```sh
-jq -r '.ca[0]' edge.pub.json lab.pub.json > bootstrap-ca.pem
-```
-
-The images and the installer then carry both cluster CAs as their Bootstrap CA, and a machine
-waiting for its install accepts only your chalkctl. The Kubernetes CAs come once the nodes' image is
-built, in [Build the images and the installer](#build-the-images-and-the-installer).
+`lab.pub.json`. Each `Cluster` document of `chalkos.yaml` names its secrets file in
+`spec.secrets.file`, and chalkctl reads it from there, so the commands of this tutorial do not
+name it. A client file belongs to one cluster: the lab's goes to `~/.config/chalkos/config`, where
+chalkctl reads it by default, and the router's commands that take a client file name the edge's
+with `--config`. A command that takes a client file uses it in place of the secrets file. The
+Kubernetes CAs come once the nodes' image is built, in
+[Build the images and the installer](#build-the-images-and-the-installer).
 
 ### Choose your own prefix
 
@@ -258,19 +252,19 @@ to.
 
 ## Build the images and the installer
 
-Build the two images where the cluster files expect them, and the installer:
+Build the two images where the cluster files expect them, and the installer beside them:
 
 ```sh
 git add .
 nix build .#router-metal -o images/router-metal
 nix build .#node-metal -o images/node-metal
-nix build .#installer -o installer
+nix build .#installer -o images/installer
 ```
 
 The first build takes a while. The router's image carries chalkos-router and no Kubernetes; the
-nodes' image carries the k8s flavor and its BGP speaker, FRR. `installer/` holds the installer's
-builds, among them `chalkos-installer.iso` and the raw image `chalkos-installer.raw`, which
-`vm.sh` plugs into a VM as a USB stick. The installer holds no config of a node: it takes
+nodes' image carries the k8s flavor and its BGP speaker, FRR. `images/installer/` holds the
+installer's builds, among them `chalkos-installer.iso` and the raw image `chalkos-installer.raw`,
+which `vm.sh` plugs into a VM as a USB stick. The installer holds no config of a node: it takes
 addresses on every Ethernet port, by DHCP and from router advertisements, and keeps the kernel's
 names for the ports.
 
@@ -290,7 +284,7 @@ With Secure Boot, create your keys in `keys/` and sign copies of the three build
 chalkctl secureboot new keys --name homelab
 chalkbuild sign --key keys/db.key --cert keys/db.crt images/router-metal images/router-metal-signed
 chalkbuild sign --key keys/db.key --cert keys/db.crt images/node-metal images/node-metal-signed
-chalkbuild sign --key keys/db.key --cert keys/db.crt installer installer-signed
+chalkbuild sign --key keys/db.key --cert keys/db.crt images/installer images/installer-signed
 ```
 
 Then point the images of `chalkos.yaml` at the signed copies,
@@ -300,8 +294,8 @@ whoever holds its keys decides what the machines boot.
 
 !!! note "On real hardware"
 
-    Write the installer's ISO, `installer/chalkos-installer.iso` or its signed copy, to the USB
-    stick, as
+    Write the installer's ISO, `images/installer/chalkos-installer.iso` or its signed copy, to the
+    USB stick, as
     [Write the installer to a USB stick](cluster-on-machines.md#write-the-installer-to-a-usb-stick)
     describes.
 
@@ -347,12 +341,12 @@ Plug the installer in as a USB stick, start the router and open its serial conso
 
 The stick comes second in the boot order, after the empty system disk, so the firmware boots the
 installer. With Secure Boot, insert the signed copy with
-`./vm.sh insert router installer-signed/chalkos-installer.raw` instead. Ctrl+] leaves the console.
-chalkd prints its certificate's fingerprint, 64 hex characters, and the address the WAN network's
-DHCP server gave the `wan` port:
+`./vm.sh insert router images/installer-signed/chalkos-installer.raw` instead. Ctrl+] leaves the
+console. chalkd prints its certificate's fingerprint, 64 hex characters, and the address the WAN
+network's DHCP server gave the `wan` port:
 
 ```text
-chalkd: maintenance mode, accepting installers of the Bootstrap CAs chalkos cluster CA edge 2026-12 (<fingerprint>), chalkos cluster CA lab 2026-12 (<fingerprint>); certificate fingerprint <fingerprint>
+chalkd: maintenance mode, accepting any client; certificate fingerprint <fingerprint>
 chalkd: addresses 192.168.246.2; certificate fingerprint <fingerprint>
 ```
 
@@ -360,8 +354,24 @@ The VM's screen, which `./vm.sh screen router` opens, shows the same in the head
 installer's console.
 
 The WAN network leases `192.168.246.2` to the router's MAC, the address `chalkos.yaml` names for
-the router, so the commands below need no `--address`. They check the machine's certificate with
-`--fingerprint`.
+the router, so the commands below need no `--address`. The installer's certificate is
+self-signed, and the commands below accept it with `--insecure`, which prints the fingerprint it
+accepted:
+
+```text
+chalkctl: the node's certificate fingerprint is <fingerprint>
+```
+
+Compare it with the console's. A different fingerprint means another machine answered at the
+address.
+
+!!! info "Accept only your own chalkctl with a Bootstrap CA"
+
+    An image can carry a Bootstrap CA, the `bootstrapCA` argument of `mkImages` in `flake.nix`.
+    A machine in maintenance mode then accepts only clients with a certificate of that CA, and
+    nobody else can install it.
+    [Give the images a Bootstrap CA](https://chalkos.dev/operate/workstation/#give-the-images-a-bootstrap-ca)
+    shows how. This guide keeps it simple and uses `--insecure`.
 
 ### Enrol the Secure Boot keys (optional)
 
@@ -370,13 +380,12 @@ installer without checking it. Enrol your keys with
 [`chalkctl secureboot enroll`](https://chalkos.dev/reference/cli/chalkctl_secureboot_enroll/):
 
 ```sh
-chalkctl secureboot enroll --keys keys --address=192.168.246.2 --fingerprint=<fingerprint> \
-  --option-roms -c edge --secrets=edge.age
+chalkctl secureboot enroll --keys keys --address=192.168.246.2 --insecure --option-roms -c edge
 ```
 
 `--option-roms` adds the digests of the option ROMs the firmware loaded to db, here those of the
 virtio network ports. The router reboots into the installer with Secure Boot on, and chalkd makes a
-new certificate: use the new fingerprint that chalkctl and the console print from here on.
+new certificate, whose fingerprint chalkctl and the console print.
 
 !!! note "On real hardware"
 
@@ -419,14 +428,14 @@ Every other document names the ports `wan` and `fabric`.
 each with its serial, and shows the VM's disk as `chalkos-router`:
 
 ```sh
-chalkctl disks router -c edge --config ~/.config/chalkos/edge.json --fingerprint=<fingerprint>
+chalkctl disks router -c edge --config ~/.config/chalkos/edge.json --insecure
 ```
 
 Check the files against the images, and install the router:
 
 ```sh
 chalkctl validate -c edge
-chalkctl install router -c edge --secrets=edge.age --fingerprint=<fingerprint>
+chalkctl install router -c edge --insecure
 ```
 
 `chalkctl validate` prints a line per node, and names the document and field of each mistake.
@@ -456,7 +465,7 @@ starts: its boot manager lists the stick, which comes after the installed disk i
 
     ```sh
     chalkctl node diag router -c edge --config ~/.config/chalkos/edge.json \
-      --address=<address> --fingerprint=<fingerprint> addresses \
+      --address=<address> --insecure addresses \
       | jq -r "$ports"
     ```
 
@@ -548,7 +557,7 @@ two addresses of the fabric's prefix, one made from the port's MAC address and o
 chalkd then prints all four:
 
 ```text
-chalkd: maintenance mode, accepting installers of the Bootstrap CAs chalkos cluster CA edge 2026-12 (<fingerprint>), chalkos cluster CA lab 2026-12 (<fingerprint>); certificate fingerprint <fingerprint>
+chalkd: maintenance mode, accepting any client; certificate fingerprint <fingerprint>
 chalkd: addresses none yet; certificate fingerprint <fingerprint>
 chalkd: addresses fdc8:a1b2:c3d4:1:0:ff:fe00:1101 fdc8:a1b2:c3d4:1:0:ff:fe00:1102 <random> <random>; certificate fingerprint <fingerprint>
 ```
@@ -558,7 +567,7 @@ port without an address of the fabric has no link, or the router sends no advert
 [Troubleshooting](#troubleshooting) covers both. The workstation reaches the installer over the
 tunnel. `chalkos.yaml` names node1's own address, which the node takes only once installed, so pass
 the installer's with `--address`. With Secure Boot, enrol your keys at that address as for the
-router, and note the new fingerprint.
+router.
 
 ### Check the node's file
 
@@ -589,8 +598,7 @@ and `Node` documents is the one `chalkos.yaml` names for it.
     its disk's serial from `chalkctl disks` into its `SystemDisk`. Which port is `fabric-a` does
     not matter. A node without a screen shows no address and fingerprint: the router's neighbour
     table lists the installer's ports, each with the fabric address it takes from its link-local
-    one. Boot one node at a time, so the new lines are its own, and reach the installer with
-    `--insecure` in place of `--fingerprint`:
+    one. Boot one node at a time, so the new lines are its own:
 
     ```sh
     chalkctl node diag router -c edge --config ~/.config/chalkos/edge.json neighbours \
@@ -605,11 +613,11 @@ Validate the files and install the node at the installer's address:
 
 ```sh
 chalkctl validate -c lab
-chalkctl install node1 -c lab --secrets=lab.age \
-  --address=fdc8:a1b2:c3d4:1:0:ff:fe00:1101 --fingerprint=<fingerprint>
+chalkctl install node1 -c lab --address=fdc8:a1b2:c3d4:1:0:ff:fe00:1101 --insecure
 ```
 
-chalkctl prints the lines that the router's install printed. The node reboots into its image,
+chalkctl prints the fingerprint and the lines that the router's install printed; compare the
+fingerprint with the console's. The node reboots into its image,
 brings up `node0` and starts FRR, whose sessions announce the node's address to the router. Unplug
 the stick once the console shows `chalkd: normal mode`:
 
@@ -634,7 +642,7 @@ Once the nodes are installed, deliver the cluster's config with
 file does not record the cluster `lab` as initialized yet, so the delivery brings it up:
 
 ```sh
-chalkctl config apply -c lab --secrets=lab.age
+chalkctl config apply -c lab
 ```
 
 chalkctl gives the first control plane by name, node1, its materials and bootstraps the cluster
@@ -647,7 +655,7 @@ Write an admin kubeconfig with the operation `chalkctl k8s kubeconfig`, and list
 the VIP:
 
 ```sh
-chalkctl k8s kubeconfig -c lab --secrets=lab.age
+chalkctl k8s kubeconfig -c lab
 export KUBECONFIG=$PWD/kubeconfig
 kubectl get nodes
 ```
@@ -746,14 +754,14 @@ To change the cluster, change its files, validate them, and deliver them to the 
 
 ```sh
 chalkctl validate -c lab
-chalkctl config apply -c lab --secrets=lab.age
+chalkctl config apply -c lab
 ```
 
 Deliver a change of the router's ports, `management` interfaces or firewall on trial, so that the
 router rolls it back when chalkctl loses it:
 
 ```sh
-chalkctl config apply router -c edge --try 5m --secrets=edge.age
+chalkctl config apply router -c edge --try 5m
 ```
 
 A delivery renames a router port at once when its `Link` document gives it a new name, so change
@@ -775,6 +783,10 @@ chalkctl upgrade -c lab --secrets=lab.age
 chalkctl upgrade router -c edge --secrets=edge.age
 ```
 
+The upgrades name the secrets file with `--secrets`, because `chalkctl upgrade` takes a client file
+too and prefers `~/.config/chalkos/config`. That is the lab's operator client file, which upgrades
+without delivering the nodes' config, and which the edge refuses.
+
 The VMs keep running until you stop them. `./vm.sh shutdown <vm>` shuts one down, and
 `./vm.sh start <vm>` starts it again; start the router first. `./vm.sh cleanup` deletes the whole
 lab: the VMs with their disks, firmware variables and TPMs, and both networks. The files and the
@@ -793,30 +805,65 @@ each marked `AIR GAP`, switch to it:
     - router/nat64.yaml
 ---
   files:
-    - cluster/*.yaml
+    # The cluster's files by name: a glob would take cluster/air-gapped.yaml in too.
+    - cluster/cluster.yaml
+    - cluster/endpoints.yaml
     - bgp/fabric.yaml
     - bgp/secrets.yaml
     # AIR GAP: the cluster registry and the router's time; commented out when connected, in when
     # air-gapped.
-    # - air-gapped/nodes.yaml
+    # - cluster/air-gapped.yaml
 ```
 
-Without `router/nat64.yaml`, the router drops its NAT64. `air-gapped/nodes.yaml` holds a
+Without `router/nat64.yaml`, the router drops its NAT64. `cluster/air-gapped.yaml` holds a
 `ClusterRegistry`, which serves the container images from the control planes at their node
-addresses, and a `TimeSync` that makes the router's time server, `fdc8:a1b2:c3d4:1::1`, the nodes'
-time server. The images and the installer stay the same: the variant changes only the config. The
-workstation keeps its tunnel and its own internet access, so it copies the container images
-straight from their registries into the cluster registry.
-[Build an air-gapped cluster](air-gapped.md) explains the steps on a cluster of its own.
+addresses on port 5000, and a `TimeSync` that makes the router's time server,
+`fdc8:a1b2:c3d4:1::1`, the nodes' time server. The images and the installer stay the same: the
+variant changes only the config. [Build an air-gapped cluster](air-gapped.md) explains the steps
+on a cluster of its own.
 
-You can switch a running lab, or install the lab air-gapped from the start. Both fill the cluster
-registry the same way.
+The nodes then pull every container image from the cluster registry, so the registry must hold
+each image before a node needs it. The workstation keeps its own internet access: it pulls the
+images from their registries once, and pushes them through the tunnel to each control plane. You
+can switch a running lab, or install the lab air-gapped from the start; both pull and push the
+images the same way.
 
-### Fill the cluster registry
+### Pull the container images
 
-skopeo takes no IPv6 address in an image reference, so give the workstation the nodes' names.
-Each node's certificate names the node, so skopeo verifies the registry at `node1:5000` as it
-would at the address:
+The cluster runs the eight images of the `images` block of the `Cluster` document in
+`cluster/cluster.yaml`, each pinned by its digest:
+
+```yaml title="cluster/cluster.yaml"
+--8<-- "examples/homelab/cluster/cluster.yaml:images"
+```
+
+They are the API server, the controller-manager, the scheduler, kube-proxy, etcd, CoreDNS and the
+pod sandbox from `registry.k8s.io`, and flannel from `ghcr.io`. The k8s flavor runs no other
+container image: FRR and the cluster registry run from the nodes' image. Pull each image into a
+directory of its own below `images/containers/`, which the example's `.gitignore` keeps out of git:
+
+```sh
+for ref in $(yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml); do
+  dir="images/containers/${ref%%@*}"
+  rm -rf "$dir" && mkdir -p "$dir"
+  skopeo copy --all --preserve-digests "docker://$ref" "dir:$dir"
+done
+```
+
+`${ref%%@*}` is the reference without its digest, such as
+`registry.k8s.io/kube-apiserver:v1.37.3`. skopeo's `dir:` transport keeps the manifest list as the
+registry serves it, with every platform, so the digest stays the one `cluster/cluster.yaml` pins.
+An OCI layout does not serve here, as
+[Prepare on a connected machine](air-gapped.md#prepare-on-a-connected-machine) explains. Pull the
+images of your workloads the same way.
+
+### Push the images to the cluster registry
+
+Each control plane serves the registry from its first boot with `cluster/air-gapped.yaml`, before
+the cluster comes up. The registry accepts pushes only from a client certificate of the admin role;
+your operator client file reads it but does not push. skopeo takes no IPv6 address in an image
+reference, so first give the workstation the nodes' names. Each node's certificate names the node,
+so skopeo verifies the registry at `node1:5000` as it would at the address:
 
 ```sh
 sudo tee -a /etc/hosts <<'EOF'
@@ -826,10 +873,9 @@ fdc8:a1b2:c3d4:ff::13 node3
 EOF
 ```
 
-Issue an admin client file and split it into the three files skopeo reads, as
-[Push images with skopeo](../k8s/cluster-registry.md#push-images-with-skopeo) explains. Then copy
-every image of the `Cluster` document from its registry to each control plane, below its host's
-name, with its digest kept:
+Issue an admin client file for eight hours and split it into the three files skopeo reads from a
+directory, as [Push images with skopeo](../k8s/cluster-registry.md#push-images-with-skopeo)
+explains. Then push every image to each control plane, below its host's name:
 
 ```sh
 chalkctl client new -c lab --name push --role admin --ttl 8h --out admin.json
@@ -840,50 +886,55 @@ jq -r .clusterCA admin.json >registry-certs/ca.crt
 for ref in $(yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml); do
   for node in node1 node2 node3; do
     skopeo copy --all --preserve-digests --dest-cert-dir registry-certs \
-      "docker://$ref" "docker://$node:5000/${ref%%@*}"
+      "dir:images/containers/${ref%%@*}" "docker://$node:5000/${ref%%@*}"
   done
 done
 ```
 
-The example's `.gitignore` keeps `admin.json` and `registry-certs/` out of git. Copy the images of
-your workloads the same way before you run them. Check that every endpoint holds every image:
+The example's `.gitignore` keeps `admin.json` and `registry-certs/` out of git. Nothing copies
+images between the control planes, so each image goes to each of them. Check that every control
+plane holds every image:
 
 ```sh
 chalkctl k8s registry-list -c lab
 ```
 
-Every image shows once for each of node1, node2 and node3.
+Every image shows once for each of node1, node2 and node3; push again to a node whose rows lack an
+image. When you change an image in `cluster/cluster.yaml` later, pull and push the new one before
+you deliver the file.
 
 ### Switch a running lab
 
 Deliver the nodes' config first, while the NAT64 still runs: uncomment
-`- air-gapped/nodes.yaml` in the `Cluster` `lab`, then check the files and deliver them:
+`- cluster/air-gapped.yaml` in the `Cluster` `lab`, then check the files and deliver them:
 
 ```sh
 chalkctl validate -c lab
-chalkctl config apply -c lab --secrets=lab.age
+chalkctl config apply -c lab
 ```
 
 Each control plane starts the cluster registry on port 5000, and containerd on every node looks
 there first for the images of `docker.io`, `ghcr.io` and `registry.k8s.io`. Until the registry holds
 an image, containerd still pulls it from its host through the NAT64.
-[Fill the cluster registry](#fill-the-cluster-registry), then comment out `- router/nat64.yaml` in
-the `Cluster` `edge` and deliver the router's config, which removes the NAT64:
+[Pull](#pull-the-container-images) and [push](#push-the-images-to-the-cluster-registry) the
+images, then comment out `- router/nat64.yaml` in the `Cluster` `edge` and deliver the router's
+config, which removes the NAT64:
 
 ```sh
-chalkctl config apply router -c edge --try 5m --secrets=edge.age
+chalkctl config apply router -c edge --try 5m
 ```
 
 ### Install the lab air-gapped
 
 Switch both lines before you install the router, and install the router and the nodes as the guide
 describes. The router's section of `chalkctl status router` then lists no NAT64. Stop before
-[Bring the cluster up](#bring-the-cluster-up): each control plane starts the cluster registry at
-its first boot, but the control plane's images are not in it yet.
-[Fill the cluster registry](#fill-the-cluster-registry), then bring the cluster up:
+[Bring the cluster up](#bring-the-cluster-up): each control plane serves the cluster registry from
+its first boot, but the registry holds no images yet. [Pull](#pull-the-container-images) and
+[push](#push-the-images-to-the-cluster-registry) the images, check them with
+`chalkctl k8s registry-list -c lab`, then bring the cluster up:
 
 ```sh
-chalkctl config apply -c lab --secrets=lab.age
+chalkctl config apply -c lab
 ```
 
 The control planes pull their images from the cluster registry. The checks of the NAT64 with
@@ -901,8 +952,8 @@ To connect the lab again, switch both lines back and deliver the config to the r
 the nodes:
 
 ```sh
-chalkctl config apply router -c edge --try 5m --secrets=edge.age
-chalkctl config apply -c lab --secrets=lab.age
+chalkctl config apply router -c edge --try 5m
+chalkctl config apply -c lab
 ```
 
 The nodes stop the cluster registry and take their default time servers again; the registry's
@@ -932,7 +983,7 @@ The router's advertisements give the ports their addresses. Check that the route
 holds `fdc8:a1b2:c3d4:1::1` with the `addresses` diagnostic, as in
 [Check the router](#check-the-router). When `fabric` is missing and a port of the kernel's name
 shows instead, the MAC address of the router's `Link` document is not the port's: correct it, and
-deliver it with `chalkctl config apply router -c edge --try 5m --secrets=edge.age`, which
+deliver it with `chalkctl config apply router -c edge --try 5m`, which
 renames the port at once. A node port that shows `DOWN` has no link: `./vm.sh link <node> a up`
 or `b up` plugs its cable back in. An installed node configures only the ports named `fabric-a`
 and `fabric-b`: a port that keeps its kernel name takes no address, because the MAC of the node's

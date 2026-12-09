@@ -1,6 +1,7 @@
 # What the nodes of the air-gapped lab get beside the lab's other files, when chalkos.yaml lists
 # this file at the line marked AIR GAP: the cluster registry, from which they pull every container
-# image, and the router as their time server.
+# image, and the router as their time server. chalkos.yaml lists cluster/cluster.yaml and
+# cluster/endpoints.yaml by name, so this file reaches the nodes only through that line.
 #
 # The control planes serve the cluster registry at their node addresses, and containerd on every
 # node looks there first for the images of the mirrored hosts: registry.k8s.io for the control
