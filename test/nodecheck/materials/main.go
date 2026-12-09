@@ -1,6 +1,6 @@
 // materials writes, for the VM check node, the materials a control plane of a new cluster holds,
 // as chalkd grants them to k8s-prepare: the files of its credentials directory, each
-// material_<name>.<file>. It generates a secrets file with a cluster lab of the k8s images'
+// material_<name>.<file>. It generates the secrets file of a cluster lab with the k8s images'
 // declarations and cuts the share of the node named on the command line, a coordinator.
 //
 //	materials NODE DIR
@@ -31,15 +31,15 @@ func main() {
 }
 
 func write(node, dir string, now time.Time) error {
-	s, err := clustersecrets.Generate(now)
+	s, err := clustersecrets.Generate("lab", "k8s", now)
 	if err != nil {
 		return err
 	}
 	d := k8ssecretstest.KubernetesDeclarations()
-	if _, err := s.Sync([]clustersecrets.ClusterDeclarations{{Name: "lab", Flavor: "k8s", Declarations: d}}, now); err != nil {
+	if _, err := s.Sync(d, now); err != nil {
 		return err
 	}
-	ms, err := sdkmaterials.Cut(s, "lab", d, sdkmaterials.Node{Name: node, Role: sdkflavor.Role{Names: []string{"controlplane"}, Coordinator: true}}, now)
+	ms, err := sdkmaterials.Cut(s, d, sdkmaterials.Node{Name: node, Role: sdkflavor.Role{Names: []string{"controlplane"}, Coordinator: true}}, now)
 	if err != nil {
 		return err
 	}

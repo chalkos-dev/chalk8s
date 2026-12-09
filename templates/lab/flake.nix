@@ -10,11 +10,11 @@
       inherit (chalkos-k8s.inputs) chalkos;
       system = "x86_64-linux";
       pkgs = chalkos.inputs.nixpkgs.legacyPackages.${system};
-      # The image both nodes run; cp1's Node document makes it the control plane. It carries the OS
-      # CA of secrets.pub.json, the public part of the secrets chalkctl gen secrets writes, so in
-      # maintenance mode it accepts only the cluster's clients.
+      # The image both nodes run; cp1's Node document makes it the control plane. Its Bootstrap CA
+      # is the cluster CA of lab.pub.json, the public part of the secrets chalkctl gen secrets
+      # writes, so in maintenance mode it accepts only the cluster's clients.
       images = chalkos.lib.mkImages {
-        osCA = ./secrets.pub.json;
+        bootstrapCA = ./bootstrap-ca.pem;
         # The commit the images are built from, which chalkctl shows beside an image's root hash.
         revision = self.rev or self.dirtyRev or null;
         images = [
@@ -27,7 +27,7 @@
       };
     in
     {
-      # nix build .#k8s-kvm -o images/k8s-kvm: the image where the fleet documents, chalkos.yaml,
+      # nix build .#k8s-kvm -o images/k8s-kvm: the image where the cluster files, chalkos.yaml,
       # point.
       packages.${system}.k8s-kvm = images.k8s-kvm;
 
@@ -39,12 +39,13 @@
       # nix flake check: the image's tests, chalkos.tests.
       checks.${system} = chalkos.lib.testsOf images;
 
-      # nix develop: chalklab and chalkctl of the chalkos that chalkos-k8s pins, and kubectl.
+      # nix develop: chalklab and chalkctl of the chalkos that chalkos-k8s pins, kubectl and jq.
       devShells.${system}.default = pkgs.mkShellNoCC {
         packages = [
           chalkos.packages.${system}.chalklab
           chalkos.packages.${system}.chalkctl
           pkgs.kubectl
+          pkgs.jq
         ];
       };
     };

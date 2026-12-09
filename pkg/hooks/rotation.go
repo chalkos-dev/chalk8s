@@ -2,7 +2,9 @@ package hooks
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -24,10 +26,18 @@ const (
 // Restarted are restart-addons' facts.
 type Restarted = agent.Restarted
 
-// NotesArgs are rotation-notes' arguments: the material or group that rotates.
-type NotesArgs struct {
-	Target string `json:"target"`
+// SwitchedArgs are tokens-current's arguments: when every node applied the rotation's switch.
+type SwitchedArgs struct {
+	Switched time.Time `json:"switched"`
 }
+
+// switchedQuery is the agent's query of the switch at t.
+func switchedQuery(t time.Time) string {
+	return "?switched=" + url.QueryEscape(t.UTC().Format(time.RFC3339Nano))
+}
+
+// listedAtMost is how many pods or Secrets a guard's answer names.
+const listedAtMost = 10
 
 // TokenSecrets are token-secrets' facts: the Secrets of type kubernetes.io/service-account-token,
 // as namespace/name.
@@ -94,28 +104,43 @@ func (h *Hooks) encryptedCurrent(ctx context.Context, _ hook.Call, _ hook.None) 
 	return hook.OK(e, "every encrypted object uses %s", e.Current)
 }
 
-// rotationNotes are the lines a rotation's pause prints for the operator: after the cluster's CAs'
-// accept, that kubeconfigs need issuing again after the finish; after the service-account key's
-// refresh, the Secrets of service-account tokens of the old key.
-func (h *Hooks) rotationNotes(ctx context.Context, _ hook.Call, a NotesArgs) hook.Result[hook.None] {
-	switch a.Target {
-	case "cas":
-		return hook.OK(hook.None{}, "Kubeconfigs issued during the rotation trust the old Kubernetes CA besides the new one; issue them again after the finish, with chalkctl k8s kubeconfig.")
-	case "serviceAccountKey":
-		var names []string
-		if err := askWithin(ctx, apiTimeout, h.o.Socket, http.MethodGet, "/token-secrets", nil, &names); err != nil {
-			return failed[hook.None](err)
-		}
-		return hook.OK(hook.None{}, "%s", tokenSecretsNote(names))
+// podsTrustCA checks that no running pod read its service account's CAs before a rotation of the
+// Kubernetes CAs began: such a pod trusts the old Kubernetes CA alone, and loses the API server at
+// the finish unless it is restarted.
+func (h *Hooks) podsTrustCA(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[agent.PodsTrustCA] {
+	var p agent.PodsTrustCA
+	if err := askWithin(ctx, apiTimeout, h.o.Socket, http.MethodGet, "/pods-trust-ca", nil, &p); err != nil {
+		return failed[agent.PodsTrustCA](err)
 	}
-	return hook.OK(hook.None{}, "")
+	if len(p.Pods) > 0 {
+		return hook.Denied[agent.PodsTrustCA](ReasonNeedsRestart, "restart the pods that started before the rotation, which trust the old Kubernetes CA alone and lose the API server at the finish (%s): %s",
+			strs.Count(len(p.Pods), "pod"), listed(p.Pods))
+	}
+	return hook.OK(p, "every running pod trusts the new Kubernetes CA")
 }
 
-// tokenSecretsNote is the note of the Secrets of service-account tokens, which nothing signs again
-// and which are refused after the finish; empty without any.
-func tokenSecretsNote(secrets []string) string {
-	if len(secrets) == 0 {
-		return ""
+// tokensCurrent checks that no pod holds a projected service-account token the old key signed,
+// and that no Secret of type kubernetes.io/service-account-token holds one.
+func (h *Hooks) tokensCurrent(ctx context.Context, _ hook.Call, a SwitchedArgs) hook.Result[agent.Tokens] {
+	var t agent.Tokens
+	if err := askWithin(ctx, apiTimeout, h.o.Socket, http.MethodGet, "/tokens"+switchedQuery(a.Switched), nil, &t); err != nil {
+		return failed[agent.Tokens](err)
 	}
-	return "These Secrets of type kubernetes.io/service-account-token hold tokens of the old key, which nothing signs again and which are refused after the finish; recreate them: " + strings.Join(secrets, ", ")
+	switch {
+	case len(t.Secrets) > 0:
+		return hook.Denied[agent.Tokens](ReasonRecreate, "delete and recreate the Secrets of type kubernetes.io/service-account-token that hold tokens of the old key, which nothing signs again (%s): %s",
+			strs.Count(len(t.Secrets), "Secret"), listed(t.Secrets))
+	case len(t.Pods) > 0:
+		return hook.Retry[agent.Tokens](time.Until(t.RenewedBy), "%s may hold projected tokens of the old key until %s, when their kubelets renew them",
+			strs.Count(len(t.Pods), "pod"), t.RenewedBy.UTC().Format(time.RFC3339))
+	}
+	return hook.OK(t, "every pod's token and every token Secret is of the new key")
+}
+
+// listed names the first listedAtMost of names, and how many more there are.
+func listed(names []string) string {
+	if len(names) <= listedAtMost {
+		return strings.Join(names, ", ")
+	}
+	return strings.Join(names[:listedAtMost], ", ") + fmt.Sprintf(" and %d more", len(names)-listedAtMost)
 }

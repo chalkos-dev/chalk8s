@@ -26,7 +26,7 @@ func ReadGranted(dir, name string) (materials.Files, error) {
 	found := false
 	for file, field := range map[string]*[]byte{
 		"cert.pem": &f.Cert, "key.pem": &f.Key, "pub.pem": &f.Public, "value": &f.Value, "key": &f.KeyBytes,
-		"accepted.pem": &f.Accepted, "accepted.json": &f.Accepted,
+		"accepted.pem": &f.Accepted, "accepted.json": &f.Accepted, "cross.pem": &f.Cross,
 	} {
 		data, err := os.ReadFile(filepath.Join(dir, credentialPrefix+name+"."+file))
 		if errors.Is(err, fs.ErrNotExist) {

@@ -1,6 +1,6 @@
 # The evaluation of the templates and examples: each flake's outputs with this flake as its
-# chalkos-k8s, and the test secrets' OS CA in place of the secrets.pub.json its user generates. The
-# check holds the derivations of every image the flakes build, so a template that no longer
+# chalkos-k8s, and the test secrets' Bootstrap CA in place of the bootstrap-ca.pem its user makes.
+# The check holds the derivations of every image the flakes build, so a template that no longer
 # evaluates against this flake fails nix flake check; building the images stays the images' own
 # checks.
 {
@@ -11,13 +11,13 @@
   flakes,
 }:
 let
-  osCA = ../../test/fixtures/secrets/secrets.pub.json;
-  # This flake, whose chalkos builds the images with the test secrets' OS CA.
+  bootstrapCA = ../../test/fixtures/secrets/bootstrap-ca.pem;
+  # This flake, whose chalkos builds the images with the test secrets' Bootstrap CA.
   chalkos-k8s = self // {
     inputs = self.inputs // {
       chalkos = chalkos // {
         lib = chalkos.lib // {
-          mkImages = args: chalkos.lib.mkImages (args // { inherit osCA; });
+          mkImages = args: chalkos.lib.mkImages (args // { inherit bootstrapCA; });
         };
       };
     };

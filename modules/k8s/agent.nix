@@ -5,9 +5,9 @@
 # to add the VIPs. Both read the cluster from the output k8s-cluster and the materials chalkd
 # grants them; chalkd restarts them when the materials change.
 #
-# Node certificates: chalkd renews a control plane's itself, from the node CA the control planes
-# hold (secrets.nix), and a worker's through the chalkd of a control plane at the cluster's API
-# Endpoint, which renewVia names.
+# Node certificates: chalkd renews a control plane's itself, from the node issuer the control
+# planes hold (secrets.nix), and a worker's through the chalkd of a control plane at the cluster's
+# API Endpoint, which renewVia names.
 {
   chalkos-k8s,
   chalkosLib,

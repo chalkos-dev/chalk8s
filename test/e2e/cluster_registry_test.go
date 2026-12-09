@@ -44,11 +44,11 @@ func (c *kubernetesCluster) registry(t *testing.T) {
 	ctx := t.Context()
 	digest := c.pushToClusterRegistry(t)
 
-	out, err := labtest.ChalkctlAt(t, nil, c.fleet, "k8s", "registry-list", "--cluster", clusterName)
+	out, err := labtest.ChalkctlAt(t, nil, c.file, "k8s", "registry-list", "--cluster", clusterName)
 	if err != nil || !regexp.MustCompile(`(?m)^cp1 +`+regexp.QuoteMeta(clusterRegistryRepo)+` +1\.37\.0 +`+digest+`$`).MatchString(out) {
 		t.Errorf("registry-list: %v\n%s", err, out)
 	}
-	if out, err := labtest.ChalkctlAt(t, nil, c.fleet, "node", "diag", "cp1", "k8s-registry"); err != nil || !strings.Contains(out, clusterRegistryRepo) {
+	if out, err := labtest.ChalkctlAt(t, nil, c.file, "node", "diag", "cp1", "k8s-registry"); err != nil || !strings.Contains(out, clusterRegistryRepo) {
 		t.Errorf("the catalog of cp1's cluster registry: %v\n%s", err, out)
 	}
 
@@ -75,21 +75,21 @@ func (c *kubernetesCluster) registry(t *testing.T) {
 		return nil
 	})
 
-	if out, err := labtest.ChalkctlAt(t, nil, c.fleet, "k8s", "registry-delete", "--cluster", clusterName, "--image", clusterRegistryImage); err != nil ||
+	if out, err := labtest.ChalkctlAt(t, nil, c.file, "k8s", "registry-delete", "--cluster", clusterName, "--image", clusterRegistryImage); err != nil ||
 		!strings.Contains(out, "cp1: deleted "+clusterRegistryRepo+"@"+digest+" and its tags") || !strings.Contains(out, "w1: serves no cluster registry") {
 		t.Errorf("registry-delete: %v\n%s", err, out)
 	}
-	if out, err := labtest.ChalkctlAt(t, nil, c.fleet, "k8s", "registry-gc", "--cluster", clusterName); err != nil || !freedRE.MatchString(out) {
+	if out, err := labtest.ChalkctlAt(t, nil, c.file, "k8s", "registry-gc", "--cluster", clusterName); err != nil || !freedRE.MatchString(out) {
 		t.Errorf("registry-gc: %v\n%s", err, out)
 	}
-	if out, err := labtest.ChalkctlAt(t, nil, c.fleet, "k8s", "registry-list", "--cluster", clusterName); err != nil || strings.Contains(out, clusterRegistryRepo) {
+	if out, err := labtest.ChalkctlAt(t, nil, c.file, "k8s", "registry-list", "--cluster", clusterName); err != nil || strings.Contains(out, clusterRegistryRepo) {
 		t.Errorf("registry-list after the deletion: %v\n%s", err, out)
 	}
 }
 
 // pushToClusterRegistry pushes the busybox layout CHALKLAB_K8S_IMAGES lists to cp1's cluster
 // registry as clusterRegistryImage, with the certificate of a new admin client file, and returns
-// its digest. It verifies cp1's node certificate by the client file's OS CA, for the endpoint
+// its digest. It verifies cp1's node certificate by the client file's cluster CA, for the endpoint
 // 192.168.100.11, which it reaches through the forwarded port.
 func (c *kubernetesCluster) pushToClusterRegistry(t *testing.T) string {
 	t.Helper()
@@ -104,7 +104,7 @@ func (c *kubernetesCluster) pushToClusterRegistry(t *testing.T) string {
 	var client struct {
 		Certificate string `json:"certificate"`
 		Key         string `json:"key"`
-		OSCA        string `json:"osCA"`
+		ClusterCA   string `json:"clusterCA"`
 	}
 	if err := json.Unmarshal(data, &client); err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func (c *kubernetesCluster) pushToClusterRegistry(t *testing.T) string {
 		t.Fatal(err)
 	}
 	roots := x509.NewCertPool()
-	roots.AppendCertsFromPEM([]byte(client.OSCA))
+	roots.AppendCertsFromPEM([]byte(client.ClusterCA))
 	transport := &http.Transport{TLSClientConfig: &tls.Config{Certificates: []tls.Certificate{pair}, RootCAs: roots, ServerName: "192.168.100.11"}}
 
 	index, err := layout.ImageIndexFromPath(busyboxLayout(t))

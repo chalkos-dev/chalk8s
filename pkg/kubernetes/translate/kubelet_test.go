@@ -12,7 +12,6 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/golden"
 	"github.com/chalkos-dev/chalkos/pkg/schema"
-	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 )
 
 const minimal = `
@@ -24,12 +23,16 @@ spec: {disk: {path: /dev/vda}}
 
 // schemasFixture holds the schemas of the newest release's KVM image, which the check
 // schemas-fixture keeps in step with the image.
-const schemasFixture = "test/fixtures/schemas"
+const schemasFixture = "../../../test/fixtures/schemas"
 
 // allSchemas are the schemas of the image's kinds, chalkos's and the k8s flavor's.
 func allSchemas(t *testing.T) *schema.Schemas {
 	t.Helper()
-	return schematest.Load(t, schemasFixture)
+	s, err := schema.LoadSchemas(schemasFixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 func homelabSet(t *testing.T, node string) *config.Set {

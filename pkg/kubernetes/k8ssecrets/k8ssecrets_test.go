@@ -17,7 +17,7 @@ var now = time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
 // encryption key, which it validates; writing it back changes nothing.
 func TestOf(t *testing.T) {
 	s := k8ssecretstest.Kubernetes(t, "lab", now)
-	k, err := k8ssecrets.Of(s, "lab")
+	k, err := k8ssecrets.Of(s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,10 +36,8 @@ func TestOf(t *testing.T) {
 	if err := k.ValidateAccepted(); err != nil {
 		t.Error(err)
 	}
-	if err := k8ssecretstest.SetKubernetes(&s, "lab", k); err != nil {
-		t.Fatal(err)
-	}
-	if again, err := k8ssecrets.Of(s, "lab"); err != nil || again.CA != k.CA || string(again.EncryptionKey) != string(k.EncryptionKey) {
+	k8ssecretstest.SetKubernetes(&s, k)
+	if again, err := k8ssecrets.Of(s); err != nil || again.CA != k.CA || string(again.EncryptionKey) != string(k.EncryptionKey) {
 		t.Errorf("the view written back reads %v, %v", again, err)
 	}
 }
@@ -51,17 +49,15 @@ func TestSetKubernetesAcceptPhase(t *testing.T) {
 	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}, k8ssecretstest.KubernetesDeclarations(), now); err != nil {
 		t.Fatal(err)
 	}
-	k, err := k8ssecrets.Of(s, "lab")
+	k, err := k8ssecrets.Of(s)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(k.Accepted.EncryptionKeys) != 1 {
 		t.Fatalf("the accept phase accepts %d encryption keys, want the next one", len(k.Accepted.EncryptionKeys))
 	}
-	if err := k8ssecretstest.SetKubernetes(&s, "lab", k); err != nil {
-		t.Fatal(err)
-	}
-	again, err := k8ssecrets.Of(s, "lab")
+	k8ssecretstest.SetKubernetes(&s, k)
+	again, err := k8ssecrets.Of(s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,20 +69,14 @@ func TestSetKubernetesAcceptPhase(t *testing.T) {
 	}
 }
 
-// A cluster without the materials, and one the file does not hold, have no view.
+// A cluster without the materials has no view.
 func TestOfWithoutMaterials(t *testing.T) {
-	s, err := clustersecrets.Generate(now)
+	s, err := clustersecrets.Generate("edge", "k8s", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddCluster("edge", "k8s", now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := k8ssecrets.Of(s, "edge"); err == nil || !strings.Contains(err.Error(), "holds no Kubernetes materials") {
+	if _, err := k8ssecrets.Of(s); err == nil || !strings.Contains(err.Error(), "holds no Kubernetes materials") {
 		t.Errorf("a cluster without materials: %v", err)
-	}
-	if _, err := k8ssecrets.Of(s, "nope"); err == nil {
-		t.Error("a cluster the file does not hold has a view")
 	}
 }
 

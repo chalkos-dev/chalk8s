@@ -42,7 +42,7 @@ func ips(cert *x509.Certificate) []string {
 
 func TestControlPlaneCertificates(t *testing.T) {
 	k := secrets(t)
-	files, err := ControlPlane(controlPlaneSecrets(t, k, pkitest.NodeCA(t, now)), testCluster(), testNode, now)
+	files, err := ControlPlane(controlPlaneSecrets(t, k, pkitest.NodeIssuer(t, now)), testCluster(), testNode, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestControlPlaneCertificates(t *testing.T) {
 	// API server are IPv6 ones.
 	v6 := testCluster()
 	v6.IPFamilies = []nodeip.Family{"ipv6", "ipv4"}
-	v6files, err := ControlPlane(controlPlaneSecrets(t, k, pkitest.NodeCA(t, now)), v6, kubetest.Node("cp1", "fd00::11", "10.0.0.11"), now)
+	v6files, err := ControlPlane(controlPlaneSecrets(t, k, pkitest.NodeIssuer(t, now)), v6, kubetest.Node("cp1", "fd00::11", "10.0.0.11"), now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestControlPlaneCertificates(t *testing.T) {
 		}
 	}
 
-	chalkd, err := IssueChalkd(controlPlaneSecrets(t, k, pkitest.NodeCA(t, now)), time.Hour, now)
+	chalkd, err := IssueChalkd(controlPlaneSecrets(t, k, pkitest.NodeIssuer(t, now)), time.Hour, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func clientOf(t *testing.T, name string, cert *x509.Certificate, ca pki.CertKey)
 func TestControlPlaneWithAddressEndpoint(t *testing.T) {
 	c := testCluster()
 	c.Endpoint = "https://10.0.0.10:6443"
-	files, err := ControlPlane(controlPlaneSecrets(t, secrets(t), pkitest.NodeCA(t, now)), c, testNode, now)
+	files, err := ControlPlane(controlPlaneSecrets(t, secrets(t), pkitest.NodeIssuer(t, now)), c, testNode, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestControlPlaneWithDualStackVIPs(t *testing.T) {
 	c := testCluster()
 	c.Endpoint = "https://10.0.0.10:6443"
 	c.VIP = kubernetes.VIP{Addresses: []netip.Addr{netip.MustParseAddr("10.0.0.10"), netip.MustParseAddr("fd00::10")}, Mode: "l2"}
-	files, err := ControlPlane(controlPlaneSecrets(t, secrets(t), pkitest.NodeCA(t, now)), c, testNode, now)
+	files, err := ControlPlane(controlPlaneSecrets(t, secrets(t), pkitest.NodeIssuer(t, now)), c, testNode, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +273,7 @@ func TestControlPlaneNeedsControlPlaneSecrets(t *testing.T) {
 	if _, err := IssueChalkd(w, time.Hour, now); err == nil {
 		t.Error("issued chalkd's certificate from a worker share")
 	}
-	ck, err := IssueChalkd(controlPlaneSecrets(t, k, pkitest.NodeCA(t, now)), time.Hour, now)
+	ck, err := IssueChalkd(controlPlaneSecrets(t, k, pkitest.NodeIssuer(t, now)), time.Hour, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,10 +296,10 @@ func TestIssueEtcdClient(t *testing.T) {
 	if _, err := IssueEtcdClient(w, time.Hour, now); err == nil {
 		t.Error("issued an etcd client certificate from a worker share")
 	}
-	if _, err := IssueEtcdClient(controlPlaneSecrets(t, k, pkitest.NodeCA(t, now)), 0, now); err == nil {
+	if _, err := IssueEtcdClient(controlPlaneSecrets(t, k, pkitest.NodeIssuer(t, now)), 0, now); err == nil {
 		t.Error("issued an etcd client certificate without a validity")
 	}
-	ck, err := IssueEtcdClient(controlPlaneSecrets(t, k, pkitest.NodeCA(t, now)), time.Hour, now)
+	ck, err := IssueEtcdClient(controlPlaneSecrets(t, k, pkitest.NodeIssuer(t, now)), time.Hour, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestIssueEtcdClient(t *testing.T) {
 }
 
 func TestControlPlaneLeaves(t *testing.T) {
-	files, err := ControlPlane(controlPlaneSecrets(t, secrets(t), pkitest.NodeCA(t, now)), testCluster(), testNode, now)
+	files, err := ControlPlane(controlPlaneSecrets(t, secrets(t), pkitest.NodeIssuer(t, now)), testCluster(), testNode, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +412,7 @@ func TestConfigFilesBytes(t *testing.T) {
 // against the Kubernetes CAs that kubeconfigs and pods trust, even for the API server's names.
 func TestKubeletServingTrustedByTheAPIServerAlone(t *testing.T) {
 	k := secrets(t)
-	files, err := ControlPlane(controlPlaneSecrets(t, k, pkitest.NodeCA(t, now)), testCluster(), testNode, now)
+	files, err := ControlPlane(controlPlaneSecrets(t, k, pkitest.NodeIssuer(t, now)), testCluster(), testNode, now)
 	if err != nil {
 		t.Fatal(err)
 	}

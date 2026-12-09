@@ -41,7 +41,7 @@ func roots(t *testing.T, ca pki.CertKey) *x509.CertPool {
 
 func TestShareByKind(t *testing.T) {
 	k := secrets(t)
-	secrets := withNodeCA(t, k)
+	secrets := withNodeIssuer(t, k)
 	cp, err := secretsFor(t, secrets, kubernetes.KindControlPlane, "cp1", now)
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestShareByKind(t *testing.T) {
 		t.Error("the control-plane share lacks a secret of the control plane")
 	}
 
-	w, err := secretsFor(t, withNodeCA(t, k), kubernetes.KindWorker, "w1", now)
+	w, err := secretsFor(t, withNodeIssuer(t, k), kubernetes.KindWorker, "w1", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestReadSecretsFromTheNode(t *testing.T) {
 	k := secrets(t)
 	for kind, node := range map[string]string{kubernetes.KindControlPlane: "cp1", kubernetes.KindWorker: "w1"} {
 		dir := filepath.Join(t.TempDir(), "materials")
-		if err := materials.Write(dir, k8ssecretstest.KubernetesMaterials(t, *k, pkitest.NodeCA(t, now), kind, node, now)); err != nil {
+		if err := materials.Write(dir, k8ssecretstest.KubernetesMaterials(t, *k, pkitest.NodeIssuer(t, now), kind, node, now)); err != nil {
 			t.Fatal(err)
 		}
 		s, err := ReadSecrets(func(name string) (materials.Files, error) { return materials.Read(dir, name) })
@@ -124,7 +124,7 @@ func TestValidateRefusesAWorkerHoldingAKey(t *testing.T) {
 func TestShareValidateRefuses(t *testing.T) {
 	k := secrets(t)
 	other := secrets(t)
-	cp := controlPlaneSecrets(t, k, pkitest.NodeCA(t, now))
+	cp := controlPlaneSecrets(t, k, pkitest.NodeIssuer(t, now))
 	w, err := workerSecrets(t, k, "w1", now)
 	if err != nil {
 		t.Fatal(err)
@@ -176,7 +176,7 @@ func TestShareValidateRefuses(t *testing.T) {
 }
 
 func TestShareStringRedacted(t *testing.T) {
-	s := controlPlaneSecrets(t, secrets(t), pkitest.NodeCA(t, now))
+	s := controlPlaneSecrets(t, secrets(t), pkitest.NodeIssuer(t, now))
 	out := fmt.Sprintf("%v %+v %#v", s, s, s)
 	if strings.Contains(out, "PRIVATE KEY") {
 		t.Errorf("formatted share leaks a key: %s", out)
@@ -279,7 +279,7 @@ func TestControlPlaneShareRejectsSharedCAs(t *testing.T) {
 		{"etcd CA is the front-proxy CA", "kubernetes.frontProxyCA", "kubernetes.etcdCA", func(s *Secrets) { ca := *s.FrontProxyCA; s.EtcdCA = &ca }},
 		{"kubelet serving CA is the Kubernetes CA", "kubernetes.ca", "kubernetes.kubeletServingCA", func(s *Secrets) { ca := s.CA; s.KubeletServingCA = &ca }},
 	} {
-		s := controlPlaneSecrets(t, k, pkitest.NodeCA(t, now))
+		s := controlPlaneSecrets(t, k, pkitest.NodeIssuer(t, now))
 		tc.edit(&s)
 		err := s.Validate(s.Kind(), "")
 		if err == nil {
@@ -335,7 +335,7 @@ func TestShareValidateFor(t *testing.T) {
 	if err := w2.Validate(w2.Kind(), "w2"); err != nil {
 		t.Errorf("w2 rejected its share: %v", err)
 	}
-	if cp := controlPlaneSecrets(t, k, pkitest.NodeCA(t, now)); cp.Validate(cp.Kind(), "cp1") != nil {
+	if cp := controlPlaneSecrets(t, k, pkitest.NodeIssuer(t, now)); cp.Validate(cp.Kind(), "cp1") != nil {
 		t.Error("cp1 rejected its materials")
 	}
 	bad := w2
@@ -345,20 +345,18 @@ func TestShareValidateFor(t *testing.T) {
 	}
 }
 
-// withNodeCA returns secrets with the Kubernetes secrets and a node CA.
-func withNodeCA(t *testing.T, k *k8ssecrets.KubernetesSecrets) *clustersecrets.Secrets {
+// withNodeIssuer returns secrets with the Kubernetes secrets and a node issuer.
+func withNodeIssuer(t *testing.T, k *k8ssecrets.KubernetesSecrets) *clustersecrets.Secrets {
 	t.Helper()
 	s := k8ssecretstest.Kubernetes(t, "lab", now)
-	if err := k8ssecretstest.SetKubernetes(&s, "lab", *k); err != nil {
-		t.Fatal(err)
-	}
+	k8ssecretstest.SetKubernetes(&s, *k)
 	return &s
 }
 
-// kubeOf is the Kubernetes view of the cluster lab of s.
+// kubeOf is the Kubernetes view of s.
 func kubeOf(t *testing.T, s *clustersecrets.Secrets) k8ssecrets.KubernetesSecrets {
 	t.Helper()
-	k, err := k8ssecrets.Of(*s, "lab")
+	k, err := k8ssecrets.Of(*s)
 	if err != nil {
 		t.Fatal(err)
 	}

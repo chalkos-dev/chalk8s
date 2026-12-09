@@ -23,12 +23,12 @@ import (
 func serveRegistry(t *testing.T, ref string) (socket, digest string) {
 	t.Helper()
 	now := time.Now()
-	osCA, err := pki.NewOSCA(now)
+	clusterCA, err := pki.NewClusterCA("lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := registrytest.Start(t, osCA, false, nil)
-	admin, err := pki.IssueClient(osCA, "admin", pki.RoleAdmin, time.Hour, now)
+	r := registrytest.Start(t, clusterCA, false, nil)
+	admin, err := pki.IssueClient(clusterCA, "admin", pki.RoleAdmin, time.Hour, now)
 	if err != nil {
 		t.Fatal(err)
 	}

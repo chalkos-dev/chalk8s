@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/coreos/go-systemd/v22/dbus"
@@ -62,6 +63,86 @@ func (a *Agent) TokenSecrets(ctx context.Context) ([]string, error) {
 	}
 	names, err := tokenSecrets(ctx, client)
 	return orEmpty(names), err
+}
+
+// PodsTrustCA are the running pods, as namespace/name, that read their service account's CAs,
+// kube-root-ca.crt, before a rotation of the Kubernetes CAs began: they trust the old Kubernetes
+// CA alone and lose the API server at the finish, unless restarted.
+type PodsTrustCA struct {
+	Pods []string `json:"pods"`
+}
+
+// PodsTrustCA lists the cluster's running pods that mount kube-root-ca.crt and started before the
+// Kubernetes CA that issues was made: after a rotation's switch, before the rotation began. A pod
+// that started since reads the new CA beside the old one, as the add-ons restarted in the accept
+// phase do.
+func (a *Agent) PodsTrustCA(ctx context.Context) (PodsTrustCA, error) {
+	client, cp, err := a.k.apiClient(a.k.etcdMember)
+	if err != nil {
+		return PodsTrustCA{}, err
+	}
+	ca, _, err := cp.share.CA.Parse()
+	if err != nil {
+		return PodsTrustCA{}, fmt.Errorf("the Kubernetes CA: %w", err)
+	}
+	pods, err := podsStartedBefore(ctx, client, pki.IssuedAt(ca))
+	if err != nil {
+		return PodsTrustCA{}, err
+	}
+	var names []string
+	for _, p := range pods {
+		if mountsRootCA(p) {
+			names = append(names, p.Namespace+"/"+p.Name)
+		}
+	}
+	return PodsTrustCA{Pods: orEmpty(names)}, nil
+}
+
+// Tokens are the service-account tokens of the old key after a rotation's switch: the running
+// pods, as namespace/name, whose projected tokens their kubelets may not have renewed yet, and
+// RenewedBy, when the last of them is renewed; and the Secrets of type
+// kubernetes.io/service-account-token created before the switch, which nothing signs again.
+type Tokens struct {
+	Pods      []string  `json:"pods"`
+	RenewedBy time.Time `json:"renewedBy,omitzero"`
+	Secrets   []string  `json:"secrets"`
+}
+
+// Tokens finds the tokens of the old service-account key at now, after the switch at switched. A
+// kubelet renews a projected token once it is older than 80% of its expirationSeconds or than 24
+// hours, so a pod that started before the switch holds a token of the new key at the latest that
+// long after the switch.
+func (a *Agent) Tokens(ctx context.Context, switched, now time.Time) (Tokens, error) {
+	client, _, err := a.k.apiClient(a.k.etcdMember)
+	if err != nil {
+		return Tokens{}, err
+	}
+	pods, err := podsStartedBefore(ctx, client, switched)
+	if err != nil {
+		return Tokens{}, err
+	}
+	var t Tokens
+	for _, p := range pods {
+		renewed := switched.Add(tokenRenewal(p))
+		if renewed.After(now) {
+			t.Pods = append(t.Pods, p.Namespace+"/"+p.Name)
+			if renewed.After(t.RenewedBy) {
+				t.RenewedBy = renewed
+			}
+		}
+	}
+	secrets, err := tokenSecretsOf(ctx, client)
+	if err != nil {
+		return Tokens{}, err
+	}
+	for _, s := range secrets {
+		if s.CreationTimestamp.Time.Before(switched) {
+			t.Secrets = append(t.Secrets, s.Namespace+"/"+s.Name)
+		}
+	}
+	slices.Sort(t.Secrets)
+	t.Pods, t.Secrets = orEmpty(t.Pods), orEmpty(t.Secrets)
+	return t, nil
 }
 
 // Encrypted is how many objects of the encrypted resources etcd holds under each key name, and
@@ -266,7 +347,7 @@ func (k *side) restartAddons(ctx context.Context, c k8s.Cluster, client kubernet
 // rootCAHolds checks that a namespace's kube-root-ca.crt holds the CAs of the fingerprints, which
 // the controller-manager publishes from the CAs it trusts.
 func rootCAHolds(ctx context.Context, client kubernetes.Interface, namespace string, want []string) error {
-	cm, err := client.CoreV1().ConfigMaps(namespace).Get(ctx, "kube-root-ca.crt", metav1.GetOptions{})
+	cm, err := client.CoreV1().ConfigMaps(namespace).Get(ctx, rootCAConfigMap, metav1.GetOptions{})
 	if err != nil {
 		return err
 	}
@@ -327,7 +408,21 @@ func replicas(n *int32) int32 {
 // tokenSecrets lists the Secrets of type kubernetes.io/service-account-token by namespace and
 // name.
 func tokenSecrets(ctx context.Context, client kubernetes.Interface) ([]string, error) {
+	secrets, err := tokenSecretsOf(ctx, client)
+	if err != nil {
+		return nil, err
+	}
 	var names []string
+	for _, s := range secrets {
+		names = append(names, s.Namespace+"/"+s.Name)
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+// tokenSecretsOf lists the Secrets of type kubernetes.io/service-account-token.
+func tokenSecretsOf(ctx context.Context, client kubernetes.Interface) ([]corev1.Secret, error) {
+	var secrets []corev1.Secret
 	opts := metav1.ListOptions{FieldSelector: "type=" + string(corev1.SecretTypeServiceAccountToken), Limit: 250}
 	for {
 		list, err := client.CoreV1().Secrets(metav1.NamespaceAll).List(ctx, opts)
@@ -336,16 +431,84 @@ func tokenSecrets(ctx context.Context, client kubernetes.Interface) ([]string, e
 		}
 		for _, s := range list.Items {
 			if s.Type == corev1.SecretTypeServiceAccountToken {
-				names = append(names, s.Namespace+"/"+s.Name)
+				secrets = append(secrets, s)
 			}
+		}
+		if list.Continue == "" {
+			return secrets, nil
+		}
+		opts.Continue = list.Continue
+	}
+}
+
+// podsStartedBefore lists the pods that have not ended and whose kubelet started them before t, in
+// namespace and name order.
+func podsStartedBefore(ctx context.Context, client kubernetes.Interface, t time.Time) ([]corev1.Pod, error) {
+	var pods []corev1.Pod
+	opts := metav1.ListOptions{Limit: 250}
+	for {
+		list, err := client.CoreV1().Pods(metav1.NamespaceAll).List(ctx, opts)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range list.Items {
+			if p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed || p.Status.StartTime == nil || !p.Status.StartTime.Time.Before(t) {
+				continue
+			}
+			pods = append(pods, p)
 		}
 		if list.Continue == "" {
 			break
 		}
 		opts.Continue = list.Continue
 	}
-	slices.Sort(names)
-	return names, nil
+	slices.SortFunc(pods, func(a, b corev1.Pod) int {
+		return strings.Compare(a.Namespace+"/"+a.Name, b.Namespace+"/"+b.Name)
+	})
+	return pods, nil
+}
+
+// rootCAConfigMap is the ConfigMap the controller-manager publishes the Kubernetes CAs in, which
+// every namespace holds and a pod's kube-api-access volume projects.
+const rootCAConfigMap = "kube-root-ca.crt"
+
+// mountsRootCA reports whether a pod mounts kube-root-ca.crt, through a projected volume such as
+// kube-api-access or a volume of the ConfigMap.
+func mountsRootCA(p corev1.Pod) bool {
+	for _, v := range p.Spec.Volumes {
+		if v.ConfigMap != nil && v.ConfigMap.Name == rootCAConfigMap {
+			return true
+		}
+		if v.Projected != nil && slices.ContainsFunc(v.Projected.Sources, func(s corev1.VolumeProjection) bool {
+			return s.ConfigMap != nil && s.ConfigMap.Name == rootCAConfigMap
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+// tokenRenewal is how long after a token is issued the kubelet renews the pod's projected
+// service-account tokens at the latest: 80% of the longest expirationSeconds, at most 24 hours;
+// zero for a pod without one.
+func tokenRenewal(p corev1.Pod) time.Duration {
+	var renewal time.Duration
+	for _, v := range p.Spec.Volumes {
+		if v.Projected == nil {
+			continue
+		}
+		for _, s := range v.Projected.Sources {
+			if s.ServiceAccountToken == nil {
+				continue
+			}
+			ttl := time.Hour
+			if e := s.ServiceAccountToken.ExpirationSeconds; e != nil {
+				ttl = time.Duration(*e) * time.Second
+			}
+			renewal = max(renewal, min(ttl*8/10, 24*time.Hour))
+		}
+	}
+	return renewal
 }
 
 // rewriteRestarts bounds how often the rewrite starts over when the list it pages through

@@ -92,7 +92,7 @@ the node is on. [Configure the cluster](configure.md) shows `nodeIP`. Deliver th
 documents, or reboot the node once the network is right:
 
 ```sh
-chalkctl config apply w1 --secrets=secrets.age
+chalkctl config apply w1 --secrets=lab.age
 ```
 
 Three other preparation failures name the addresses:
@@ -201,7 +201,7 @@ Pod traffic between nodes travels in flannel's VXLAN, on UDP port 8472. Three ca
 - A node whose address lies outside `vxlanSourceSubnets` of the `Flannel` document refuses to
   prepare, because the other nodes would drop its VXLAN; its line reads
   `preparation failed: the node's address <address> is outside vxlanSourceSubnets ...`. Widen the
-  ranges in the `Flannel` document and deliver it to every node. chalkctl refuses fleet documents
+  ranges in the `Flannel` document and deliver it to every node. chalkctl refuses cluster files
   whose nodes hold different `Flannel` specs.
 - Small packets pass and large ones hang, as with TLS handshakes or large responses: the VXLAN MTU
   is too large for the network. flannel gives its VXLAN devices the MTU minus 50, and the kernel
@@ -221,7 +221,7 @@ kubernetes: worker, joined: the Node has no ipv6 pod range; the control plane al
 
 The controller-manager allocates pod ranges of the families the control planes run with, and this
 worker's `Cluster` document names a family the cluster was not created with. That happens when a
-new worker is installed after `ipFamilies` changed in the fleet documents: running nodes refuse the
+new worker is installed after `ipFamilies` changed in the cluster files: running nodes refuse the
 change, but a new node has no running config to compare with. Restore the original `ipFamilies`,
 deliver the config and reinstall the worker. [Plan a cluster](plan.md) explains why the families
 are fixed.
@@ -240,7 +240,7 @@ This node's document lists other families, or the same ones in another order, so
 etcd nor the kubelet.
 
 Set `ipFamilies` back to the families after `created with`, in that order, and deliver the config
-with `chalkctl config apply cp1 --secrets=secrets.age`. A node whose running config holds the
+with `chalkctl config apply cp1 --secrets=lab.age`. A node whose running config holds the
 changed families refuses that change back. Take it out of etcd with
 `chalkctl k8s etcd-leave --node cp1 --through-others` and reinstall it, as
 [A control plane lost its pinned address](ha-control-plane.md#a-control-plane-lost-its-pinned-address)
@@ -261,7 +261,7 @@ When it expired too, the kubelet cannot reach the API server. Deliver the node's
 with fresh leaf certificates:
 
 ```sh
-chalkctl config apply w1 --materials --secrets=secrets.age
+chalkctl config apply w1 --materials --secrets=lab.age
 ```
 
 chalkctl issues the certificate from the Kubernetes CA in the secrets file.

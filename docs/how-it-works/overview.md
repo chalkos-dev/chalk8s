@@ -76,7 +76,7 @@ The image also carries an orchestration descriptor: which hooks chalkctl calls, 
 and when. It names the phases of a reboot (`beforeReboot`, `ready`, `afterReboot`), of a delivery
 (`beforeDelivery`, `delivered`), of a removal (`remove`, `revoke`), of the cluster's bring-up
 (`bootstrap`, `join`) and of its rotations, and the operations of `chalkctl k8s`. chalkctl reads
-the descriptor from the images of the fleet documents, so the flavor needs no code in chalkctl.
+the descriptor from the images of the cluster files, so the flavor needs no code in chalkctl.
 [Orchestrate a flavor](https://chalkos.dev/build/orchestrate-a-flavor/) describes the descriptor
 in general, and [Write a flavor out of tree](https://chalkos.dev/build/write-a-flavor/) the
 pattern of agent, hooks and grants.
@@ -178,8 +178,8 @@ Everything but what the image fixes is config, in documents of the group `k8s.ch
   the node's BGP sessions.
 
 [Kinds](../reference/kinds.md) lists every field. The cluster's documents go into the files the
-fleet documents give every node, and a node's `Node` into its own file, as [Config and fleet
-documents](https://chalkos.dev/how-it-works/node/config/#fleet-documents-give-each-node-a-set-of-files)
+`Cluster` of the cluster files gives every node, and a node's `Node` into its own file, as
+[Cluster files give each node a set of files](https://chalkos.dev/how-it-works/node/config/#cluster-files-give-each-node-a-set-of-files)
 describes. The `Cluster` document references the `Endpoint` of the API server, which every node
 holds alike. Every field but the endpoint and the images has a default, so a control plane of a
 one-family cluster needs no more than these documents, from the repository's
@@ -240,7 +240,7 @@ checks hold them to it:
 
 - The fields of the `Cluster` kind marked fixed per cluster, among them `endpoint`, `domain`,
   `ipFamilies`, the ranges and `serviceAccount.maxTokenExpirationSeconds`, are compared across the
-  nodes of the fleet documents. `chalkctl validate` names the nodes that disagree, and
+  nodes of the cluster files. `chalkctl validate` names the nodes that disagree, and
   `chalkctl config apply` refuses to deliver to them, as
   [Guard changes](https://chalkos.dev/build/guard-changes/) describes for any kind.
 - The descriptor's consistency rules refuse a run whose nodes hold different `Cluster` or
@@ -297,7 +297,7 @@ cluster:
 - `rotateCertificates` and `serverTLSBootstrap`;
 - the static pods in `/run/k8s/manifests`.
 
-What differs per node goes into `$KUBELET_ARGS`: the node's name in the fleet documents, its
+What differs per node goes into `$KUBELET_ARGS`: the node's name in the cluster files, its
 addresses, its provider ID, labels and taints, and the extra flags of its `Node` document. A
 control plane registers with the taint `node-role.kubernetes.io/control-plane:NoSchedule` unless
 the `Cluster` document sets `allowSchedulingOnControlPlanes: true`. The kubelet may not set
@@ -357,13 +357,13 @@ server = "https://registry-1.docker.io"
 [host."https://192.0.2.12:5000/v2/docker.io"]
   capabilities = ["pull", "resolve"]
   override_path = true
-  ca = "/run/chalkos/node/os-ca.pem"
+  ca = "/run/chalkos/node/cluster-ca.pem"
   client = "/run/containerd/certs.d/k8s-registry-client.pem"
 
 [host."https://[fd00::11]:5000/v2/docker.io"]
   capabilities = ["pull", "resolve"]
   override_path = true
-  ca = "/run/chalkos/node/os-ca.pem"
+  ca = "/run/chalkos/node/cluster-ca.pem"
   client = "/run/containerd/certs.d/k8s-registry-client.pem"
 
 [host."https://mirror.example"]
@@ -371,8 +371,8 @@ server = "https://registry-1.docker.io"
 ```
 
 The node serves `192.0.2.12`, so that endpoint comes first, then the others in the order of
-`endpoints`, then the `Mirror`'s, then the host. containerd verifies the endpoints by the OS CAs in
-`/run/chalkos/node`, which chalkd keeps current, and presents the node's certificate, which
+`endpoints`, then the `Mirror`'s, then the host. containerd verifies the endpoints by the cluster
+CAs in `/run/chalkos/node`, which chalkd keeps current, and presents the node's certificate, which
 `k8s-registry-mirrors` writes from its credentials. The image's rule on `endpoints` refuses a
 control plane whose static addresses the endpoints do not name:
 

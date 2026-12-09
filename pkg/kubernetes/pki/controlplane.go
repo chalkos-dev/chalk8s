@@ -120,6 +120,11 @@ func ControlPlane(s Secrets, c kubernetes.Cluster, n kubernetes.Node, now time.T
 		files[l.cert] = []byte(ck.Certificate)
 		files[l.key] = []byte(ck.Key)
 	}
+	cross, err := s.servingCross()
+	if err != nil {
+		return nil, err
+	}
+	files[FileAPIServer] = append(files[FileAPIServer], cross...)
 
 	for _, kc := range []struct{ file, user string }{
 		{FileControllerManagerConfig, ControllerManagerUser},

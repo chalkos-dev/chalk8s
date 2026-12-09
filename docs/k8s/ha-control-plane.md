@@ -18,7 +18,7 @@ to 192.168.1.13 on one layer-2 segment, behind the VIP 192.168.1.10.
 
 - You have a workstation set up as
   [chalkos's workstation guide](https://chalkos.dev/operate/workstation/) describes, with the
-  fleet documents, the secrets file `secrets.age` and an image of the k8s flavor, such as
+  cluster files, the secrets file `lab.age` and an image of the k8s flavor, such as
   `k8s-1-37-metal`.
 - You made the decisions of [Plan a cluster](plan.md): three control planes, and a VIP as the
   cluster endpoint.
@@ -92,23 +92,20 @@ spec:
   type: controlplane
 ```
 
-`nodes/cp2.yaml` and `nodes/cp3.yaml` differ in their disk, MAC address and address. The fleet
-documents name the cluster with the flavor `k8s` and the three nodes at their addresses:
+`nodes/cp2.yaml` and `nodes/cp3.yaml` differ in their disk, MAC address and address. The cluster
+files name the cluster with the flavor `k8s`, its image and secrets file, and the three nodes at
+their addresses:
 
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: lab}
-spec:
-  images:
-    k8s-metal: {source: {directory: images/k8s-1-37-metal}}
-  secrets: {file: {path: secrets.age}}
-  files: [cluster/*.yaml]
----
-apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}
-spec: {flavor: k8s}
+spec:
+  flavor: k8s
+  images:
+    k8s-metal: {source: {directory: images/k8s-1-37-metal}}
+  secrets: {file: {path: lab.age}}
+  files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -197,9 +194,9 @@ it as a source address: `ip -6 addr` shows it `deprecated`, and FRR announces it
 Install each control plane at the address and with the fingerprint its console shows:
 
 ```sh
-chalkctl install cp1 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint>
-chalkctl install cp2 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint>
-chalkctl install cp3 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint>
+chalkctl install cp1 --secrets=lab.age --address=<address> --fingerprint=<fingerprint>
+chalkctl install cp2 --secrets=lab.age --address=<address> --fingerprint=<fingerprint>
+chalkctl install cp3 --secrets=lab.age --address=<address> --fingerprint=<fingerprint>
 ```
 
 `chalkctl install` gives a node no Kubernetes materials, the cluster's certificates and keys, so
@@ -306,7 +303,7 @@ phase deletes the node's Node and adds the name to the cluster's admission polic
 names:
 
 ```sh
-chalkctl node remove cp3 --secrets=secrets.age
+chalkctl node remove cp3 --secrets=lab.age
 ```
 
 The run of the e2e test, which removed the worker w1, reads:
@@ -340,7 +337,7 @@ Remove its member through the other control planes with
 name or the member's ID:
 
 ```sh
-chalkctl k8s etcd-remove-member --member cp3 --secrets=secrets.age
+chalkctl k8s etcd-remove-member --member cp3 --secrets=lab.age
 ```
 
 The control plane that removes it answers `removed the etcd member cp3 (<id>)`. The same quorum
@@ -348,14 +345,14 @@ guard applies. `--ignore-quorum` skips it, and etcd then accepts no writes until
 remaining members are healthy again.
 
 Then install the replacement machine under the same name, with the addresses of the node's
-`Network` document, so the fleet documents' address stays right. Change its `SystemDisk` if the
+`Network` document, so the cluster files' address stays right. Change its `SystemDisk` if the
 new disk has another serial number or path. Boot it into the installer and install it, with
 `--wipe-disk` when its disk holds data, and give it its materials:
 
 ```sh
-chalkctl install cp3 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint> \
+chalkctl install cp3 --secrets=lab.age --address=<address> --fingerprint=<fingerprint> \
   --wipe-disk
-chalkctl config apply --cluster lab --secrets=secrets.age
+chalkctl config apply --cluster lab --secrets=lab.age
 ```
 
 The node joins etcd as a new member. The old machine's node certificate stays valid until it
@@ -369,11 +366,11 @@ A control plane that keeps its machine but starts over, for a new disk layout or
 leaves etcd first and keeps its name, then is reinstalled:
 
 ```sh
-chalkctl node remove cp3 --keep-name --secrets=secrets.age
-chalkctl node revoke cp3 --secrets=secrets.age
-chalkctl install cp3 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint> \
+chalkctl node remove cp3 --keep-name --secrets=lab.age
+chalkctl node revoke cp3 --secrets=lab.age
+chalkctl install cp3 --secrets=lab.age --address=<address> --fingerprint=<fingerprint> \
   --wipe-disk
-chalkctl config apply --cluster lab --secrets=secrets.age
+chalkctl config apply --cluster lab --secrets=lab.age
 ```
 
 `--keep-name` runs the remove phase, the drain and the leave, and retires nothing.
@@ -395,7 +392,7 @@ member left. Back up what the workloads keep with a tool that works at the Kuber
 List etcd's members, which needs a reader client file or the secrets file:
 
 ```sh
-chalkctl k8s etcd-members --secrets=secrets.age
+chalkctl k8s etcd-members --secrets=lab.age
 ```
 
 The table has the columns of the e2e test's single control plane, a row per member:

@@ -15,7 +15,7 @@ The guide uses the cluster of [Build a cluster on real machines](cluster-on-mach
 `cluster-metal` template's three control planes `cp1`, `cp2` and `cp3` at `192.168.1.11` to
 `192.168.1.13`, with the network's router at `192.168.1.1`. Read that guide first; this one lists
 what changes. The guide builds the cluster's own image, so that the image and the installer carry
-the cluster's OS CA. A published chalkos-k8s image works too, and
+the cluster CA as their Bootstrap CA. A published chalkos-k8s image works too, and
 [Bring a published image across](#bring-a-published-image-across) carries it.
 
 ## What comes in from outside
@@ -30,15 +30,15 @@ from somewhere else:
 | Container images | the registries the `Cluster` document's images name | the cluster registry on the control planes, filled with skopeo |
 | Time | `ptbtime1.ptb.de` to `ptbtime3.ptb.de` over NTS | a time server inside the air gap, named in a `TimeSync` document |
 
-chalkctl needs no internet. It reaches the nodes at the addresses of the fleet documents, reads the
-image directories the fleet documents name, and holds the cluster's secrets on the workstation. An
+chalkctl needs no internet. It reaches the nodes at the addresses of the cluster files, reads the
+image directories the cluster files name, and holds the cluster's secrets on the workstation. An
 image directory carries the flavor's descriptor, so the bring-up and the `chalkctl k8s` operations
 work from it too. The installer holds no config and fetches nothing outside the air gap:
 `chalkctl install` sends it an image directory, or it pulls the image from a registry inside the
 air gap.
 
 The nodes need no DNS names either, as long as every address chalkos-k8s uses is an IP address:
-the fleet documents', the `Endpoint` documents', the `ClusterRegistry`'s endpoints and the
+the cluster files', the `Endpoint` documents', the `ClusterRegistry`'s endpoints and the
 `TimeSync`'s servers. Names outside the cluster do not resolve, in pods or on the nodes. CoreDNS
 forwards every name outside the cluster to the resolvers of the node's `/etc/resolv.conf`, so keep
 a resolver inside the air gap that the nodes' `Network` documents name, such as the network's
@@ -54,7 +54,7 @@ router.
 - The workstation inside the air gap has chalkctl, kubectl, skopeo, jq and yq. Copy chalkctl's
   static program as [Get chalkctl](https://chalkos.dev/operate/workstation/#get-chalkctl)
   describes.
-- The workstation inside the air gap holds the age identity or SSH key that `secrets.age` is
+- The workstation inside the air gap holds the age identity or SSH key that `cluster.age` is
   encrypted to, and reaches every control plane on chalkd's port and on the cluster registry's
   port, TCP 5000.
 - A time server answers NTP inside the air gap, such as a clock with a GPS receiver or a
@@ -69,7 +69,7 @@ router.
 
 In the repository of the cluster, build the image and the installer as the tab "Your own image" of
 [Get the image and the installer](cluster-on-machines.md#get-the-image-and-the-installer)
-describes, with the cluster's OS CA in `osCA`:
+describes, with the cluster CA in `bootstrap-ca.pem`:
 
 ```sh
 nix build .#node-metal -o images/node-metal
@@ -111,7 +111,7 @@ cp "$(nix build --no-link --print-out-paths github:chalkos-dev/chalkos/<rev>#cha
 ```
 
 `<rev>` is the chalkos revision that the cluster's `flake.lock` pins, so chalkctl and the image
-match. The copy holds the fleet documents, the config files, `secrets.age`, `secrets.pub.json`, the
+match. The copy holds the cluster files, the config files, `cluster.age`, `cluster.pub.json`, the
 image, the installer and the container images.
 
 ## Bring a published image across
@@ -120,11 +120,11 @@ Your own build is an image directory already, and the copy above carries it. A c
 publishes one image per Kubernetes minor and platform below `ghcr.io/chalkos-dev/chalkos-k8s`,
 such as `k8s-1-37-metal`, and lists each with its digest in the release notes. Check its signature
 on the connected machine with the `cosign verify` command of the release notes. Inside the air
-gap, the digest that the fleet documents name is what you trust: every pull checks the image's
+gap, the digest that the cluster files name is what you trust: every pull checks the image's
 parts against it.
 
-A published image carries no OS CA. chalkos-k8s publishes no installer: take the installer of the
-chalkos release that the chalkos-k8s release builds on, as
+A published image carries no Bootstrap CA. chalkos-k8s publishes no installer: take the installer
+of the chalkos release that the chalkos-k8s release builds on, as
 [Download chalkctl and the installer](https://chalkos.dev/get-started/releases/#download-chalkctl-and-the-installer)
 shows, or build your own.
 
@@ -220,8 +220,8 @@ chalkctl validate
 ## Install the nodes
 
 Install the three nodes as
-[Build a cluster on real machines](cluster-on-machines.md#install-the-nodes) describes. The fleet
-documents' image is a directory, `images/node-metal`, which chalkctl reads without a network, or a
+[Build a cluster on real machines](cluster-on-machines.md#install-the-nodes) describes. The cluster
+files' image is a directory, `images/node-metal`, which chalkctl reads without a network, or a
 reference in the site's registry. Each control plane starts `k8s-registry.service` at its first
 boot, and every node follows the time server of the `TimeSync`. Do not bring the cluster up yet:
 the control plane's images are not in the registry.
@@ -233,11 +233,11 @@ split it into the three files skopeo reads from a directory, as
 [Push images with skopeo](../k8s/cluster-registry.md#push-images-with-skopeo) explains:
 
 ```sh
-chalkctl client new --name push --role admin --ttl 8h --out admin.json --secrets secrets.age
+chalkctl client new --name push --role admin --ttl 8h --out admin.json --secrets cluster.age
 mkdir -p registry-certs
 jq -r .certificate admin.json >registry-certs/client.cert
 jq -r .key admin.json >registry-certs/client.key
-jq -r .osCA admin.json >registry-certs/ca.crt
+jq -r .clusterCA admin.json >registry-certs/ca.crt
 ```
 
 Push every image of the `Cluster` document to every endpoint, below its host's name, from the
@@ -270,8 +270,8 @@ Bring the cluster up and write a kubeconfig, as
 [Bring the cluster up](cluster-on-machines.md#bring-the-cluster-up) describes:
 
 ```sh
-chalkctl config apply --cluster cluster --secrets secrets.age
-chalkctl k8s kubeconfig --cluster cluster --secrets secrets.age
+chalkctl config apply --cluster cluster --secrets cluster.age
+chalkctl k8s kubeconfig --cluster cluster --secrets cluster.age
 ```
 
 The control planes pull their images from the cluster registry, each from its own endpoint first.
@@ -309,8 +309,8 @@ Every change that brings something new starts on the connected machine.
 ### Upgrade the OS image
 
 Build or pull the new image on the connected machine, bring it across as
-[Bring a published image across](#bring-a-published-image-across) describes, and point the fleet
-documents' image at its directory or its reference in the site's registry. Then roll it out with
+[Bring a published image across](#bring-a-published-image-across) describes, and point the cluster
+files' image at its directory or its reference in the site's registry. Then roll it out with
 `chalkctl upgrade`, as [Upgrade nodes](https://chalkos.dev/operate/upgrade/) describes. chalkctl
 sends an image directory to each node; from the site's registry, each node pulls the image itself.
 
@@ -342,7 +342,7 @@ describes.
 
 - Nothing outside the cluster registry's `mirrors` reaches the nodes. A pod that names an image of
   another host fails to pull it.
-- chalkd does not pull OS images from the cluster registry. A fleet document's image with an `oci`
+- chalkd does not pull OS images from the cluster registry. A Cluster's image with an `oci`
   source needs a registry that the workstation and the nodes reach, such as a site registry inside
   the air gap; without one, the air gap takes image directories.
 - The copies take more space than the nodes use, because `--all` copies every platform of each

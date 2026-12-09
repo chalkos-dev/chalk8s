@@ -18,9 +18,9 @@ builds and the installs.
 The same files run on real machines. Notes titled "On real hardware" say what changes at each step:
 the ports' MAC addresses, the disks' serials and the router's address on your home network.
 
-The lab builds its own images with Nix, so that the images and the installer carry the lab's OS CA
-and can be signed for Secure Boot.
-[The OS CA in the images](https://chalkos.dev/get-started/decisions/#the-os-ca-in-the-images)
+The lab builds its own images with Nix, so that the images and the installer carry the cluster CAs
+of the lab as their Bootstrap CA and can be signed for Secure Boot.
+[The Bootstrap CA in the images](https://chalkos.dev/get-started/decisions/#the-bootstrap-ca-in-the-images)
 explains the choice.
 
 !!! info "An advanced IPv6 and BGP setup"
@@ -139,7 +139,7 @@ Run every later command in `homelab`. The example's files explain themselves in 
 | File | Holds |
 | --- | --- |
 | `flake.nix` | Builds `router-metal` with chalkos-router's `nixosModules.router`, `node-metal` with `chalkos-k8s.nixosModules.k8s`, and the installer. |
-| `chalkos.yaml` | The fleet documents: the cluster `edge` of the flavor `router` with the router, the cluster `lab` of the flavor `k8s` with the three nodes, the address chalkctl reaches each at, their images and files. |
+| `chalkos.yaml` | The cluster files: the cluster `edge` of the flavor `router` with the router, the cluster `lab` of the flavor `k8s` with the three nodes, each with its image, files and secrets file, and the address chalkctl reaches each node at. |
 | `router/router.yaml` | The router's ports, disk, firewall, resolver, time server, BGP and WireGuard. |
 | `router/nat64.yaml` | The router's NAT64, the fabric's way to the IPv4 internet. |
 | `router/secrets.yaml` | The router's WireGuard key and BGP password. |
@@ -150,8 +150,10 @@ Run every later command in `homelab`. The example's files explain themselves in 
 | `chalkos-air-gapped.yaml`, `air-gapped/` | The lab without internet access, an optional variant near the end of this tutorial. |
 | `vm/vm.sh` | Creates and runs the VMs; `vm/vm.sh help` lists its commands. |
 
-The cluster `lab` lists `edge` in its `dependsOn`, so chalkctl reads the clusters in that order,
-the router's first.
+The files hold two clusters, so every chalkctl command of this tutorial names its cluster with
+`-c`, short for `--cluster`: `edge` for the router, `lab` for the nodes. `export
+CHALKOSCLUSTER=lab` makes `lab` the default of the commands that name none. chalkctl reaches the
+nodes through the router, so bring `edge` up first.
 
 ### Get the tools
 
@@ -179,19 +181,33 @@ ports='.[] | [.ifname, .address, .operstate,
 
 ### Generate the lab's secrets
 
-Generate the secrets file and issue yourself a client file with the operator role, as
+Each cluster has a secrets file of its own, which its `Cluster` document names. Generate both and
+issue yourself a client file with the operator role for each cluster, as
 [Generate the cluster's secrets](cluster-on-machines.md#generate-the-clusters-secrets) and
 [Issue your client file](cluster-on-machines.md#issue-your-client-file) describe:
 
 ```sh
-chalkctl gen secrets --recipient "$(cat ~/.ssh/id_ed25519.pub)" --recipient <backup-key>
-chalkctl client new --name=alice --role=operator --secrets=secrets.age
+chalkctl gen secrets -c edge \
+  --recipient "$(cat ~/.ssh/id_ed25519.pub)" --recipient <backup-key>
+chalkctl gen secrets -c lab \
+  --recipient "$(cat ~/.ssh/id_ed25519.pub)" --recipient <backup-key>
+chalkctl client new -c edge --name=alice --role=operator --out ~/.config/chalkos/edge.json
+chalkctl client new -c lab --name=alice --role=operator
 ```
 
-`gen secrets` writes `secrets.age` and its public half, `secrets.pub.json`. `flake.nix` names
-`secrets.pub.json` in the `osCA` of `mkImages`, so the images and the installer carry the lab's OS
-CA, and a machine waiting for its install accepts only your chalkctl. The Kubernetes CAs come once
-the nodes' image is built, in [Build the images and the installer](#build-the-images-and-the-installer).
+`gen secrets` writes `edge.age` and `lab.age` and their public halves, `edge.pub.json` and
+`lab.pub.json`. A client file belongs to one cluster: the lab's goes to `~/.config/chalkos/config`,
+where chalkctl reads it by default, and the router's commands that take a client file name the
+edge's with `--config`. `flake.nix` names `bootstrap-ca.pem` in the `bootstrapCA` of `mkImages`.
+Put both cluster CAs into it:
+
+```sh
+jq -r '.ca[0]' edge.pub.json lab.pub.json > bootstrap-ca.pem
+```
+
+The images and the installer then carry both cluster CAs as their Bootstrap CA, and a machine
+waiting for its install accepts only your chalkctl. The Kubernetes CAs come once the nodes' image is
+built, in [Build the images and the installer](#build-the-images-and-the-installer).
 
 ### Choose your own prefix
 
@@ -237,7 +253,7 @@ files out of it.
 
 ## Build the images and the installer
 
-Build the two images where the fleet documents expect them, and the installer:
+Build the two images where the cluster files expect them, and the installer:
 
 ```sh
 git add .
@@ -258,8 +274,9 @@ The nodes' image declares the cluster's Kubernetes CAs and keys, which the secre
 from the built images. `chalkctl install` refuses an image whose materials the file lacks:
 
 ```sh
-chalkctl secrets sync
-git add secrets.age
+chalkctl secrets sync -c edge
+chalkctl secrets sync -c lab
+git add edge.age lab.age
 ```
 
 With Secure Boot, create your keys in `keys/` and sign copies of the three builds with the db key:
@@ -303,7 +320,7 @@ ports. The MACs and the disk serials are those the example's files select:
 | node2, node3 | as node1 | as node1, with `12` and `13` in place of `11` | `chalkos-node2`, `chalkos-node3` |
 
 `--nodes 1` or `--nodes 2` creates fewer nodes; run `create` again with a larger number to add the
-others later, which leaves the existing VMs as they are. The fleet documents list node1 to node3 all
+others later, which leaves the existing VMs as they are. The cluster files list node1 to node3 all
 the same. With fewer nodes, skip the steps for the missing ones. The test of the VIP in
 [Check BGP and failover](#check-bgp-and-failover) needs three. `vm/vm.sh status` shows the VMs'
 states and disks.
@@ -330,7 +347,7 @@ chalkd prints its certificate's fingerprint, 64 hex characters, and the address 
 DHCP server gave the `wan` port:
 
 ```text
-chalkd: maintenance mode, accepting clients of the OS CA; certificate fingerprint <fingerprint>
+chalkd: maintenance mode, accepting installers of the Bootstrap CAs chalkos cluster CA edge 2026-12 (<fingerprint>), chalkos cluster CA lab 2026-12 (<fingerprint>); certificate fingerprint <fingerprint>
 chalkd: addresses 192.168.246.2; certificate fingerprint <fingerprint>
 ```
 
@@ -349,7 +366,7 @@ installer without checking it. Enrol your keys with
 
 ```sh
 chalkctl secureboot enroll --keys keys --address=192.168.246.2 --fingerprint=<fingerprint> \
-  --option-roms --secrets=secrets.age
+  --option-roms -c edge --secrets=edge.age
 ```
 
 `--option-roms` adds the digests of the option ROMs the firmware loaded to db, here those of the
@@ -397,14 +414,14 @@ Every other document names the ports `wan` and `fabric`.
 each with its serial, and shows the VM's disk as `chalkos-router`:
 
 ```sh
-chalkctl disks router --fingerprint=<fingerprint>
+chalkctl disks router -c edge --fingerprint=<fingerprint>
 ```
 
 Check the files against the images, and install the router:
 
 ```sh
-chalkctl validate
-chalkctl install router --secrets=secrets.age --fingerprint=<fingerprint>
+chalkctl validate -c edge
+chalkctl install router -c edge --secrets=edge.age --fingerprint=<fingerprint>
 ```
 
 `chalkctl validate` prints a line per node, and names the document and field of each mistake.
@@ -433,7 +450,8 @@ starts: its boot manager lists the stick, which comes after the installed disk i
     disk, which `chalkctl disks` shows, into the `SystemDisk`:
 
     ```sh
-    chalkctl node diag router --address=<address> --fingerprint=<fingerprint> addresses \
+    chalkctl node diag router -c edge --address=<address> --fingerprint=<fingerprint> \
+      addresses \
       | jq -r "$ports"
     ```
 
@@ -443,10 +461,11 @@ starts: its boot manager lists the stick, which comes after the installed disk i
 
 ### Check the router
 
-`chalkctl status` reaches the router at its address in the fleet documents:
+`chalkctl status` reaches the router at its address in the cluster files, with the edge's client
+file:
 
 ```sh
-chalkctl status router
+chalkctl status router -c edge --config ~/.config/chalkos/edge.json
 ```
 
 Its router section lists the NAT64 `nat64` with its sessions and bindings. No node runs BGP yet,
@@ -455,7 +474,8 @@ lease and `fabric` with its two addresses, `fdc8:a1b2:c3d4:1::1` and `::2`, and 
 `fdc8:a1b2:c3d4:f0::1`:
 
 ```sh
-chalkctl node diag router addresses | jq -r "$ports"
+chalkctl node diag router -c edge --config ~/.config/chalkos/edge.json addresses \
+  | jq -r "$ports"
 ```
 
 ## Connect the workstation
@@ -495,7 +515,8 @@ The diagnostic `wireguard` shows the router's side of the tunnel, with the works
 its latest handshake. It prints the private key as `(hidden)`:
 
 ```sh
-chalkctl node diag router wireguard interface=wg0
+chalkctl node diag router -c edge --config ~/.config/chalkos/edge.json \
+  wireguard interface=wg0
 ```
 
 !!! note "On real hardware"
@@ -522,7 +543,7 @@ two addresses of the fabric's prefix, one made from the port's MAC address and o
 chalkd then prints all four:
 
 ```text
-chalkd: maintenance mode, accepting clients of the OS CA; certificate fingerprint <fingerprint>
+chalkd: maintenance mode, accepting installers of the Bootstrap CAs chalkos cluster CA edge 2026-12 (<fingerprint>), chalkos cluster CA lab 2026-12 (<fingerprint>); certificate fingerprint <fingerprint>
 chalkd: addresses none yet; certificate fingerprint <fingerprint>
 chalkd: addresses fdc8:a1b2:c3d4:1:0:ff:fe00:1101 fdc8:a1b2:c3d4:1:0:ff:fe00:1102 <random> <random>; certificate fingerprint <fingerprint>
 ```
@@ -567,7 +588,7 @@ and `Node` documents is the one `chalkos.yaml` names for it.
     `--insecure` in place of `--fingerprint`:
 
     ```sh
-    chalkctl node diag router neighbours \
+    chalkctl node diag router -c edge --config ~/.config/chalkos/edge.json neighbours \
       | jq -r '.[] | select(.dev == "fabric" and (.dst | startswith("fe80::")))
           | [.lladdr, (.dst | ltrimstr("fe80::") | split(":") | [range(4 - length) | "0"] + .
             | "fdc8:a1b2:c3d4:1:" + join(":"))] | @tsv'
@@ -578,8 +599,8 @@ and `Node` documents is the one `chalkos.yaml` names for it.
 Validate the files and install the node at the installer's address:
 
 ```sh
-chalkctl validate
-chalkctl install node1 --secrets=secrets.age \
+chalkctl validate -c lab
+chalkctl install node1 -c lab --secrets=lab.age \
   --address=fdc8:a1b2:c3d4:1:0:ff:fe00:1101 --fingerprint=<fingerprint>
 ```
 
@@ -596,7 +617,7 @@ but no Kubernetes materials: the node gets them when the cluster comes up. Until
 reads `kubernetes: control plane, no materials`:
 
 ```sh
-chalkctl status node1
+chalkctl status node1 -c lab
 ```
 
 Repeat the steps for node2 and node3, with the installer addresses that end in `1201` and `1301`.
@@ -608,7 +629,7 @@ Once the nodes are installed, deliver the cluster's config with
 file does not record the cluster `lab` as initialized yet, so the delivery brings it up:
 
 ```sh
-chalkctl config apply --cluster lab --secrets=secrets.age
+chalkctl config apply -c lab --secrets=lab.age
 ```
 
 chalkctl gives the first control plane by name, node1, its materials and bootstraps the cluster
@@ -621,7 +642,7 @@ Write an admin kubeconfig with the operation `chalkctl k8s kubeconfig`, and list
 the VIP:
 
 ```sh
-chalkctl k8s kubeconfig --cluster lab --secrets=secrets.age
+chalkctl k8s kubeconfig -c lab --secrets=lab.age
 export KUBECONFIG=$PWD/kubeconfig
 kubectl get nodes
 ```
@@ -637,8 +658,8 @@ with addresses in the NAT64's prefix. `tcp-connect` then opens a connection to `
 the IPv4 address `1.1.1.1` in the NAT64's prefix:
 
 ```sh
-chalkctl node diag node1 dns-query name=ipv4only.arpa type=AAAA
-chalkctl node diag node1 tcp-connect address=64:ff9b::101:101 port=443
+chalkctl node diag node1 -c lab dns-query name=ipv4only.arpa type=AAAA
+chalkctl node diag node1 -c lab tcp-connect address=64:ff9b::101:101 port=443
 ```
 
 Pods resolve names through CoreDNS, which asks the same resolver, so they reach IPv4-only hosts by
@@ -655,9 +676,9 @@ The diagnostics `bgp-summary` and `bfd-peers` show FRR's own view of the session
 sessions that watch them:
 
 ```sh
-chalkctl status node1
-chalkctl node diag node1 bgp-summary
-chalkctl node diag node1 bfd-peers
+chalkctl status node1 -c lab
+chalkctl node diag node1 -c lab bgp-summary
+chalkctl node diag node1 -c lab bfd-peers
 ```
 
 The router accepts a session from every address of the fabric, and its `bgp:` block in
@@ -669,7 +690,7 @@ show two routes received and the others one. The router sends no routes. The ope
 and the BGP paths behind them:
 
 ```sh
-chalkctl router routes --node router --prefix fdc8:a1b2:c3d4:ff::/64 --protocol bgp
+chalkctl router routes -c edge --node router --prefix fdc8:a1b2:c3d4:ff::/64 --protocol bgp
 ```
 
 ### Pull a cable
@@ -698,7 +719,7 @@ reboots. `chalkctl status` shows which control plane holds the VIP: its `kuberne
 carries `vip: holder`, and the other two `vip: standby`. Reboot the holder, here node1:
 
 ```sh
-chalkctl node reboot node1
+chalkctl node reboot node1 -c lab
 ```
 
 chalkctl checks that etcd keeps its quorum without node1, drains it, reboots it and uncordons it.
@@ -718,15 +739,15 @@ within BFD's second, and the VIP moves when its lease runs out. Start it again w
 To change the cluster, change its files, validate them, and deliver them to the cluster's nodes:
 
 ```sh
-chalkctl validate
-chalkctl config apply --cluster lab --secrets=secrets.age
+chalkctl validate -c lab
+chalkctl config apply -c lab --secrets=lab.age
 ```
 
 Deliver a change of the router's ports, `management` interfaces or firewall on trial, so that the
 router rolls it back when chalkctl loses it:
 
 ```sh
-chalkctl config apply router --try 5m --secrets=secrets.age
+chalkctl config apply router -c edge --try 5m --secrets=edge.age
 ```
 
 A delivery renames a router port at once when its `Link` document gives it a new name, so change
@@ -744,8 +765,8 @@ nix flake update chalkos-k8s
 nix develop
 nix build .#router-metal -o images/router-metal
 nix build .#node-metal -o images/node-metal
-chalkctl upgrade --cluster lab --secrets=secrets.age
-chalkctl upgrade router --secrets=secrets.age
+chalkctl upgrade -c lab --secrets=lab.age
+chalkctl upgrade router -c edge --secrets=edge.age
 ```
 
 The VMs keep running until you stop them. `vm/vm.sh shutdown <vm>` shuts one down, and
@@ -755,7 +776,7 @@ secrets stay. To build the lab again, start at [Create the VMs](#create-the-vms)
 
 ## Run the lab without internet access (optional)
 
-The example holds a variant that cuts the fabric off the internet. Its fleet documents,
+The example holds a variant that cuts the fabric off the internet. Its cluster files,
 `chalkos-air-gapped.yaml`, give the router its files without `router/nat64.yaml`, so the router
 drops its NAT64, and give the nodes `air-gapped/nodes.yaml`. That file holds a `ClusterRegistry`,
 which serves the container images from the control planes at their node addresses, and a
@@ -764,13 +785,13 @@ workstation keeps its tunnel and its own internet access, so it copies the image
 their registries into the cluster registry. [Build an air-gapped cluster](air-gapped.md) explains
 the steps on a cluster of its own; the lab takes them in this order.
 
-Point chalkctl at the variant's fleet documents, check the files and deliver the nodes' config
+Point chalkctl at the variant's cluster files, check the files and deliver the nodes' config
 first, while the NAT64 still runs:
 
 ```sh
-export CHALKOSFLEET=chalkos-air-gapped.yaml
-chalkctl validate
-chalkctl config apply --cluster lab --secrets=secrets.age
+export CHALKOSFILE=chalkos-air-gapped.yaml
+chalkctl validate -c lab
+chalkctl config apply -c lab --secrets=lab.age
 ```
 
 Each control plane starts the cluster registry on port 5000, and containerd on every node looks
@@ -795,11 +816,11 @@ every image of the `Cluster` document from its registry to each control plane, b
 name, with its digest kept:
 
 ```sh
-chalkctl client new --name push --role admin --ttl 8h --out admin.json --secrets=secrets.age
+chalkctl client new -c lab --name push --role admin --ttl 8h --out admin.json
 mkdir -p registry-certs
 jq -r .certificate admin.json >registry-certs/client.cert
 jq -r .key admin.json >registry-certs/client.key
-jq -r .osCA admin.json >registry-certs/ca.crt
+jq -r .clusterCA admin.json >registry-certs/ca.crt
 for ref in $(yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml); do
   for node in node1 node2 node3; do
     skopeo copy --all --preserve-digests --dest-cert-dir registry-certs \
@@ -812,14 +833,14 @@ The example's `.gitignore` keeps `admin.json` and `registry-certs/` out of git. 
 your workloads the same way before you run them. Check that every endpoint holds every image:
 
 ```sh
-chalkctl k8s registry-list --cluster lab
+chalkctl k8s registry-list -c lab
 ```
 
 Every image shows once for each of node1, node2 and node3. Then deliver the router's config, which
 removes the NAT64:
 
 ```sh
-chalkctl config apply router --try 5m --secrets=secrets.age
+chalkctl config apply router -c edge --try 5m --secrets=edge.age
 ```
 
 The fabric reaches no internet from now on. The `time:` line of `chalkctl status node1` names
@@ -827,13 +848,13 @@ The fabric reaches no internet from now on. The `time:` line of `chalkctl status
 fails to pull it. DNS queries still leave through the router's resolver, so the variant is no
 strict air gap.
 
-To connect the lab again, unset `CHALKOSFLEET` and deliver the config of `chalkos.yaml` to the
+To connect the lab again, unset `CHALKOSFILE` and deliver the config of `chalkos.yaml` to the
 router and then to the nodes:
 
 ```sh
-unset CHALKOSFLEET
-chalkctl config apply router --try 5m --secrets=secrets.age
-chalkctl config apply --cluster lab --secrets=secrets.age
+unset CHALKOSFILE
+chalkctl config apply router -c edge --try 5m --secrets=edge.age
+chalkctl config apply -c lab --secrets=lab.age
 ```
 
 The nodes stop the cluster registry and take their default time servers again; the registry's
@@ -863,10 +884,10 @@ The router's advertisements give the ports their addresses. Check that the route
 holds `fdc8:a1b2:c3d4:1::1` with the `addresses` diagnostic, as in
 [Check the router](#check-the-router). When `fabric` is missing and a port of the kernel's name
 shows instead, the MAC address of the router's `Link` document is not the port's: correct it, and
-deliver it with `chalkctl config apply router --try 5m --secrets=secrets.age`, which renames the
-port at once. A node port that shows `DOWN` has no link: `vm/vm.sh link <node> a up` or `b up`
-plugs its cable back in. An installed node configures only the ports named `fabric-a` and
-`fabric-b`: a port that keeps its kernel name takes no address, because the MAC of the node's
+deliver it with `chalkctl config apply router -c edge --try 5m --secrets=edge.age`, which
+renames the port at once. A node port that shows `DOWN` has no link: `vm/vm.sh link <node> a up`
+or `b up` plugs its cable back in. An installed node configures only the ports named `fabric-a`
+and `fabric-b`: a port that keeps its kernel name takes no address, because the MAC of the node's
 `Link` document is not its own.
 
 ### A BGP session does not come up
@@ -878,7 +899,7 @@ is the fabric's prefix with the port's MAC, `fdc8:a1b2:c3d4:1:0:ff:fe00:1101` an
 node1; pass one with `--address`:
 
 ```sh
-chalkctl node diag node1 \
+chalkctl node diag node1 -c lab \
   --address=fdc8:a1b2:c3d4:1:0:ff:fe00:1101 bgp-summary
 ```
 
@@ -904,8 +925,10 @@ NAT64's connections, as
 describes:
 
 ```sh
-chalkctl node diag router dns-query name=ipv4only.arpa type=AAAA server=fdc8:a1b2:c3d4:1::1
-chalkctl node diag router nat64-sessions instance=nat64
+chalkctl node diag router -c edge --config ~/.config/chalkos/edge.json \
+  dns-query name=ipv4only.arpa type=AAAA server=fdc8:a1b2:c3d4:1::1
+chalkctl node diag router -c edge --config ~/.config/chalkos/edge.json \
+  nat64-sessions instance=nat64
 ```
 
 A NAT64 connection needs the router's `wan` address and default route from the WAN network's DHCP

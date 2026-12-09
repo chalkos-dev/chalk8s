@@ -27,6 +27,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/pki/pkitest"
+	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
+	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
 )
 
 var now = time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
@@ -102,7 +104,7 @@ func testNode(t *testing.T, kind, name string, k *k8ssecrets.KubernetesSecrets) 
 // unit every material the node holds: the files of its credentials directory.
 func writeMaterials(t *testing.T, s State, k *k8ssecrets.KubernetesSecrets, kind, name string, at time.Time) {
 	t.Helper()
-	grantMaterials(t, s, k8ssecretstest.KubernetesMaterials(t, *k, pkitest.NodeCA(t, time.Now()), kind, name, at))
+	grantMaterials(t, s, k8ssecretstest.KubernetesMaterials(t, *k, pkitest.NodeIssuer(t, time.Now()), kind, name, at))
 }
 
 // grantMaterials replaces the node's credentials with the materials ms.
@@ -1258,7 +1260,7 @@ func TestPrepareMarksPrepared(t *testing.T) {
 // trusts both, and keeps no client certificate of a CA that no longer issues.
 func TestPrepareGivesTheKubeletEveryCA(t *testing.T) {
 	s := k8ssecretstest.Kubernetes(t, "lab", now)
-	k, err := k8ssecrets.Of(s, "lab")
+	k, err := k8ssecrets.Of(s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1270,13 +1272,13 @@ func TestPrepareGivesTheKubeletEveryCA(t *testing.T) {
 	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, k8ssecretstest.KubernetesDeclarations(), now); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordApplied("lab", now); err != nil {
+	if err := s.RecordApplied(now); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SwitchRotation("lab"); err != nil {
+	if err := s.SwitchRotation(); err != nil {
 		t.Fatal(err)
 	}
-	switched, err := k8ssecrets.Of(s, "lab")
+	switched, err := k8ssecrets.Of(s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1285,7 +1287,7 @@ func TestPrepareGivesTheKubeletEveryCA(t *testing.T) {
 		t.Fatal(err)
 	}
 	ca, _ := os.ReadFile(st.KubeletCA())
-	if k, _ = k8ssecrets.Of(s, "lab"); string(ca) != k.CABundle() || strings.Count(string(ca), "BEGIN CERTIFICATE") != 2 {
+	if k, _ = k8ssecrets.Of(s); string(ca) != k.CABundle() || strings.Count(string(ca), "BEGIN CERTIFICATE") != 2 {
 		t.Error("the kubelet does not trust both Kubernetes CAs")
 	}
 	share, err := st.ReadSecrets()
@@ -1294,6 +1296,33 @@ func TestPrepareGivesTheKubeletEveryCA(t *testing.T) {
 	}
 	if got := currentClient(t, st); got == old || got != *share.Kubelet {
 		t.Error("the kubelet kept its client certificate of the CA that no longer issues")
+	}
+}
+
+// TestReadGrantedCrossCertificate checks that a control plane reads the Kubernetes CA's cross
+// certificate, which chalkd grants while the CAs rotate, beside the CA.
+func TestReadGrantedCrossCertificate(t *testing.T) {
+	s := k8ssecretstest.Kubernetes(t, "lab", now)
+	d := k8ssecretstest.KubernetesDeclarations()
+	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, d, now); err != nil {
+		t.Fatal(err)
+	}
+	ms, err := sdkmaterials.Cut(s, d, sdkmaterials.Node{Name: "cp1", Role: sdkflavor.Role{Names: []string{kubernetes.KindControlPlane}, Coordinator: true}}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := k8ssecrets.Of(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := testNode(t, kubernetes.KindControlPlane, "cp1", &k)
+	grantMaterials(t, st, ms)
+	share, err := st.ReadSecrets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if share.CACross == "" || share.CACross != s.CrossSignedOf("ca") {
+		t.Errorf("the control plane holds the cross certificate %q, want the secrets file's", share.CACross)
 	}
 }
 

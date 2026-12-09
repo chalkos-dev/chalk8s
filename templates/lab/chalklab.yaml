@@ -5,7 +5,7 @@ apiVersion: chalklab.chalkos.dev/v1alpha1
 kind: Lab
 metadata: {name: lab}
 spec:
-  fleet: ./chalkos.yaml
+  file: ./chalkos.yaml
   nodes:
     cp1: {mac: "52:54:00:64:00:11", forwards: [6443]}
     w1: {mac: "52:54:00:64:00:12"}

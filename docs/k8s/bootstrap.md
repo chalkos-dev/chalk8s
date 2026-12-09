@@ -15,9 +15,9 @@ worker `w1`.
 In short:
 
 ```sh
-chalkctl secrets sync --cluster lab --secrets=secrets.age   # before the installs
-chalkctl config apply --cluster lab --secrets=secrets.age
-chalkctl k8s kubeconfig --cluster lab --secrets=secrets.age
+chalkctl secrets sync --cluster lab --secrets=lab.age   # before the installs
+chalkctl config apply --cluster lab --secrets=lab.age
+chalkctl k8s kubeconfig --cluster lab --secrets=lab.age
 kubectl --kubeconfig kubeconfig get nodes
 ```
 
@@ -25,12 +25,12 @@ kubectl --kubeconfig kubeconfig get nodes
 
 - The secrets file holds the cluster's Kubernetes CAs and keys. The images of chalkos-k8s declare
   them, and [`chalkctl secrets sync`](https://chalkos.dev/reference/cli/chalkctl_secrets_sync/)
-  generates them once the fleet documents' images can be read; `chalkctl install` needs them.
+  generates them once the cluster files' images can be read; `chalkctl install` needs them.
 - Every node is installed and back up in normal mode, as
   [Install a node](https://chalkos.dev/operate/install/) describes. An install delivers the node's
   config and no Kubernetes materials, so the node runs no kubelet yet.
 - The cluster's `Cluster` document names the endpoint you chose in [Plan a cluster](plan.md).
-- You hold the secrets file, here `secrets.age`. The bring-up and `chalkctl k8s kubeconfig` issue
+- You hold the secrets file, here `lab.age`. The bring-up and `chalkctl k8s kubeconfig` issue
   certificates from it; `chalkctl status` runs with your client file.
 - kubectl is on your workstation, for the check at the end.
 
@@ -53,7 +53,7 @@ cluster. When the secrets file does not record the cluster as initialized, chalk
 before it delivers config. The trail of chalkos-k8s's end-to-end test:
 
 ```console
-$ chalkctl config apply --cluster lab --secrets=secrets.age
+$ chalkctl config apply --cluster lab --secrets=lab.age
 bootstrap lab on cp1
   materials cp1
   bootstrap on cp1: RETRY "etcd cluster 8138989705488bf0; its Node is not Ready yet: False"
@@ -141,7 +141,7 @@ The operation `chalkctl k8s kubeconfig` writes an admin kubeconfig for the clust
 client certificate it issues from the cluster's Kubernetes CA in the secrets file:
 
 ```console
-$ chalkctl k8s kubeconfig --cluster lab --user e2e --validity 1h --secrets=secrets.age
+$ chalkctl k8s kubeconfig --cluster lab --user e2e --validity 1h --secrets=lab.age
 issue   credential from lab/ca, CN=e2e O=chalkos:cluster-admins, 1h OK  sha256:3cb375f381ff… (credential, redacted)
 render  kubeconfig                                          OK
 wrote kubeconfig (mode 0600)
@@ -158,9 +158,9 @@ unless `--overwrite` is given. The flags:
 | `--kubeconfig` | `kubeconfig` | The file to write; `-` writes to standard output. |
 | `--validity` | `8h` | How long the certificate is valid. |
 | `--user` | `admin` | The user name in the certificate, which the API server's audit log records. |
-| `--cluster` | the only cluster of the flavor | The cluster of the fleet documents. |
+| `--cluster` | the only cluster of the flavor | The cluster of the cluster files. |
 
-The kubeconfig names the fleet documents' cluster as its cluster and `<user>@<cluster>` as its
+The kubeconfig names the cluster files' cluster as its cluster and `<user>@<cluster>` as its
 context, so two clusters' kubeconfigs merge without clashing names. Its server is the URL of the
 endpoint, and it trusts every certificate the nodes accept for the cluster's Kubernetes CA, so it
 keeps working through a rotation of the CA.
@@ -172,7 +172,7 @@ Issue each person a kubeconfig of their own, with their name and the shortest va
 tolerates:
 
 ```sh
-chalkctl k8s kubeconfig --user alice --validity 2160h --kubeconfig alice.kubeconfig --secrets=secrets.age
+chalkctl k8s kubeconfig --user alice --validity 2160h --kubeconfig alice.kubeconfig --secrets=lab.age
 ```
 
 Every kubeconfig of `chalkctl k8s kubeconfig` puts its holder in the group

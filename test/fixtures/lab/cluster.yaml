@@ -1,17 +1,13 @@
 # The cluster of TestKubernetesCluster: a control plane and a worker of the e2e image, whose
 # documents the cluster's files and each node's give.
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: k8s-cluster}
+kind: Cluster
+metadata: {name: lab}
 spec:
+  flavor: k8s
   images:
     k8s-kvm: {source: {directory: images/k8s-kvm}}
   files: [cluster/*.yaml]
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: lab}
-spec: {flavor: k8s}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool

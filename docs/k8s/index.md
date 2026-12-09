@@ -7,7 +7,7 @@ description: "Plan, bring up and run Kubernetes clusters on nodes of chalkos-k8s
 
 These pages are for operators who run a Kubernetes cluster on nodes whose image carries chalkos-k8s,
 the k8s flavor of chalkos. They build on chalkos's [Operate nodes](https://chalkos.dev/operate/):
-they assume a workstation with the fleet documents and the secrets file, and nodes installed as
+they assume a workstation with the cluster files and the secrets file, and nodes installed as
 [Install a node](https://chalkos.dev/operate/install/) describes. Plan the cluster before you
 install its nodes, because a few of its settings are fixed once it runs.
 

@@ -31,8 +31,7 @@ var r1Session = regexp.MustCompile(`(?m)^\s*default\s+k1\s+enp0s3\s+Established\
 func TestKubernetesBGP(t *testing.T) {
 	labtest.RequireEnv(t, "CHALKLAB_CHALKLAB", "CHALKLAB_CHALKCTL", "CHALKLAB_SECRETS", "CHALKLAB_FIXTURES", "CHALKOS_K8S_IMAGE_DIR", "CHALKOS_K8S_ROUTER_IMAGE_DIR")
 	dir := labtest.VMDir(t)
-	fleet := filepath.Join(fixtures, "bgp.yaml")
-	writableSecrets(t, dir, fleet, "bgp", "net")
+	writableSecrets(t, dir, filepath.Join(fixtures, "bgp.yaml"), clusterName)
 	labtest.StartNTP(t)
 	l := labtest.StartLab(t, dir, bgpLab, filepath.Join(fixtures, "bgp-lab.yaml"))
 	state := filepath.Join(l.State, "chalkos.yaml")

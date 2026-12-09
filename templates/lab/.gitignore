@@ -1,7 +1,7 @@
-# The cluster's secrets in plain text. secrets.pub.json, their public part, belongs to the
-# repository: the flake reads it.
-secrets.json
-# What nix build links, the image the fleet documents point at, and the images chalklab sign --out
+# The cluster's secrets in plain text. lab.pub.json, their public part, and bootstrap-ca.pem, its
+# cluster CA, belong to the repository: the flake reads bootstrap-ca.pem.
+lab.json
+# What nix build links, the image the cluster files point at, and the images chalklab sign --out
 # copies.
 result*
 images/

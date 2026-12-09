@@ -106,8 +106,8 @@ protected flags, which are refused.
 Besides the fields fixed by their description, a node that holds Kubernetes materials refuses a
 config that changes the pod range, the service range or the cluster DNS address of a family both
 configs have. chalkctl compares `endpoint`, `ipFamilies`, `domain`, `podCIDRs`, `serviceCIDRs`,
-`dnsIPs` and `serviceAccount.maxTokenExpirationSeconds` across the nodes of a cluster in the fleet
-documents, and refuses a config that differs from another node's.
+`dnsIPs` and `serviceAccount.maxTokenExpirationSeconds` across the nodes of a cluster in the cluster
+files, and refuses a config that differs from another node's.
 
 ## Node
 

@@ -111,8 +111,8 @@ func ControlPlane(ctx context.Context, r tool.Runner, runDir, etcdDir, mark stri
 }
 
 // clientFile is the node's certificate chain and key that containerd presents to the cluster
-// registry's endpoints, below containerd's config_path, readable by root alone. containerd
-// verifies the endpoints' node certificates by the OS CAs of the node's trust, which chalkd keeps
+// registry's endpoints, below containerd's config_path, readable by root alone. containerd verifies
+// the endpoints' node certificates by the cluster CAs of the node's trust, which chalkd keeps
 // current, and reads both files again for every pull.
 const clientFile = "k8s-registry-client.pem"
 
@@ -135,7 +135,7 @@ func registryHosts(runDir, dir string, client bool) (map[string]string, error) {
 	}
 	first := map[string][]config.HostEndpoint{}
 	if ok {
-		e := config.HostEndpoint{OverridePath: true, CA: filepath.Join(nodetrust.Dir, nodetrust.OSCAFile)}
+		e := config.HostEndpoint{OverridePath: true, CA: filepath.Join(nodetrust.Dir, nodetrust.ClusterCAFile)}
 		if client {
 			e.Client = filepath.Join(dir, clientFile)
 		}

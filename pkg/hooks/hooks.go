@@ -28,6 +28,10 @@ const (
 	ReasonMaterialsKind = "MATERIALS_KIND"
 	// ReasonMaterialsNode: a worker's kubelet certificate is for another node.
 	ReasonMaterialsNode = "MATERIALS_NODE"
+	// ReasonNeedsRestart: pods trust the old Kubernetes CA alone until they are restarted.
+	ReasonNeedsRestart = "NEEDS_RESTART"
+	// ReasonRecreate: Secrets hold service-account tokens of the old key until they are recreated.
+	ReasonRecreate = "RECREATE"
 )
 
 // busyRetry is how long a delivery waits before it asks again while the agent is busy.
@@ -90,7 +94,8 @@ func (h *Hooks) Handlers() []hook.Handler {
 		hook.Write("reencrypt-secrets", h.reencryptSecrets, hook.Timeout(reencryptTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Read("token-secrets", h.tokenSecrets, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Read("encrypted-current", h.encryptedCurrent, hook.Timeout(etcdStateTimeout), hook.Reasons(agent.Reasons...)),
-		hook.Read("rotation-notes", h.rotationNotes, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Read("pods-trust-ca", h.podsTrustCA, hook.Timeout(apiTimeout), hook.Reasons(append([]string{ReasonNeedsRestart}, agent.Reasons...)...)),
+		hook.Read("tokens-current", h.tokensCurrent, hook.Timeout(apiTimeout), hook.Reasons(append([]string{ReasonRecreate}, agent.Reasons...)...)),
 		hook.Read("registry-catalog", h.registryCatalog, hook.Timeout(registryTimeout)),
 		hook.Write("registry-delete", h.registryDelete, hook.Timeout(registryTimeout), hook.Reasons(ReasonBadImage)),
 		hook.Write("registry-gc", h.registryCollect, hook.Timeout(collectTimeout)),

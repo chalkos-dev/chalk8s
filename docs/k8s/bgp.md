@@ -20,7 +20,7 @@ alone.
 
 You need:
 
-- nodes installed with an image of the k8s flavor, and their fleet documents;
+- nodes installed with an image of the k8s flavor, and their cluster files;
 - an AS number for the nodes, and the AS numbers and addresses of the routers they peer with;
 - routers that accept the nodes' sessions. A chalkos-router router does so with a `BGPPeer` of its
   own, as chalkos-router's BGP guide describes;
@@ -178,7 +178,7 @@ Validate the files and deliver them to each node, such as cp1:
 
 ```sh
 chalkctl validate
-chalkctl config apply cp1 --secrets=secrets.age
+chalkctl config apply cp1 --secrets=lab.age
 ```
 
 `chalkctl status k1` lists the speaker's BGP sessions in the node's `bgp:` block, a problem
@@ -282,7 +282,7 @@ A delivery that changes the `BGPSpeaker`, a `BGPPeer` or a password reloads `frr
 dry run adds the dummy interface `lb0` to `k1`'s export interfaces:
 
 ```console
-$ chalkctl config apply k1 --secrets=secrets.age --dry-run
+$ chalkctl config apply k1 --secrets=lab.age --dry-run
 k1: config 2 added, 0 removed, 1 changed
 ~ BGPSpeaker "bgp"
     spec.export.interfaces[1]: (none) → "lb0"

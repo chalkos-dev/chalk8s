@@ -14,8 +14,8 @@ one of chalkctl's own commands:
 chalkctl k8s <operation> [flags]
 ```
 
-chalkctl reads the operations from the descriptor of the images the fleet documents name, so the
-commands exist with fleet documents whose images carry the k8s flavor, or with `--address` naming
+chalkctl reads the operations from the descriptor of the images the cluster files name, so the
+commands exist with cluster files whose images carry the k8s flavor, or with `--address` naming
 a node that runs such an image. `modules/k8s/operations.nix` and `modules/k8s/registry.nix`
 declare them.
 
@@ -38,14 +38,14 @@ Every operation takes these flags besides its own:
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--address` | list of [NODE=]ADDR | each node's address in the fleet documents | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
-| `--cluster` | string | the only cluster whose images carry the flavor | Cluster of the fleet documents to operate; required when several clusters carry the flavor. |
+| `--address` | list of [NODE=]ADDR | each node's address in the cluster files | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
+| `--cluster` | string | the only one | Cluster to operate, of those the cluster files name; required when they name several. |
 | `--config` | string | $CHALKOSCONFIG, else ~/.config/chalkos/config, unless --secrets is given | Client file to authenticate with instead of the secrets file. |
-| `--fleet` | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files. |
+| `--file`, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders. |
 | `--identity` | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--overwrite` | boolean | `false` | Replace the files of the operation's outputs. |
-| `--runs-dir` | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock and run record. |
-| `--secrets` | string | the Fleet's spec.secrets.file.path | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
+| `--runs-dir` | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock, run record and outputs record. |
+| `--secrets` | string | the spec.secrets.file.path of the command's Cluster | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
 | `--timeout` | duration | `10m0s` | How long the whole operation may run; a step whose hook answers RETRY is asked again until then. |
 
 Each operation also takes a flag per output, named after the output, that writes the output to a
@@ -55,7 +55,7 @@ cluster's run lock first.
 
 chalkctl prints a line per step as it runs, with the hook, the node it ran on, the hook's answer
 and its message, and then the output. The examples on this page come from the e2e test
-TestKubernetesCluster, whose commands also name its fleet documents and secrets file; file paths
+TestKubernetesCluster, whose commands also name its cluster files and secrets file; file paths
 are shortened.
 
 ## kubeconfig
@@ -70,13 +70,12 @@ the secrets file. The certificate names `--user` as its common name and the grou
 `cluster-admin` ClusterRole, a binding RBAC can remove, unlike the built-in `system:masters`.
 
 The kubeconfig's server is the URL of the `Endpoint` that `spec.endpoint` of the `Cluster`
-document names. It trusts every certificate the nodes accept for the Kubernetes CA, so it keeps
-verifying the API server while the CA rotates. Its cluster is named after the cluster, its user
-after `--user`, and its context is `<user>@<cluster>`.
+document names. It trusts every certificate the nodes accept for the Kubernetes CA. Its cluster is
+named after the cluster, its user after `--user`, and its context is `<user>@<cluster>`.
 
 No node takes part. chalkctl refuses the operation when the flavor's descriptor came from a node
 `--address` names, because a node never decides what chalkctl issues from the cluster's CAs; name
-the image in fleet documents instead.
+the image in cluster files instead.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -89,11 +88,21 @@ $ chalkctl k8s kubeconfig --cluster lab --user e2e --validity 1h --kubeconfig ku
 issue   credential from lab/ca, CN=e2e O=chalkos:cluster-admins, 1h OK  sha256:3cb375f381ff… (credential, redacted)
 render  kubeconfig                                          OK
 wrote kubeconfig (mode 0600)
+recorded in runs/lab.outputs.json: derives from ca, issued by sha256:c07a9f1342be
 ```
 
-A kubeconfig grants `cluster-admin` until its certificate expires or the Kubernetes CA rotates, as
-[Rotate the Kubernetes CAs and keys](../k8s/rotate-kubernetes-cas.md) describes. Write a new one
-when it expires.
+The operation declares that its output derives from the Kubernetes CA, the material `ca`. When it
+writes the kubeconfig to a file, chalkctl records the run in `runs/<cluster>.outputs.json` beside
+the run record: the file's path, the arguments, and the fingerprints of the CA that issued it and
+of those it trusts. A rotation of the Kubernetes CAs makes the kubeconfig stale. Its finish waits
+until the kubeconfig is written again, and prints the command that does it, the same operation
+with the same arguments and `--overwrite`, as
+[Rotate the Kubernetes CAs and keys](../k8s/rotate-kubernetes-cas.md#rotate-the-kubernetes-cas)
+describes. `chalkctl runs outputs` lists the recorded kubeconfigs and whether each is current, and
+`chalkctl runs forget` drops one. A kubeconfig written to standard output is not recorded.
+
+A kubeconfig grants `cluster-admin` until its certificate expires or a rotation of the Kubernetes
+CAs finishes. Write a new one when it expires.
 
 ## etcd-members
 

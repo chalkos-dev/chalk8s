@@ -34,8 +34,8 @@ var haNodes = []string{"cp1", "cp2", "cp3"}
 // haCluster is the lab of TestKubernetesHA.
 type haCluster struct {
 	*labtest.Lab
-	// fleet is the lab's fleet documents.
-	fleet string
+	// file is the lab's cluster files.
+	file string
 	// apiPorts are the host's ports forwarded to each node's API server, and clients a
 	// cluster-admin client of each, once bring-up made them: a node's client fails while it
 	// reboots, so the test asks another's.
@@ -69,7 +69,7 @@ func startHA(t *testing.T) *haCluster {
 	forward := registryGuest + "=" + startRegistry(t)
 	labtest.StartNTP(t)
 	l := labtest.StartLab(t, dir, haLab, filepath.Join(fixtures, "ha-lab.yaml"), "--guest-forward", forward)
-	c := &haCluster{Lab: l, fleet: filepath.Join(l.State, "chalkos.yaml"), apiPorts: map[string]int{}, clients: map[string]kubernetes.Interface{}}
+	c := &haCluster{Lab: l, file: filepath.Join(l.State, "chalkos.yaml"), apiPorts: map[string]int{}, clients: map[string]kubernetes.Interface{}}
 	for _, n := range l.Lab.Nodes {
 		for _, f := range n.Forwards {
 			if f.Guest == apiServerPort {
@@ -91,7 +91,7 @@ func (c *haCluster) bringUp(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Minute)
 	defer cancel()
 	start := time.Now()
-	out, err := labtest.ChalkctlAtContext(ctx, t, nil, c.fleet, "config", "apply", "--cluster", clusterName)
+	out, err := labtest.ChalkctlAtContext(ctx, t, nil, c.file, "config", "apply", "--cluster", clusterName)
 	if err != nil {
 		t.Fatalf("config apply --cluster %s: %v\n%s", clusterName, err, out)
 	}
@@ -111,7 +111,7 @@ func (c *haCluster) bringUp(t *testing.T) {
 func (c *haCluster) makeClients(t *testing.T) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kubeconfig")
-	out, err := labtest.ChalkctlAt(t, nil, c.fleet, "k8s", "kubeconfig", "--cluster", clusterName, "--user", "e2e", "--validity", "1h", "--kubeconfig", path)
+	out, err := labtest.ChalkctlAt(t, nil, c.file, "k8s", "kubeconfig", "--cluster", clusterName, "--user", "e2e", "--validity", "1h", "--kubeconfig", path)
 	if err != nil {
 		t.Fatalf("k8s kubeconfig: %v\n%s", err, out)
 	}
@@ -142,7 +142,7 @@ func (c *haCluster) holders(t *testing.T) []string {
 	t.Helper()
 	var holders []string
 	for _, name := range haNodes {
-		out, err := labtest.ChalkctlAt(t, nil, c.fleet, "status", name)
+		out, err := labtest.ChalkctlAt(t, nil, c.file, "status", name)
 		if err == nil && strings.Contains(out, "vip: holder") {
 			holders = append(holders, name)
 		}
@@ -169,7 +169,7 @@ func (c *haCluster) checkHealthy(t *testing.T) {
 	t.Helper()
 	for _, name := range haNodes {
 		labtest.WaitFor(t, 3*time.Minute, "the Kubernetes status of "+name, func() error {
-			out, err := labtest.ChalkctlAt(t, nil, c.fleet, "status", name)
+			out, err := labtest.ChalkctlAt(t, nil, c.file, "status", name)
 			if err != nil {
 				return fmt.Errorf("%w\n%s", err, out)
 			}
@@ -184,7 +184,7 @@ func (c *haCluster) checkHealthy(t *testing.T) {
 			return nil
 		})
 	}
-	out, err := labtest.ChalkctlAt(t, nil, c.fleet, "k8s", "etcd-members", "--cluster", clusterName)
+	out, err := labtest.ChalkctlAt(t, nil, c.file, "k8s", "etcd-members", "--cluster", clusterName)
 	if err != nil || !strings.Contains(out, "members: 3") {
 		t.Errorf("etcd-members: %v\n%s", err, out)
 	}
@@ -217,7 +217,7 @@ func (c *haCluster) rollingReboot(t *testing.T) {
 		cs := c.clients[other]
 		probe := c.startProbe(t, cs, other, target)
 		start := time.Now()
-		out, err := labtest.ChalkctlAt(t, nil, c.fleet, "node", "reboot", target)
+		out, err := labtest.ChalkctlAt(t, nil, c.file, "node", "reboot", target)
 		if err != nil {
 			t.Fatalf("node reboot %s: %v\n%s", target, err, out)
 		}

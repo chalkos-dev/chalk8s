@@ -35,8 +35,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// OSCA is the OS CA every test node trusts.
-var OSCA = sync.OnceValues(func() (pki.CertKey, error) { return pki.NewOSCA(time.Now()) })
+// ClusterCA is the cluster CA of cluster lab, which every test node trusts.
+var ClusterCA = sync.OnceValues(func() (pki.CertKey, error) { return pki.NewClusterCA("lab", time.Now()) })
 
 // Image is the image.json of a Kubernetes image with flannel, as the builtin kinds of
 // test/fixtures/kinds are.
@@ -53,40 +53,41 @@ const Images = `{apiServer: "registry.k8s.io/kube-apiserver:v1.37.1@sha256:e190f
 	`pause: "registry.k8s.io/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4", ` +
 	`flannel: "ghcr.io/flannel-io/flannel:v0.28.9@sha256:708a2c9c1cfbfe529d1dbb249cb7113af117f3ed26b5e3e4c8ee015e10555204"}`
 
-// nodeCA is the node CA of cluster lab that every test node trusts.
-var nodeCA = sync.OnceValues(func() (pki.CertKey, error) {
-	osCA, err := OSCA()
+// nodeIssuer is the node issuer of cluster lab that every test node trusts.
+var nodeIssuer = sync.OnceValues(func() (pki.CertKey, error) {
+	clusterCA, err := ClusterCA()
 	if err != nil {
 		return pki.CertKey{}, err
 	}
-	return pki.NewNodeCA(osCA, "lab", time.Now())
+	return pki.NewNodeIssuer(clusterCA, "lab", time.Now())
 })
 
-// NodeCA returns the node CA of cluster lab, which the OS CA issued and every test node trusts.
-func NodeCA(t *testing.T) pki.CertKey {
+// NodeIssuer returns the node issuer of cluster lab, which the cluster CA issued and every test
+// node trusts.
+func NodeIssuer(t *testing.T) pki.CertKey {
 	t.Helper()
-	ca, err := nodeCA()
+	ca, err := nodeIssuer()
 	if err != nil {
 		t.Fatal(err)
 	}
 	return ca
 }
 
-// Trust is the trust bundle of a test node of cluster lab: the OS CA and NodeCA.
+// Trust is the trust bundle of a test node of cluster lab: the cluster CA and NodeIssuer.
 func Trust(t *testing.T) *nodev1.TrustBundle {
 	t.Helper()
-	osCA, err := OSCA()
+	clusterCA, err := ClusterCA()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &nodev1.TrustBundle{OsCa: []byte(osCA.Certificate), Cluster: "lab", NodeCa: []byte(NodeCA(t).Certificate)}
+	return &nodev1.TrustBundle{ClusterCa: []byte(clusterCA.Certificate), Cluster: "lab", NodeIssuer: []byte(NodeIssuer(t).Certificate)}
 }
 
-// Materials are a new cluster's materials for the node of the kind and name, with a node CA of the
-// OS CA.
+// Materials are a new cluster's materials for the node of the kind and name, with a node issuer of
+// the cluster CA.
 func Materials(t *testing.T, kind, nodeName string) *nodev1.Materials {
 	t.Helper()
-	return k8ssecretstest.KubernetesMaterials(t, *k8ssecretstest.KubernetesSecrets(t, time.Now()), NodeCA(t), kind, nodeName, time.Now())
+	return k8ssecretstest.KubernetesMaterials(t, *k8ssecretstest.KubernetesSecrets(t, time.Now()), NodeIssuer(t), kind, nodeName, time.Now())
 }
 
 // Secrets are the materials of Materials as the node reads them.

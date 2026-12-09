@@ -66,7 +66,7 @@ A serving node runs `k8s-registry.service` as the user `k8s-registry`, keeps its
 `/var/lib/k8s-registry` and opens the port with the firewall table `inet k8s-registry`. containerd
 pulls from the node's own endpoint first, then from the other endpoints in the order of
 `endpoints`, then from the host's `Mirror` and the host itself. It presents the node's certificate
-and verifies the endpoint's node certificate by the cluster's OS CAs.
+and verifies the endpoint's node certificate by the cluster CAs.
 
 ## Apply the config to every node
 
@@ -75,7 +75,7 @@ starts the registry at its first boot. A running cluster gets it with `chalkctl 
 every Kubernetes node:
 
 ```sh
-chalkctl config apply --cluster lab --secrets secrets.age
+chalkctl config apply --cluster lab --secrets lab.age
 ```
 
 The delivery restarts `k8s-registry-mirrors.service` on every node, which rewrites containerd's
@@ -89,15 +89,15 @@ issues one. skopeo reads a client certificate, its key and the CA that verifies 
 directory, so split an admin client file into those three files:
 
 ```sh
-chalkctl client new --name ci --role admin --ttl 8h --out admin.json --secrets secrets.age
+chalkctl client new --name ci --role admin --ttl 8h --out admin.json --secrets lab.age
 mkdir -p registry-certs
 jq -r .certificate admin.json >registry-certs/client.cert
 jq -r .key admin.json >registry-certs/client.key
-jq -r .osCA admin.json >registry-certs/ca.crt
+jq -r .clusterCA admin.json >registry-certs/ca.crt
 ```
 
-`ca.crt` holds the OS CAs, which issue the node certificates the endpoints serve. Push each image
-to every endpoint below its host's name, with its digest kept:
+`ca.crt` holds the cluster CAs, which issue the node certificates the endpoints serve. Push each
+image to every endpoint below its host's name, with its digest kept:
 
 ```sh
 for endpoint in 192.168.1.11 192.168.1.12 192.168.1.13; do
@@ -118,9 +118,9 @@ registry.k8s.io serves as one. Copy such an image straight from its registry to 
 does, which keeps the list's digest.
 
 The registry refuses a push of another role with `writing to the registry needs a client
-certificate of the admin role`, and any request without a certificate of the OS CA with `reading
-the registry needs a certificate of the OS CA, a node's or a client file's`. It reads the node's
-trust at every request, so a revoked client file or a rotated OS CA takes effect at once.
+certificate of the admin role`, and any request without a certificate of the cluster CA with
+`reading the registry needs a certificate of the cluster CA, a node's or a client file's`. It reads
+the node's trust at every request, so a revoked client file or a rotated cluster CA takes effect at once.
 
 ## List the images on every node
 

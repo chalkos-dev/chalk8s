@@ -23,7 +23,7 @@ let
       // extraImages;
       # The container images the test's registry serves, each an OCI layout by its reference.
       vars.CHALKLAB_K8S_IMAGES = "${kubernetesImages}/images.json";
-      secrets = ../test/fixtures/secrets/secrets.json;
+      secrets = ../test/fixtures/secrets/lab.json;
       fixtures = ../test/fixtures/lab;
     };
 in
