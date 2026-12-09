@@ -133,7 +133,7 @@ spec:
 | `taints[].key` | string | required | Taint key. |
 | `taints[].value` | string or null | `null` | Taint value; null for a taint without a value. |
 | `taints[].effect` | `NoSchedule`, `PreferNoSchedule` or `NoExecute` | required | Effect of the taint on pods that do not tolerate it. |
-| `providerID` | string or null | `null` | Provider ID the node registers with, such as `kubevirt://w1`, by which Cluster API finds the node of a Machine; null registers the node without one. It holds no whitespace, quotes, control characters or backslashes, as it is one of the kubelet's arguments. Fixed once the node holds Kubernetes materials. |
+| `providerID` | string or null | `null` | Provider ID the node registers with, such as `kubevirt://w1`, which the kubelet sets as the Node object's `spec.providerID`; null registers the node without one. It holds no whitespace, quotes, control characters or backslashes, as it is one of the kubelet's arguments. Fixed once the node holds Kubernetes materials. |
 | `nodeIP.addresses` | list of IP or null | `null` | Fixed addresses of the node, at most one per family; null takes the first static address of each family unless `validSubnets` apply. |
 | `nodeIP.validSubnets` | list of string or null | `null` | Subnets the node picks its address from, which replace the Cluster's `nodeIP.validSubnets` as a whole; null takes the Cluster's. |
 | `vip.interface` | string or null | `null` | Interface the node adds the Cluster's VIP addresses to while it holds them; null means the one holding the node's address of their family, which a routed VIP does not allow. Only control planes hold the VIP, so a worker that names one is refused. |
