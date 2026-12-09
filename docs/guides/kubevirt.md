@@ -201,8 +201,8 @@ On a management cluster of your own, name a StorageClass of it in `vmStateStorag
 
 ## Install the controller
 
-Install the controller's Helm chart, version 0.3.2, into the namespace `chalkos-system`, and give
-the namespace the restricted Pod Security Standard:
+Install the controller's Helm chart into the namespace `chalkos-system`, and give the namespace
+the restricted Pod Security Standard:
 
 ```console
 $ helm install chalkos-controller oci://ghcr.io/chalkos-dev/charts/chalkos-controller \
