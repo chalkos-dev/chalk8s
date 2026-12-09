@@ -288,13 +288,13 @@ warning: prod.json holds the cluster's secrets unencrypted; protect it by other 
 
 The file holds no Kubernetes materials yet. The controller adds those the cluster's image declares
 when it first reconciles the Cluster, and writes them into the same Secret. Put the file into a
-Secret of the namespace `fleet-prod` under the key `secrets.json`, and keep `prod.json` in a safe
+Secret of the namespace `prod` under the key `secrets.json`, and keep `prod.json` in a safe
 place, encrypted, or delete it:
 
 ```console
-$ kubectl create namespace fleet-prod
-namespace/fleet-prod created
-$ kubectl create secret generic prod-secrets -n fleet-prod --from-file=secrets.json=prod.json
+$ kubectl create namespace prod
+namespace/prod created
+$ kubectl create secret generic prod-secrets -n prod --from-file=secrets.json=prod.json
 secret/prod-secrets created
 ```
 
@@ -306,7 +306,7 @@ controller keeps it in step.
 
 ## Apply the cluster
 
-The cluster's objects live in the namespace `fleet-prod`. Save them as one file.
+The cluster's objects live in the namespace `prod`. Save them as one file.
 
 ### The documents every node gets
 
@@ -319,7 +319,7 @@ pool control planes and the other workers:
 ```yaml title="cluster.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachineConfig
-metadata: {name: cluster, namespace: fleet-prod}
+metadata: {name: cluster, namespace: prod}
 spec:
   documents: |
     apiVersion: k8s.chalkos.dev/v1alpha1
@@ -345,7 +345,7 @@ spec:
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachineConfig
-metadata: {name: control-plane, namespace: fleet-prod}
+metadata: {name: control-plane, namespace: prod}
 spec:
   documents: |
     apiVersion: k8s.chalkos.dev/v1alpha1
@@ -355,7 +355,7 @@ spec:
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachineConfig
-metadata: {name: workers, namespace: fleet-prod}
+metadata: {name: workers, namespace: prod}
 spec:
   documents: |
     apiVersion: k8s.chalkos.dev/v1alpha1
@@ -376,7 +376,7 @@ the VM's one disk, with an 8 GB VAR partition:
 ```yaml title="cluster.yaml (continued)"
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
-metadata: {name: prod, namespace: fleet-prod}
+metadata: {name: prod, namespace: prod}
 spec:
   flavor: k8s
   images:
@@ -387,7 +387,7 @@ spec:
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
-metadata: {name: control-plane, namespace: fleet-prod}
+metadata: {name: control-plane, namespace: prod}
 spec:
   clusterRef: {name: prod}
   imageName: k8s
@@ -402,7 +402,7 @@ spec:
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
-metadata: {name: workers, namespace: fleet-prod}
+metadata: {name: workers, namespace: prod}
 spec:
   clusterRef: {name: prod}
   imageName: k8s
@@ -429,7 +429,7 @@ takes no tag next to a digest:
 ```yaml title="cluster.yaml (continued)"
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Provision
-metadata: {name: prod-api, namespace: fleet-prod}
+metadata: {name: prod-api, namespace: prod}
 spec:
   classRef: {name: service-lb}
   clusterRef: {name: prod}
@@ -440,7 +440,7 @@ spec:
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Provision
-metadata: {name: prod-control-plane, namespace: fleet-prod}
+metadata: {name: prod-control-plane, namespace: prod}
 spec:
   classRef: {name: kubevirt-node}
   poolRef: {name: control-plane}
@@ -451,7 +451,7 @@ spec:
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Provision
-metadata: {name: prod-workers, namespace: fleet-prod}
+metadata: {name: prod-workers, namespace: prod}
 spec:
   classRef: {name: kubevirt-node}
   poolRef: {name: workers}
@@ -492,11 +492,11 @@ The cluster comes up in this order:
    the control plane and joins the worker, as `chalkctl config apply` does.
 
 Watch the Provisions, Machines (short name `cmach`), Endpoints (`cep`) and the Cluster. `kubectl get
-chalkos -n fleet-prod` lists every chalkos kind at once. Early on, the VMs still import their
+chalkos -n prod` lists every chalkos kind at once. Early on, the VMs still import their
 disks:
 
 ```console
-$ kubectl get provisions,cmach,cep,clusters -n fleet-prod
+$ kubectl get provisions,cmach,cep,clusters -n prod
 NAME                                                 CLASS           POOL            REPLICAS   RUNNING   READY   AGE
 provision.fleet.chalkos.dev/prod-api                 service-lb                                           True    40s
 provision.fleet.chalkos.dev/prod-control-plane       kubevirt-node   control-plane   1          0         False   40s
@@ -513,7 +513,7 @@ A Provision's `Ready` condition says what it waits for. While a VM's pod does no
 `machines` resource of `kubevirt-node` is pending:
 
 ```console
-$ kubectl get provision prod-workers -n fleet-prod -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}'
+$ kubectl get provision prod-workers -n prod -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}'
 waiting for machines
 ```
 
@@ -522,7 +522,7 @@ Once the Machines exist, their `PHASE` moves from `Pending` through `Maintenance
 config:
 
 ```console
-$ kubectl get cmach -n fleet-prod
+$ kubectl get cmach -n prod
 NAME                       CLUSTER   POOL            ADDRESS       PHASE        UP-TO-DATE   AGE
 prod-control-plane-x7k2q   prod      control-plane   10.200.0.21   Installing                3m
 prod-workers-m4tzp         prod      workers         10.200.0.22   Maintenance               3m
@@ -532,7 +532,7 @@ The cluster is up when both Provisions are `Ready`, both Machines run, and the C
 `Initialized` condition is `True` with the reason `Bootstrapped`:
 
 ```console
-$ kubectl get provisions,cmach,cep,clusters -n fleet-prod
+$ kubectl get provisions,cmach,cep,clusters -n prod
 NAME                                                 CLASS           POOL            REPLICAS   RUNNING   READY   AGE
 provision.fleet.chalkos.dev/prod-api                 service-lb                                           True    14m
 provision.fleet.chalkos.dev/prod-control-plane       kubevirt-node   control-plane   1          1         True    14m
@@ -547,7 +547,7 @@ endpoint.fleet.chalkos.dev/prod-api   prod      api        ["172.18.0.3"]   14m
 
 NAME                             FLAVOR   READY   PAUSED   RUN   AGE
 cluster.fleet.chalkos.dev/prod   k8s      True                   14m
-$ kubectl get cluster prod -n fleet-prod -o jsonpath='{.status.conditions[?(@.type=="Initialized")].reason}'
+$ kubectl get cluster prod -n prod -o jsonpath='{.status.conditions[?(@.type=="Initialized")].reason}'
 Bootstrapped
 ```
 
@@ -565,7 +565,7 @@ a Secret the Operation owns:
 ```yaml title="kubeconfig.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Operation
-metadata: {name: prod-kubeconfig, namespace: fleet-prod}
+metadata: {name: prod-kubeconfig, namespace: prod}
 spec:
   clusterRef: {name: prod}
   run:
@@ -578,9 +578,9 @@ spec:
 ```console
 $ kubectl apply -f kubeconfig.yaml
 operation.fleet.chalkos.dev/prod-kubeconfig created
-$ kubectl wait cop/prod-kubeconfig -n fleet-prod --for=jsonpath='{.status.phase}'=Succeeded --timeout=5m
+$ kubectl wait cop/prod-kubeconfig -n prod --for=jsonpath='{.status.phase}'=Succeeded --timeout=5m
 operation.fleet.chalkos.dev/prod-kubeconfig condition met
-$ (umask 077; kubectl get secret prod-kubeconfig -n fleet-prod -o jsonpath='{.data.kubeconfig}' | base64 -d > prod.kubeconfig)
+$ (umask 077; kubectl get secret prod-kubeconfig -n prod -o jsonpath='{.data.kubeconfig}' | base64 -d > prod.kubeconfig)
 ```
 
 The kubeconfig's server is the Endpoint's address, the load balancer, so kubectl reaches the API
@@ -607,9 +607,9 @@ what a stale output is.
 A Provision of a pool has a scale subresource, so `kubectl scale` sets its `replicas`:
 
 ```console
-$ kubectl scale provision/prod-workers -n fleet-prod --replicas=2
+$ kubectl scale provision/prod-workers -n prod --replicas=2
 provision.fleet.chalkos.dev/prod-workers scaled
-$ kubectl get provision prod-workers -n fleet-prod -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}'
+$ kubectl get provision prod-workers -n prod -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}'
 1 of 2 members run
 ```
 
@@ -624,7 +624,7 @@ NAME                       STATUS   ROLES           AGE   VERSION
 prod-control-plane-x7k2q   Ready    control-plane   31m   v1.37.3
 prod-workers-m4tzp         Ready    <none>          30m   v1.37.3
 prod-workers-q9w2c         Ready    <none>          2m    v1.37.3
-$ kubectl scale provision/prod-workers -n fleet-prod --replicas=1
+$ kubectl scale provision/prod-workers -n prod --replicas=1
 provision.fleet.chalkos.dev/prod-workers scaled
 ```
 
@@ -634,7 +634,7 @@ The annotation `fleet.chalkos.dev/replace=true` on a Provision's Machine replace
 joins first, and the old one is removed once the new one runs.
 
 ```console
-$ kubectl annotate cmach prod-workers-m4tzp -n fleet-prod fleet.chalkos.dev/replace=true
+$ kubectl annotate cmach prod-workers-m4tzp -n prod fleet.chalkos.dev/replace=true
 machine.fleet.chalkos.dev/prod-workers-m4tzp annotated
 ```
 
@@ -648,9 +648,9 @@ Delete the Cluster first, then the Provisions. With the whole cluster going, the
 the `remove` phase, and the Endpoint is no longer held by the nodes' config:
 
 ```sh
-kubectl delete -n fleet-prod cluster/prod \
+kubectl delete -n prod cluster/prod \
   provision/prod-control-plane provision/prod-workers provision/prod-api
-kubectl wait -n fleet-prod --for=delete provision --all --timeout 15m
+kubectl wait -n prod --for=delete provision --all --timeout 15m
 ```
 
 The VMs, their DataVolumes and PVCs, the Service and the Endpoint go with their Provisions.
@@ -659,7 +659,7 @@ nodes are gone, delete the namespace, which takes the Secret `prod-secrets`, the
 the pools with it:
 
 ```sh
-kubectl delete namespace fleet-prod
+kubectl delete namespace prod
 ```
 
 To remove the management cluster too, delete the kind cluster, stop cloud-provider-kind, and
