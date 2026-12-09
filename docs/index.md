@@ -23,7 +23,7 @@ takes a cluster from its plan to its upgrades:
 
 1. [Plan a cluster](k8s/plan.md) chooses its control planes, addresses and images.
 2. [Configure Kubernetes](k8s/configure.md) writes its `Cluster`, `Node` and `Addon` documents.
-3. [Bring up a cluster and get a kubeconfig](k8s/bootstrap.md) bootstraps it and joins its nodes.
+3. [Bring up a cluster](k8s/bootstrap.md) bootstraps it and joins its nodes.
 4. [Run a highly available control plane](k8s/ha-control-plane.md) adds control planes and a VIP.
 5. [Upgrade Kubernetes](k8s/upgrade-kubernetes.md) moves the cluster to a new release.
 

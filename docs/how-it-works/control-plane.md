@@ -366,7 +366,7 @@ kubernetes: worker, joined: the Node has no ipv6 pod range; the control plane al
 ## Related pages
 
 - [How Kubernetes runs on a node](overview.md): the units, the agent, the materials and the config.
-- [Bootstrap and get a kubeconfig](../k8s/bootstrap.md) for the bring-up, and
+- [Bring up a cluster](../k8s/bootstrap.md) for the bring-up, and
   [Run a highly available control plane](../k8s/ha-control-plane.md) for joins and membership
   changes.
 - [Operations](../reference/operations.md) for `chalkctl k8s etcd-members`, `etcd-leave` and

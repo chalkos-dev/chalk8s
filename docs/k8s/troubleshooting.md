@@ -14,8 +14,7 @@ disks, upgrades and node certificates.
 ## Before you begin
 
 You need the secrets file or a reader client file for `chalkctl status` and `chalkctl logs`, and a
-kubeconfig for kubectl, which
-[`chalkctl k8s kubeconfig`](../reference/operations.md#kubeconfig) writes.
+kubeconfig for kubectl, which [Get kubeconfigs](kubeconfig.md) writes.
 
 Run `chalkctl status` on the node first. The k8s flavor's status hook adds the node's Kubernetes
 section, as on the e2e test's control plane:
@@ -120,7 +119,7 @@ kubernetes: control plane, waiting for the cluster at https://10.0.0.11:6443; bo
 A control plane that holds its materials reads this until it finds an API server of its cluster at
 the endpoint. Run `chalkctl config apply --cluster <cluster>`: it bootstraps the first control
 plane by name of a cluster the secrets file does not record as initialized, and gives the other
-nodes their materials one wave at a time, as [Bootstrap the cluster](bootstrap.md) describes.
+nodes their materials one wave at a time, as [Bring up a cluster](bootstrap.md) describes.
 
 When the cluster is bootstrapped already, the line means the node finds no API server of its
 cluster at the endpoint. Check that:

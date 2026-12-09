@@ -201,7 +201,7 @@ chalkctl install cp3 --secrets=lab.age --address=<address> --fingerprint=<finger
 
 `chalkctl install` gives a node no Kubernetes materials, the cluster's certificates and keys, so
 each node waits after its first boot. `chalkctl config apply --cluster lab` brings the cluster up,
-as [Bootstrap the cluster](bootstrap.md) describes:
+as [Bring up a cluster](bootstrap.md) describes:
 
 1. cp1, the first control plane by name, gets its materials and bootstraps etcd. The secrets file
    records the etcd cluster's ID as the cluster's.

@@ -609,7 +609,7 @@ chalkctl gives the first control plane by name, node1, its materials and bootstr
 there: node1 starts etcd and the control plane, wins the election for the VIP, adds
 `fdc8:a1b2:c3d4:ff::10` to `node0`, and FRR announces it. node2 and node3 then get their materials
 one at a time and join etcd. Pulling the components' images through the NAT64 takes most of the
-time. [Bring up a cluster and get a kubeconfig](../k8s/bootstrap.md) explains each step.
+time. [Bring up a cluster](../k8s/bootstrap.md) explains each step.
 
 Write an admin kubeconfig with the operation `chalkctl k8s kubeconfig`, and list the nodes through
 the VIP:
@@ -620,7 +620,8 @@ export KUBECONFIG=$PWD/kubeconfig
 kubectl get nodes
 ```
 
-The kubeconfig's certificate is valid for 8 hours unless `--validity` says otherwise. The three
+The kubeconfig's certificate is valid for 8 hours unless `--validity` says otherwise, as
+[Get kubeconfigs](../k8s/kubeconfig.md) describes. The three
 nodes show `Ready`; a node may show `NotReady` for the first minute, until flannel runs on it.
 `kubectl get nodes -o wide` shows each node's address, its /128 on `node0`, as `INTERNAL-IP`. The
 three nodes are control planes and run workloads too.

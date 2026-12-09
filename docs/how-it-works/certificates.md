@@ -225,7 +225,7 @@ The group is used instead of `system:masters` because RBAC can take a group's ac
 it cannot do for `system:masters`. The kubeconfig trusts every certificate the nodes accept for the
 Kubernetes CA. The operation declares that its output derives from the material `ca`, so chalkctl
 records a kubeconfig it writes to a file, and a rotation of the CAs waits for it to be written
-again. [Operations](../reference/operations.md#kubeconfig) lists the flags.
+again. [Get kubeconfigs](../k8s/kubeconfig.md) shows how to write and refresh them.
 
 ## A rotation replaces the Kubernetes CAs and keys
 

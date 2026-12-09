@@ -451,7 +451,7 @@ chalkctl gives the first control plane by name, cp1, its materials and bootstrap
 there: cp1 starts etcd and the control plane, and wins the election for the VIP. chalkctl records
 the etcd cluster's ID in the secrets file. Then cp2 and cp3 get their materials one at a time, and
 each joins etcd once the one before became a voter with its Node `Ready`. Pulling the components'
-images takes most of the time. [Bootstrap and get a kubeconfig](../k8s/bootstrap.md) explains each
+images takes most of the time. [Bring up a cluster](../k8s/bootstrap.md) explains each
 step.
 
 Write an admin kubeconfig with the operation `chalkctl k8s kubeconfig`:
@@ -462,6 +462,7 @@ chalkctl k8s kubeconfig --cluster cluster --secrets=cluster.age
 
 It issues a client certificate from the cluster's Kubernetes CA, valid for 8 hours unless
 `--validity` says otherwise, and writes `kubeconfig` with mode 0600.
+[Get kubeconfigs](../k8s/kubeconfig.md) covers kubeconfigs for other people.
 
 ## Check that it worked
 

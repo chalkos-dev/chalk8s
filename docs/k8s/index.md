@@ -14,7 +14,7 @@ install its nodes, because a few of its settings are fixed once it runs.
 ## Read in this order
 
 1. [Plan a cluster](plan.md) fixes the settings that cannot change later.
-2. [Bring up a cluster and get a kubeconfig](bootstrap.md) bootstraps the first control plane and
+2. [Bring up a cluster](bootstrap.md) bootstraps the first control plane and
    joins the other nodes with `chalkctl config apply`.
 3. [Run a highly available control plane](ha-control-plane.md) adds the other control planes.
 4. [Upgrade Kubernetes](upgrade-kubernetes.md) moves the cluster to a newer release.
@@ -33,7 +33,7 @@ that need kernel modules or programs of the host.
 
     Decide the control planes, the cluster endpoint, the address families and scheduling before installing a cluster
 
--   __[Bring up a cluster and get a kubeconfig](bootstrap.md)__
+-   __[Bring up a cluster](bootstrap.md)__
 
     ---
 

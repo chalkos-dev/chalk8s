@@ -92,14 +92,10 @@ recorded in runs/lab.outputs.json: derives from ca, issued by sha256:c07a9f1342b
 ```
 
 The operation declares that its output derives from the Kubernetes CA, the material `ca`. When it
-writes the kubeconfig to a file, chalkctl records the run in `runs/<cluster>.outputs.json` beside
-the run record: the file's path, the arguments, and the fingerprints of the CA that issued it and
-of those it trusts. A rotation of the Kubernetes CAs makes the kubeconfig stale. Its finish waits
-until the kubeconfig is written again, and prints the command that does it, the same operation
-with the same arguments and `--overwrite`, as
-[Rotate the Kubernetes CAs and keys](../k8s/rotate-kubernetes-cas.md#rotate-the-kubernetes-cas)
-describes. `chalkctl runs outputs` lists the recorded kubeconfigs and whether each is current, and
-`chalkctl runs forget` drops one. A kubeconfig written to standard output is not recorded.
+writes the kubeconfig to a file, chalkctl records the run in `runs/<cluster>.outputs.json`, and a
+rotation of the Kubernetes CAs waits until the kubeconfig is written again, as
+[Keep kubeconfigs current through a rotation](../k8s/kubeconfig.md#keep-kubeconfigs-current-through-a-rotation)
+describes. A kubeconfig written to standard output is not recorded.
 
 A kubeconfig grants `cluster-admin` until its certificate expires or a rotation of the Kubernetes
 CAs finishes. Write a new one when it expires.

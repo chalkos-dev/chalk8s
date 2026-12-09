@@ -1,9 +1,9 @@
 ---
-title: "Bring up a cluster and get a kubeconfig"
-description: "Bootstrap the first control plane, join the other nodes and issue kubeconfigs for the Kubernetes API"
+title: "Bring up a cluster"
+description: "Bootstrap the first control plane and join the other nodes with one chalkctl config apply"
 ---
 
-# Bring up a cluster and get a kubeconfig
+# Bring up a cluster
 
 This page is for an operator whose nodes are installed and waiting for their cluster. One
 `chalkctl config apply` of the cluster bootstraps Kubernetes on the first control plane and joins
@@ -137,59 +137,14 @@ versions: API server 1.37.3, kubelet 1.37.3
 
 ## Get a kubeconfig
 
-The operation `chalkctl k8s kubeconfig` writes an admin kubeconfig for the cluster endpoint, with a
-client certificate it issues from the cluster's Kubernetes CA in the secrets file:
-
-```console
-$ chalkctl k8s kubeconfig --cluster lab --user e2e --validity 1h --secrets=lab.age
-issue   credential from lab/ca, CN=e2e O=chalkos:cluster-admins, 1h OK  sha256:3cb375f381ff… (credential, redacted)
-render  kubeconfig                                          OK
-wrote kubeconfig (mode 0600)
-```
-
-The trail names the certificate by its SHA-256 and never prints the key. The defaults write
-`./kubeconfig` for the user `admin`, valid for eight hours. Write a new one from the secrets file
-when it expires, or pass a longer `--validity` for a kubeconfig that must last. The file holds the
-certificate's private key and is written with mode 0600. chalkctl leaves an existing file as it is
-unless `--overwrite` is given. The flags:
-
-| Flag | Default | Sets |
-| --- | --- | --- |
-| `--kubeconfig` | `kubeconfig` | The file to write; `-` writes to standard output. |
-| `--validity` | `8h` | How long the certificate is valid. |
-| `--user` | `admin` | The user name in the certificate, which the API server's audit log records. |
-| `--cluster` | the only cluster of the flavor | The cluster of the cluster files. |
-
-The kubeconfig names the cluster files' cluster as its cluster and `<user>@<cluster>` as its
-context, so two clusters' kubeconfigs merge without clashing names. Its server is the URL of the
-endpoint, and it trusts every certificate the nodes accept for the cluster's Kubernetes CA, so it
-keeps working through a rotation of the CA.
-[chalkctl k8s operations](../reference/operations.md#kubeconfig) lists every flag of the operation.
-
-## Give someone access to the Kubernetes API
-
-Issue each person a kubeconfig of their own, with their name and the shortest validity your routine
-tolerates:
+Write an admin kubeconfig from the secrets file:
 
 ```sh
-chalkctl k8s kubeconfig --user alice --validity 2160h --kubeconfig alice.kubeconfig --secrets=lab.age
+chalkctl k8s kubeconfig --cluster lab --secrets=lab.age
 ```
 
-Every kubeconfig of `chalkctl k8s kubeconfig` puts its holder in the group
-`chalkos:cluster-admins`, which chalkos-k8s's add-ons bind to `cluster-admin`, so each one grants
-full access to the cluster.
-
-Nothing revokes a single kubeconfig. It works until its certificate expires or the Kubernetes CA is
-rotated. [Rotate the Kubernetes CAs and keys](rotate-kubernetes-cas.md) takes access away from
-everyone at once, so a short `--validity` lets a kubeconfig lapse without a rotation.
-
-Narrower access uses Kubernetes RBAC. The API server accepts only client certificates and
-service-account tokens, as
-[Configure Kubernetes](configure.md#choose-how-clients-authenticate-to-the-api-server) explains. A
-cluster admin can issue a client certificate for a user and group of their choice through the
-Kubernetes
-[certificate signing request API](https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/#normal-user),
-and bind that user or group to a narrower role.
+It is valid for eight hours. [Get kubeconfigs](kubeconfig.md) covers its flags, kubeconfigs for
+other people, and refreshing them around a rotation of the Kubernetes CAs.
 
 ## Check that it worked
 

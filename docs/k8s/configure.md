@@ -415,7 +415,7 @@ the Kubernetes cluster the documents give: Cluster "default": extraArgs: kube-ap
 ```
 
 For access narrower than `cluster-admin`, bind users and groups to roles with RBAC.
-[Bring up a cluster and get a kubeconfig](bootstrap.md#give-someone-access-to-the-kubernetes-api)
+[Give someone access to the Kubernetes API](kubeconfig.md#give-someone-access-to-the-kubernetes-api)
 describes the kubeconfigs chalkctl issues.
 
 ## Set the pod network's MTU and VXLAN sources
