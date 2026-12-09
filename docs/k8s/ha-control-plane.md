@@ -129,10 +129,7 @@ VIP per family, and the endpoint's first address must be one of the VIPs. Check 
 The default mode of the VIP, `l2`, needs the control planes on one layer-2 segment: the holder
 announces the VIP there with gratuitous ARP and unsolicited neighbour advertisements. When the
 control planes sit on different links, or the nodes announce their addresses to a fabric over BGP,
-set `spec.vip.mode` to `routed`. The holder then adds the VIP to an interface as a /32 or /128
-host address and announces nothing on the link, so a routing daemon on each control plane
-announces it. The k8s flavor's own speaker is FRR, which [Announce addresses with BGP](bgp.md)
-sets up.
+set `spec.vip.mode` to `routed`:
 
 ```yaml title="cluster/cluster.yaml"
 apiVersion: k8s.chalkos.dev/v1alpha1
@@ -144,50 +141,9 @@ spec:
   # images as above
 ```
 
-Each control plane names the interface it adds the VIP to in `spec.vip.interface`, usually a dummy
-interface that holds only the VIP. The node's file creates it with a `NetDev` document and brings
-it up with a `Network` document, and its `BGPSpeaker` exports it:
-
-```yaml title="nodes/cp1.yaml"
-apiVersion: k8s.chalkos.dev/v1alpha1
-kind: Node
-metadata: {name: default}
-spec:
-  type: controlplane
-  vip: {interface: vip0}
----
-apiVersion: networkd.chalkos.dev/v1alpha1
-kind: NetDev
-metadata: {name: 20-vip0}
-spec:
-  netDev: {name: vip0, kind: dummy}
----
-apiVersion: networkd.chalkos.dev/v1alpha1
-kind: Network
-metadata: {name: 20-vip0}
-spec:
-  match: {name: vip0}
-  network: {keepConfiguration: "yes"}
----
-apiVersion: k8s.chalkos.dev/v1alpha1
-kind: BGPSpeaker
-metadata: {name: bgp}
-spec:
-  asn: 65011
-  routerID: 0.0.0.11
-  export: {interfaces: [vip0]}
-```
-
-`keepConfiguration: "yes"` keeps the VIP, which networkd did not configure itself, when networkd
-configures `vip0` again. The node's `BGPPeer` documents and its other documents stay as for any
-BGP node. `chalkctl validate` refuses a control plane without `vip.interface` in a cluster with a
-routed VIP, and a worker that names one.
-
-FRR announces the VIP while the node holds it on an exported interface, so the route follows the
-holder: when another control plane wins the election, the old holder's FRR withdraws the route and
-the new holder's announces it. A failover takes the election's time plus the time the sessions
-need to move the route. An IPv6 VIP is added with a preferred lifetime of 0, so the node never uses
-it as a source address: `ip -6 addr` shows it `deprecated`, and FRR announces it all the same.
+The holder then adds the VIP to an interface that each control plane's `Node` names in
+`spec.vip.interface`, and the node's BGP speaker announces it.
+[Announce the VIP](bgp.md#announce-the-vip) sets up the interface and the speaker.
 
 ## Install the three and bring the cluster up
 

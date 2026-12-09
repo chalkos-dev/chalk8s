@@ -786,30 +786,10 @@ and `fabric-b`: a port that keeps its kernel name takes no address, because the 
 
 ### A BGP session does not come up
 
-The router's `bgp:` block shows no line for a port that never connected. Without a session the
-router has no route to the node's address, so chalkctl does not reach the node there. The node
-still answers at its ports' addresses of the fabric, through its advertised default gateway. Each
-is the fabric's prefix with the port's MAC, `fdc8:a1b2:c3d4:1:0:ff:fe00:1101` and `...:1102` for
-node1; pass one with `--address`:
-
-```sh
-chalkctl node diag node1 -c lab \
-  --address=fdc8:a1b2:c3d4:1:0:ff:fe00:1101 bgp-summary
-```
-
-Check, on the node:
-
-- the ports' names: the `addresses` diagnostic shows `fabric-a` and `fabric-b`, the names that the
-  `BGPPeer` documents of `bgp/fabric.yaml` list. FRR runs no session on a port of another name;
-- the password: the kernel drops TCP segments whose MD5 signature does not match, so neither side
-  logs a refused session. The router has no `bgp:` line for the node, and on the node
-  `bgp-summary` shows the sessions in `Connect` or `Active` instead of a count of received
-  prefixes. Compare the passwords of `router/secrets.yaml` and `bgp/secrets.yaml`, which must be
-  the same.
-
-The router's firewall accepts BGP and BFD from the fabric's prefix by itself, and each node opens
-BFD's port to its `BGPPeer`s with `bfd`. [Fix a refused delivery](../k8s/bgp.md#fix-a-refused-delivery)
-lists the node's refusals of a BGP config.
+The router's `bgp:` block shows no line for a port that never connected, and chalkctl does not
+reach the node at its own address. Reach it at a port's address of the fabric, such as
+`fdc8:a1b2:c3d4:1:0:ff:fe00:1101` for node1, and check the ports' names and the BGP password, as
+[A session does not come up](../k8s/bgp.md#a-session-does-not-come-up) describes.
 
 ### A name does not resolve, or a connection to the internet fails
 

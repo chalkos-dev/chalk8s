@@ -784,7 +784,7 @@ chalkctl node diag node1 -c lab routes family=inet6
 
 The kernel drops TCP segments whose MD5 signature does not match, so a wrong password logs nothing
 on either side: the session stays in `Connect` or `Active`. Compare the passwords of the two sides.
-[A BGP session does not come up](home-lab.md#a-bgp-session-does-not-come-up) of the home lab lists
+[A session does not come up](../k8s/bgp.md#a-session-does-not-come-up) lists
 the other causes. `the image declares no diagnostic "bird-protocols"` means the node still runs an
 image without it.
 
