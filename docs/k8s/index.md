@@ -51,7 +51,7 @@ that need kernel modules or programs of the host.
 
     Run three control planes behind a VIP, and add, replace or remove one while etcd keeps its quorum
 
--   __[Run an air-gapped cluster with the cluster registry](cluster-registry.md)__
+-   __[Serve images from the cluster registry](cluster-registry.md)__
 
     ---
 

@@ -173,7 +173,7 @@ warning: node cp1: Cluster "default": images.proxy: registry.k8s.io/kube-proxy:v
 containerd pulls the images when the static pods, the add-ons and the pods need them, through the
 `Registry` and `Mirror` documents. A cluster without internet access serves them from a mirror, as
 chalkos's [Registries and mirrors](https://chalkos.dev/operate/registries/) describes, or from its
-control planes, as [Run an air-gapped cluster with the cluster registry](cluster-registry.md)
+control planes, as [Serve images from the cluster registry](cluster-registry.md)
 describes.
 
 ### Keep the versions within the skew policy

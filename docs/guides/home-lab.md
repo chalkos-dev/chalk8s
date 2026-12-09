@@ -877,7 +877,7 @@ EOF
 ```
 
 Issue an admin client file for eight hours and split it into the three files skopeo reads from a
-directory, as [Push images with skopeo](../k8s/cluster-registry.md#push-images-with-skopeo)
+directory, as [Push the images](../k8s/cluster-registry.md#push-the-images)
 explains. Then push every image to each control plane, below its host's name:
 
 ```sh
@@ -1061,6 +1061,6 @@ lists the common causes.
   and how to replace a control plane.
 - [Announce addresses with BGP](../k8s/bgp.md) covers the nodes' BGP speaker: its peers, the
   default route, its diagnostics and the deliveries it refuses.
-- [Run an air-gapped cluster with the cluster registry](../k8s/cluster-registry.md) covers the
+- [Serve images from the cluster registry](../k8s/cluster-registry.md) covers the
   registry's endpoints, its disk and the `chalkctl k8s registry-*` operations.
 - [Write a BGP extension](bgp-extension.md) writes a BGP speaker of your own for the lab's nodes.

@@ -368,5 +368,5 @@ of FRR.
 
 ## What next
 
-- [Run an air-gapped cluster with the cluster registry](cluster-registry.md) serves the cluster's
+- [Serve images from the cluster registry](cluster-registry.md) serves the cluster's
   images from its own nodes, which BGP's routes reach.
