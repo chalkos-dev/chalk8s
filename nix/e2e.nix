@@ -23,6 +23,8 @@ let
       // extraImages;
       # The container images the test's registry serves, each an OCI layout by its reference.
       vars.CHALKLAB_K8S_IMAGES = "${kubernetesImages}/images.json";
+      # The secrets file of the cluster net, which holds TestKubernetesBGP's router.
+      vars.CHALKLAB_NET_SECRETS = "${../test/fixtures/secrets/net.json}";
       secrets = ../test/fixtures/secrets/lab.json;
       fixtures = ../test/fixtures/lab;
     };

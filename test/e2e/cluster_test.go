@@ -24,7 +24,8 @@ import (
 // directory.
 const clusterLab = "k8s-cluster"
 
-// clusterName is the Cluster of cluster.yaml, whose secrets file CHALKLAB_SECRETS is.
+// clusterName is the Cluster of cluster.yaml, whose secrets file CHALKLAB_SECRETS is: the fixtures
+// name it secrets.json.
 const clusterName = "lab"
 
 // registryGuest is where the nodes reach the test's registry: chalklab forwards it to the host.
@@ -87,7 +88,7 @@ func startCluster(t *testing.T) *kubernetesCluster {
 	t.Helper()
 	labtest.RequireEnv(t, "CHALKLAB_CHALKLAB", "CHALKLAB_CHALKCTL", "CHALKLAB_SECRETS", "CHALKLAB_FIXTURES", "CHALKOS_K8S_IMAGE_DIR", "CHALKLAB_K8S_IMAGES")
 	dir := labtest.VMDir(t)
-	writableSecrets(t, dir, filepath.Join(fixtures, "cluster.yaml"), clusterName)
+	labSecrets(t, filepath.Join(fixtures, "cluster.yaml"))
 	forward := registryGuest + "=" + startRegistry(t)
 	labtest.StartNTP(t)
 	l := labtest.StartLab(t, dir, clusterLab, filepath.Join(fixtures, "cluster-lab.yaml"), "--guest-forward", forward)
@@ -108,24 +109,36 @@ func startCluster(t *testing.T) *kubernetesCluster {
 	return c
 }
 
-// writableSecrets copies CHALKLAB_SECRETS, the secrets file of the cluster, which is read-only in
-// the store, into dir, points CHALKLAB_SECRETS at the copy and generates the materials the images
-// of the cluster of file declare into it, which chalkctl install requires and the bring-up
-// delivers. chalkctl records the cluster's ID there.
-func writableSecrets(t *testing.T, dir, file, cluster string) {
+// writableSecrets copies src, a secrets file of the cluster of file, which is read-only in the
+// store, to name in the copy of the fixtures, the file the Cluster names in spec.secrets.file, in
+// place of the link labtest.Setup made there. It generates the materials the images of the cluster
+// declare into the copy, which chalkctl install requires and the bring-up delivers, and returns
+// the copy's path. chalkctl records the cluster's ID there.
+func writableSecrets(t *testing.T, file, cluster, src, name string) string {
 	t.Helper()
-	data, err := os.ReadFile(os.Getenv("CHALKLAB_SECRETS"))
+	data, err := os.ReadFile(src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, cluster+".json")
+	path := filepath.Join(fixtures, name)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CHALKLAB_SECRETS", path)
-	if out, err := labtest.ChalkctlAt(t, nil, file, "secrets", "sync", "--cluster", cluster); err != nil {
+	if out, err := labtest.Chalkctl(t, "secrets", "sync", "--cluster", cluster, "--file", file, "--secrets", path); err != nil {
 		t.Fatalf("secrets sync --cluster %s: %v\n%s", cluster, err, out)
 	}
+	return path
+}
+
+// labSecrets copies CHALKLAB_SECRETS, the secrets file of the cluster lab of file, with
+// writableSecrets to secrets.json, which the fixtures' Cluster lab names, and points
+// CHALKLAB_SECRETS at the copy, with which labtest runs chalkctl.
+func labSecrets(t *testing.T, file string) {
+	t.Helper()
+	t.Setenv("CHALKLAB_SECRETS", writableSecrets(t, file, clusterName, os.Getenv("CHALKLAB_SECRETS"), labtest.FixtureSecretsFile))
 }
 
 // bringUp brings the cluster up with chalkctl config apply: cp1 gets its materials and
