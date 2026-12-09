@@ -131,6 +131,8 @@ that these packages read.
 
 - The [provider README](https://github.com/trevex/cluster-api-provider-chalkos#readme) is the full
   reference of the providers' API, their security model, rolls, remediation and rotations.
+- [Run a chalkos-k8s cluster on KubeVirt](kubevirt.md) provisions a chalkos-k8s cluster of
+  KubeVirt VMs with the chalkos controller, which runs chalkos-k8s images today.
 - [Build a cluster on real machines](cluster-on-machines.md) runs a chalkos-k8s cluster with
   chalkctl, which brings it up through the same descriptor.
 - [Plan a cluster](../k8s/plan.md) explains the choices behind a cluster's documents.
