@@ -840,13 +840,15 @@ The cluster runs the eight images of the `images` block of the `Cluster` documen
 They are the API server, the controller-manager, the scheduler, kube-proxy, etcd, CoreDNS and the
 pod sandbox from `registry.k8s.io`, and flannel from `ghcr.io`. The k8s flavor runs no other
 container image: FRR and the cluster registry run from the nodes' image. Pull each image into a
-directory of its own below `images/containers/`, which the example's `.gitignore` keeps out of git:
+directory of its own below `images/containers/`, which the example's `.gitignore` keeps out of git.
+skopeo checks every image against a trust policy and stops without one; the example's
+`policy.json` accepts any image, as the digests in `cluster/cluster.yaml` pin them already:
 
 ```sh
 for ref in $(yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml); do
   dir="images/containers/${ref%%@*}"
   rm -rf "$dir" && mkdir -p "$dir"
-  skopeo copy --all --preserve-digests "docker://$ref" "dir:$dir"
+  skopeo copy --policy policy.json --all --preserve-digests "docker://$ref" "dir:$dir"
 done
 ```
 
@@ -885,7 +887,7 @@ jq -r .key admin.json >registry-certs/client.key
 jq -r .clusterCA admin.json >registry-certs/ca.crt
 for ref in $(yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml); do
   for node in node1 node2 node3; do
-    skopeo copy --all --preserve-digests --dest-cert-dir registry-certs \
+    skopeo copy --policy policy.json --all --preserve-digests --dest-cert-dir registry-certs \
       "dir:images/containers/${ref%%@*}" "docker://$node:5000/${ref%%@*}"
   done
 done
