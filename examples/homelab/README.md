@@ -1,7 +1,7 @@
 # A chalkos-k8s home lab
 
 This example builds a home lab of a chalkos-router router and up to three Kubernetes control planes
-behind it, on an IPv6 fabric. It runs first as libvirt VMs on a Linux workstation, which `vm/vm.sh`
+behind it, on an IPv6 fabric. It runs first as libvirt VMs on a Linux workstation, which `vm.sh`
 creates, and then on amd64 machines with two Ethernet ports each and an unmanaged switch: on
 machines, the files change only in the ports' MAC addresses, the disks' serials and the router's
 address on the home network. The router gives the fabric its addresses, a resolver with DNS64, a
@@ -16,7 +16,7 @@ machine's ports and disks, adapt these files, install the nodes and test a failo
 | File | Holds |
 | --- | --- |
 | `flake.nix` | Builds `router-metal` with chalkos-router's router module, `node-metal` with the k8s flavor, and the installer. |
-| `chalkos.yaml` | The cluster files: the cluster `edge` of the router and the cluster `lab` of the three nodes, each with its image, files and secrets file, and the address chalkctl reaches each node at. |
+| `chalkos.yaml` | The cluster files: the cluster `edge` of the router and the cluster `lab` of the three nodes, each with its image, files and secrets file, and the address chalkctl reaches each node at. Two lines marked `AIR GAP` switch the lab between connected and air-gapped. |
 | `router/router.yaml` | The router's ports, disk, firewall, resolver, time server, BGP and WireGuard. |
 | `router/nat64.yaml` | The router's NAT64, the fabric's way to the IPv4 internet. |
 | `router/secrets.yaml` | The router's WireGuard key and BGP password, as example values. |
@@ -24,8 +24,8 @@ machine's ports and disks, adapt these files, install the nodes and test a failo
 | `cluster/endpoints.yaml` | The Endpoint of the API server, whose address is the VIP. |
 | `bgp/fabric.yaml`, `bgp/secrets.yaml` | The nodes' ports, their BGP sessions with the router, and the password. |
 | `nodes/node1.yaml` to `nodes/node3.yaml` | Each node's ports, disk, address and BGP speaker. |
-| `chalkos-air-gapped.yaml`, `air-gapped/` | The optional variant without internet access: the cluster files without the NAT64, and the nodes' cluster registry and time server. |
-| `vm/vm.sh` | Creates the lab as libvirt VMs with the files' MACs and disk serials, plugs the installer in as a USB stick, pulls cables and deletes the lab. |
+| `air-gapped/nodes.yaml` | The nodes' cluster registry and time server in the optional variant without internet access, which `chalkos.yaml` lists in place of `router/nat64.yaml`. |
+| `vm.sh` | Creates the lab as libvirt VMs with the files' MACs and disk serials, plugs the installer in as a USB stick, pulls cables and deletes the lab. |
 
 The secrets in `router/secrets.yaml` and `bgp/secrets.yaml` are public example values. Replace them
 before you use the files, as the guide describes.

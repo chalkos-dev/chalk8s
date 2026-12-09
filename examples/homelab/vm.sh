@@ -22,7 +22,7 @@
 set -euo pipefail
 export LC_ALL=C
 
-example_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+example_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 prefix=chalkos-homelab
 wan=$prefix-wan
 fabric=$prefix-fabric
@@ -33,7 +33,7 @@ router_fabric_mac=02:00:00:00:01:02
 
 usage() {
   cat <<'HELP'
-Usage: vm/vm.sh COMMAND [VM] [ARG]
+Usage: ./vm.sh COMMAND [VM] [ARG]
 
 VM is router, node1, node2 or node3.
 
@@ -282,7 +282,7 @@ insert() {
   [[ -f $raw ]] || fail "the installer's raw image is missing: $raw (nix build .#installer -o installer)"
   raw=$(realpath -- "$raw")
   if virsh vol-info --pool "$pool" "$volume" >/dev/null 2>&1; then
-    fail "$vm has a USB stick already: run vm/vm.sh eject $vm first."
+    fail "$vm has a USB stick already: run ./vm.sh eject $vm first."
   fi
   # The installer writes to the stick's EFI partition, so each VM gets a copy of its own and the
   # Nix build output stays as built.
@@ -306,7 +306,7 @@ eject() {
   fi
   if virsh vol-info --pool "$pool" "$volume" >/dev/null 2>&1; then
     if usb_attached "$vm"; then
-      fail "$vm has not released the USB stick yet: run vm/vm.sh eject $vm again."
+      fail "$vm has not released the USB stick yet: run ./vm.sh eject $vm again."
     fi
     virsh vol-delete --pool "$pool" "$volume"
   fi
@@ -321,7 +321,7 @@ case "$action" in
     exit
     ;;
   create | status | start | shutdown | poweroff | reboot | reset | console | screen | insert | eject | link | cleanup) ;;
-  *) fail "unknown command: $action (see vm/vm.sh help)" ;;
+  *) fail "unknown command: $action (see ./vm.sh help)" ;;
 esac
 
 caps=$(check_host)
@@ -332,7 +332,7 @@ case "$action" in
     while (($#)); do
       case "$1" in
         --nodes)
-          (($# >= 2)) || fail 'usage: vm/vm.sh create [--nodes N] [--secure-boot]'
+          (($# >= 2)) || fail 'usage: ./vm.sh create [--nodes N] [--secure-boot]'
           nodes=$2
           shift 2
           ;;
@@ -340,7 +340,7 @@ case "$action" in
           secure_boot=1
           shift
           ;;
-        *) fail 'usage: vm/vm.sh create [--nodes N] [--secure-boot]' ;;
+        *) fail 'usage: ./vm.sh create [--nodes N] [--secure-boot]' ;;
       esac
     done
     [[ $nodes == [123] ]] || fail "--nodes takes 1, 2 or 3, not $nodes."
@@ -369,7 +369,7 @@ case "$action" in
     fi
     ;;
   link)
-    (($# == 3)) || fail 'usage: vm/vm.sh link NODE a|b up|down'
+    (($# == 3)) || fail 'usage: ./vm.sh link NODE a|b up|down'
     [[ $1 == node[123] ]] || fail "choose a node: node1, node2 or node3, not $1."
     [[ $2 == [ab] ]] || fail "choose the cable a (fabric-a) or b (fabric-b), not $2."
     [[ $3 == up || $3 == down ]] || fail "choose the state up or down, not $3."
@@ -384,7 +384,7 @@ domain=$prefix-$vm
 shift
 
 case "$action" in
-  insert) (($# <= 1)) || fail 'usage: vm/vm.sh insert VM [RAW]' ;;
+  insert) (($# <= 1)) || fail 'usage: ./vm.sh insert VM [RAW]' ;;
   *) (($# == 0)) || fail "unexpected argument: $1" ;;
 esac
 
