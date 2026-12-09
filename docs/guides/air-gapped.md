@@ -58,11 +58,8 @@ router.
   encrypted to, and reaches every control plane on chalkd's port and on the cluster registry's
   port, TCP 5000.
 - A time server answers NTP inside the air gap, such as a clock with a GPS receiver or a
-  chalkos-router router with a `TimeServer`, as
-  [Serve time with NTP](https://router.chalkos.dev/configure/time-server/) shows. A server without
-  a reference clock answers as unsynchronised, at stratum 16, and its clients refuse it, unless it
-  serves its own clock, as a `TimeServer` with `localStratum: 10` does. A chalkos-k8s node runs no
-  NTP server for other machines.
+  chalkos-router router, as [Serve time with NTP](https://router.chalkos.dev/configure/time-server/)
+  shows. A chalkos-k8s node runs no NTP server for other machines.
 - A way to carry files into the air gap, such as a USB disk.
 
 ## Prepare on a connected machine
@@ -76,41 +73,20 @@ nix build .#node-metal -o images/node-metal
 nix build .#installer -o installer
 ```
 
-Then copy the container images. The `Cluster` document's `images` block names every image the
-control plane, CoreDNS, the pod sandbox and flannel run, each pinned by digest. Copy each into a
-directory of its own with skopeo's `dir:` transport, which keeps the image's manifest list as the
-registry serves it, so its digest stays the one the `Cluster` document pins. skopeo checks every
-image against a trust policy and stops without one, as on a workstation without
-`/etc/containers/policy.json`; the digests pin the images already, so a policy that accepts any
-image will do:
+Then copy the container images with skopeo into `images/containers/`, as
+[Copy the cluster's images](../k8s/cluster-registry.md#copy-the-clusters-images) describes: every
+image of the `Cluster` document, each pulled by the digest it pins, and the images of your
+workloads and of your `Addon` documents' objects. Keep the list of references, `refs`, in a file
+beside them, because the push inside the air gap runs over the same list:
 
 ```sh
-printf '%s\n' '{"default": [{"type": "insecureAcceptAnything"}]}' >policy.json
+printf '%s\n' $refs >images/containers/refs
 ```
-
-Then copy each image:
-
-```sh
-for ref in $(yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml); do
-  name="${ref%%@*}"    # registry/repository:tag
-  dir="images/containers/$name"
-  rm -rf "$dir" && mkdir -p "$dir"
-  skopeo copy --policy policy.json --all --preserve-digests "docker://${name%:*}@${ref#*@}" "dir:$dir"
-done
-```
-
-`${ref%%@*}` is the reference without its digest, such as
-`registry.k8s.io/kube-apiserver:v1.37.3`. `--all` copies every platform of the list, which the
-list's digest covers. An OCI layout does not serve here: skopeo writes no Docker manifest list into
-one, so `--preserve-digests` stops on the images that registry.k8s.io serves as such lists.
-
-Copy the images of your workloads, and those that the objects of your `Addon` documents name, the
-same way, each into a directory of its own.
 
 Copy the repository to the disk you carry in, `<carry>`, with the builds as directories rather
 than the links `nix build` makes, and chalkctl's program beside it. Leave out `keys/`, which holds
 the Secure Boot keys of
-[Sign the image and the installer](cluster-on-machines.md#sign-the-image-and-the-installer-optional):
+[Sign the image and the installer](../k8s/secure-boot.md#sign-the-image-and-the-installer):
 whoever holds the db key decides what the machines boot, and the air gap needs only the signed
 builds, so the keys stay offline with the connected machine:
 
@@ -238,33 +214,19 @@ the control plane's images are not in the registry.
 
 ## Push the images
 
-The cluster registry accepts pushes from a client certificate of the admin role. Issue one, and
-split it into the three files skopeo reads from a directory, as
-[Push images with skopeo](../k8s/cluster-registry.md#push-images-with-skopeo) explains:
+Push every image you carried in to every control plane, as
+[Push the images](../k8s/cluster-registry.md#push-the-images) describes. Issue the admin client
+file from `cluster.age`, read the references from the file you carried, and push to the three
+control planes:
 
 ```sh
 chalkctl client new --name push --role admin --ttl 8h --out admin.json --secrets cluster.age
-mkdir -p registry-certs
-jq -r .certificate admin.json >registry-certs/client.cert
-jq -r .key admin.json >registry-certs/client.key
-jq -r .clusterCA admin.json >registry-certs/ca.crt
+refs=$(cat images/containers/refs)
+endpoints="192.168.1.11 192.168.1.12 192.168.1.13"
 ```
 
-Push every image of the `Cluster` document to every endpoint, below its host's name, from the
-directories you carried in:
-
-```sh
-for ref in $(yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml); do
-  for endpoint in 192.168.1.11 192.168.1.12 192.168.1.13; do
-    skopeo copy --policy policy.json --all --preserve-digests --dest-cert-dir registry-certs \
-      "dir:images/containers/${ref%%@*}" "docker://$endpoint:5000/${ref%%@*}"
-  done
-done
-```
-
-`--preserve-digests` makes skopeo stop rather than push an image whose digest would change on the
-way, so the endpoints hold the digests the `Cluster` document pins. Nothing copies images between
-the endpoints, so each image goes to each endpoint. Check that every endpoint holds every image:
+Then split the client file and run the push loop of that section. Check that every endpoint holds
+every image:
 
 ```sh
 chalkctl k8s registry-list --cluster cluster
@@ -357,17 +319,15 @@ describes.
   the air gap; without one, the air gap takes image directories.
 - The copies take more space than the nodes use, because `--all` copies every platform of each
   image's list.
-- A time server without a reference clock serves only its own clock, as a router's `TimeServer`
-  does with `localStratum`, or chrony's `local stratum 10 orphan` on another machine. It keeps the
-  nodes' clocks together, but they drift from real time with its clock. Certificates that other
-  systems issue, and those chalkos issues for them, are checked against these clocks, so a
-  production air gap takes its time from a reference clock.
+- A time server without a reference clock keeps the nodes' clocks together, but they drift from
+  real time with its clock. Certificates are checked against these clocks, so a production air gap
+  takes its time from a reference clock.
 - Names outside the cluster do not resolve. Anything that needs one, such as a webhook of an
   external service, needs that service and its name inside the air gap.
 
 ## What next
 
-- [Run an air-gapped cluster with the cluster registry](../k8s/cluster-registry.md) covers the
+- [Serve images from the cluster registry](../k8s/cluster-registry.md) covers the
   registry's endpoints, its disk, its failures and the `chalkctl k8s registry-*` operations.
 - [Registries and mirrors](https://chalkos.dev/operate/registries/) covers a mirror of your own
   inside the air gap, which the nodes try after the cluster registry.

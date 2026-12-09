@@ -120,10 +120,9 @@ spec:
 `asn` is the neighbour's AS number, which the node refuses to change in place; a neighbour in
 another AS is a peer of another name. `password` names a key of a `Secret` that holds the
 sessions' TCP MD5 password, of 1 to 80 printable characters without white space.
-Keep the services' secrets in Secret documents
-shows the homelab's. `bfd`, on by default, ends a session within about a second of its link
-failing.
-`import` sets what the node takes from the neighbour: `default`, the default, takes its default
+[Keep the services' secrets in Secret documents](https://chalkos.dev/operate/secrets/#keep-the-services-secrets-in-secret-documents)
+describes the `Secret` kind. `bfd`, on by default, ends a session within about a second of its
+link failing. `import` sets what the node takes from the neighbour: `default`, the default, takes its default
 routes alone, and `none` takes nothing.
 
 An unnumbered session carries IPv4 and IPv6 routes, with IPv6 next hops for IPv4. So does a
@@ -154,9 +153,23 @@ before BGP starts.
 
 ## Announce the VIP
 
-A routed VIP moves between control planes, and the speaker of the holder announces it. Set
-`spec.vip.mode` to `routed` in the `Cluster`, and name an export interface as `spec.vip.interface`
-in each control plane's `Node`:
+The default mode of the VIP, `l2`, needs the control planes on one layer-2 segment, where the
+holder announces the VIP with gratuitous ARP and unsolicited neighbour advertisements. A routed VIP
+works across links: the holder adds it to an interface as a /32 or /128 host address and announces
+nothing on the link, and the holder's speaker announces the route. Set `spec.vip.mode` to `routed`
+in the `Cluster`:
+
+```yaml title="cluster/cluster.yaml"
+apiVersion: k8s.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: default}
+spec:
+  endpoint: {endpointRef: {name: api, port: apiserver}}
+  vip: {endpointRef: {name: api}, mode: routed}
+```
+
+Each control plane names an export interface of its `BGPSpeaker` as `spec.vip.interface` in its
+`Node`. Here it is `node0`, which holds the node's own address too:
 
 ```yaml title="nodes/cp1.yaml"
 apiVersion: k8s.chalkos.dev/v1alpha1
@@ -168,9 +181,18 @@ spec:
   vip: {interface: node0}
 ```
 
-chalkd adds the VIP to `node0` while the node holds it and removes it when another control plane
-takes over, so FRR announces the route from the holder alone. `keepConfiguration: "yes"` in the
-interface's `Network` keeps the VIP when networkd configures the interface again.
+A dummy interface that holds only the VIP, such as `vip0`, works the same way: give it a `NetDev`
+and a `Network` document as `node0` has, and add it to the speaker's `export.interfaces`.
+`keepConfiguration: "yes"` in the interface's `Network` keeps the VIP, which networkd did not
+configure itself, when networkd configures the interface again. `chalkctl validate` refuses a
+control plane without `vip.interface` in a cluster with a routed VIP, and a worker that names one.
+
+chalkd adds the VIP to the interface while the node holds it and removes it when another control
+plane takes over, so FRR announces the route from the holder alone. When another control plane wins
+the election, the old holder's FRR withdraws the route and the new holder's announces it. A
+failover takes the election's time plus the time the sessions need to move the route. An IPv6 VIP
+is added with a preferred lifetime of 0, so the node never uses it as a source address:
+`ip -6 addr` shows it `deprecated`, and FRR announces it all the same.
 
 ## Deliver and check the sessions
 
@@ -320,6 +342,31 @@ A delivery that adds the node's first `BGPSpeaker`, or removes it, takes the eff
 without it, which ends every session.
 chalkos-router's guide to BGP explains the reload, which routers share.
 
+## A session does not come up
+
+`chalkctl status` lists a session that is not established in the node's `bgp:` block, and
+`bgp-summary` shows it in `Connect` or `Active` instead of a count of received prefixes. Without a
+session the router has no route to the node's announced address, so chalkctl does not reach the
+node there. Pass an address of one of the node's ports with `--address`, such as the address it
+takes on the fabric from router advertisements:
+
+```sh
+chalkctl node diag k1 --address=<port-address> bgp-summary
+```
+
+Check, on the node:
+
+- The interfaces' names. The `addresses` diagnostic shows the names that the `BGPPeer` documents
+  list. FRR runs no session on an interface of another name, such as a port that keeps its
+  kernel name because the MAC address of its `Link` document is not its own.
+- The password. The kernel drops TCP segments whose MD5 signature does not match, so neither side
+  logs a refused session: the router shows no session for the node, and the node's sessions stay
+  in `Connect` or `Active`. Compare the node's password with the router's. In the home lab they
+  are in `bgp/secrets.yaml` and `router/secrets.yaml`.
+- The neighbour's firewall. The node opens every session, so the neighbour must accept BGP's TCP
+  port 179 from the node. The home lab's router accepts BGP and BFD from the fabric's prefix by
+  itself.
+
 ## Fix a refused delivery
 
 chalkctl and the node refuse a config that FRR could not run, before anything changes. The most
@@ -347,7 +394,7 @@ the kinds `BGPSpeaker` and `BGPPeer`, and it has no outputs `k8s-frr` and `k8s-b
 `k8s-frr` and `k8s-bgp-speaker`, and no diagnostics
 `bgp-summary`, `bgp-neighbor`, `bgp-route` or `bfd-peers`. Its firewall leaves BFD's port closed.
 Use such an image for nodes that need no BGP, or that run another routing daemon an extension
-adds. [Write a BGP extension](../guides/bgp-extension.md) builds such an image with BIRD in place
+adds. [Write a BGP extension](../extend/bgp-extension.md) builds such an image with BIRD in place
 of FRR.
 
 ## Limits
@@ -368,5 +415,5 @@ of FRR.
 
 ## What next
 
-- [Run an air-gapped cluster with the cluster registry](cluster-registry.md) serves the cluster's
+- [Serve images from the cluster registry](cluster-registry.md) serves the cluster's
   images from its own nodes, which BGP's routes reach.

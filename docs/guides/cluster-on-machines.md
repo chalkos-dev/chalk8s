@@ -75,27 +75,12 @@ The steps that differ between the two paths show a tab for each. Pick one before
 [The Bootstrap CA in the images](https://chalkos.dev/get-started/decisions/#the-bootstrap-ca-in-the-images)
 explains the choice.
 
-### Secure Boot is optional
+!!! info "Secure Boot"
 
-The tutorial installs the machines without Secure Boot, with the unsigned image and installer.
-Turn Secure Boot off in each machine's firmware setup. With your own image, the steps marked
-optional add Secure Boot with keys of your own:
-[Sign the image and the installer](#sign-the-image-and-the-installer-optional)
-and [Enrol the Secure Boot keys](#enrol-the-secure-boot-keys-optional). A machine whose firmware is
-in Setup Mode gets the keys from chalkctl. For any other machine, enrol the db certificate in its
-firmware as
-[Enrol the certificate without Setup Mode](https://chalkos.dev/operate/secure-boot/#enrol-the-certificate-without-setup-mode)
-describes before you install it. The published image always runs without Secure Boot.
-
-Without Secure Boot, the TPM still unlocks the disks at every boot. It seals their keys to PCR 7,
-which then measures Secure Boot as off, so a machine that boots another system from a USB stick
-unlocks them too. The encryption then protects a disk taken out of its machine, and no longer the
-machine itself.
-
-Decide before you install a machine. Turning Secure Boot on later changes PCR 7: the machine then
-asks for its recovery key at every boot until you install it again.
-[Secure Boot or not](https://chalkos.dev/get-started/decisions/#secure-boot-or-not) lists this
-choice with the others the template makes for you.
+    This guide installs the machines without Secure Boot: turn it off in each machine's firmware
+    setup. To use it with your own image, follow [Install with Secure Boot](../k8s/secure-boot.md)
+    alongside this guide. Decide before you install a machine, because turning Secure Boot on
+    later makes the machine ask for its recovery key at every boot.
 
 ## Prepare the files
 
@@ -301,48 +286,6 @@ The template's `.gitignore` keeps the builds, the Secure Boot keys and the kubec
     git add cluster.age && git commit -m "Generate the Kubernetes secrets"
     ```
 
-### Sign the image and the installer (optional)
-
-Skip this step with the published image, or without Secure Boot. With your own image and Secure
-Boot, create your Secure Boot keys in `keys/`, and sign copies of both builds with the db key:
-
-```sh
-chalkctl secureboot new keys --name cluster
-chalkbuild sign --key keys/db.key --cert keys/db.crt images/node-metal images/node-metal-signed
-chalkbuild sign --key keys/db.key --cert keys/db.crt installer installer-signed
-```
-
-The template's `.gitignore` keeps the `.key` files out of git. Keep a backup of `keys/` offline:
-whoever holds its keys decides what the machines boot. Point the cluster files' image at the
-signed copy in `chalkos.yaml`:
-
-```yaml title="chalkos.yaml"
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: cluster}
-spec:
-  flavor: k8s
-  images:
-    # chalkbuild sign writes the signed copy of the build here.
-    node-metal: {source: {directory: images/node-metal-signed}}
-  secrets: {file: {path: cluster.age}}
-  files: [cluster/*.yaml]
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: MachinePool
-metadata: {name: control-plane}
-spec:
-  clusterRef: {name: cluster}
-  imageName: node-metal
-  machines:
-    cp1: {address: 192.168.1.11, files: [nodes/cp1.yaml]}
-    cp2: {address: 192.168.1.12, files: [nodes/cp2.yaml]}
-    cp3: {address: 192.168.1.13, files: [nodes/cp3.yaml]}
-```
-
-[Sign images for Secure Boot](https://chalkos.dev/build/sign-images/) covers the keys and the
-signed copies.
-
 ### Write the installer to a USB stick
 
 Write the installer's ISO to the USB stick:
@@ -360,8 +303,6 @@ Write the installer's ISO to the USB stick:
     sudo dd if=installer/chalkos-installer.iso of=/dev/<usb-disk> \
       bs=4M conv=fsync status=progress
     ```
-
-    With Secure Boot, write the signed copy, `installer-signed/chalkos-installer.iso`, instead.
 
 `<usb-disk>` is the stick's device, such as `sdb`; `lsblk` lists the candidates. The command
 overwrites everything on the stick. The installer takes an address by DHCP on every Ethernet port
@@ -393,26 +334,6 @@ impractical, pass `--insecure` in place of `--fingerprint`. chalkctl then accept
 and prints the fingerprint it saw, as
 `chalkctl: the node's certificate fingerprint is <fingerprint>`. Compare it with the console when
 you can.
-
-### Enrol the Secure Boot keys (optional)
-
-Skip this step with the published image, without Secure Boot, or when the machine's firmware
-holds your db certificate already. When its firmware is in Setup Mode, as after you clear its keys
-in the firmware setup, it boots the installer without checking it. Enrol your keys with
-[`chalkctl secureboot enroll`](https://chalkos.dev/reference/cli/chalkctl_secureboot_enroll/),
-which names no node, so it takes the address with `--address`:
-
-```sh
-chalkctl secureboot enroll --keys keys --address=192.168.1.57 --fingerprint=<fingerprint> \
-  --secrets=cluster.age
-```
-
-The machine reboots into the installer, now with Secure Boot on; pick the USB stick in the boot
-menu if it boots something else. chalkd makes a new certificate at that boot, and chalkctl prints
-its new fingerprint: use it from here on. When the machine's network card carries an option ROM,
-the node refuses the keys and names it: add `--option-roms` to enrol its digest, as
-[Allow the cards' option ROMs](https://chalkos.dev/operate/secure-boot/#allow-the-cards-option-roms)
-describes.
 
 ### Find the disk and the port
 
@@ -530,7 +451,7 @@ chalkctl gives the first control plane by name, cp1, its materials and bootstrap
 there: cp1 starts etcd and the control plane, and wins the election for the VIP. chalkctl records
 the etcd cluster's ID in the secrets file. Then cp2 and cp3 get their materials one at a time, and
 each joins etcd once the one before became a voter with its Node `Ready`. Pulling the components'
-images takes most of the time. [Bootstrap and get a kubeconfig](../k8s/bootstrap.md) explains each
+images takes most of the time. [Bring up a cluster](../k8s/bootstrap.md) explains each
 step.
 
 Write an admin kubeconfig with the operation `chalkctl k8s kubeconfig`:
@@ -541,6 +462,7 @@ chalkctl k8s kubeconfig --cluster cluster --secrets=cluster.age
 
 It issues a client certificate from the cluster's Kubernetes CA, valid for 8 hours unless
 `--validity` says otherwise, and writes `kubeconfig` with mode 0600.
+[Get kubeconfigs](../k8s/kubeconfig.md) covers kubeconfigs for other people.
 
 ## Check that it worked
 
@@ -596,7 +518,8 @@ one at a time, so the Kubernetes API stays up:
 === "Your own image"
 
     Update the flake's lock to the new chalkos-k8s release, enter the shell again so that chalkctl
-    matches the image, build the image again, sign it again with Secure Boot, and roll it out with
+    matches the image, build the image again, sign it again when the cluster uses
+    [Secure Boot](../k8s/secure-boot.md#upgrade-with-secure-boot), and roll it out with
     `chalkctl upgrade`. A change to `flake.nix` takes the same steps:
 
     ```sh
@@ -663,9 +586,8 @@ These pages explain the steps of this tutorial in more depth:
 
 - [Set up your workstation](https://chalkos.dev/operate/workstation/) explains the secrets file,
   its backup and the client files.
-- [Sign images for Secure Boot](https://chalkos.dev/build/sign-images/) and
-  [Enrol Secure Boot keys](https://chalkos.dev/operate/secure-boot/) cover the keys, a failed
-  enrolment and the cards' option ROMs.
+- [Install with Secure Boot](../k8s/secure-boot.md) signs the image and the installer and enrols
+  the keys.
 - [The console on the machine's screen](https://chalkos.dev/operate/console/) describes what the
   installer shows.
 - [Install a node](https://chalkos.dev/operate/install/) covers a disk that holds data and an

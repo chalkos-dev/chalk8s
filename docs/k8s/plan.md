@@ -59,7 +59,7 @@ the cluster files, the secrets file and the image directories. The cluster files
 cluster `flavor: k8s`, and the nodes' files are laid out as
 [Write a node's config](https://chalkos.dev/operate/node-config/) describes. Who may use the nodes
 is on [Manage access and certificates](https://chalkos.dev/operate/access/), and who may use the
-Kubernetes API on [Bring up a cluster and get a kubeconfig](bootstrap.md).
+Kubernetes API on [Bring up a cluster](bootstrap.md).
 
 Know the machines: how many there are, which network segments they sit on and which addresses
 they can keep.
@@ -242,7 +242,7 @@ against the endpoint, so a config that `chalkctl validate` passes can still be r
 ## What next
 
 - [Install a node](https://chalkos.dev/operate/install/) on each machine.
-- [Bring up a cluster and get a kubeconfig](bootstrap.md) once the nodes are installed.
+- [Bring up a cluster](bootstrap.md) once the nodes are installed.
 - [Configure Kubernetes](configure.md) for labels, taints, extra flags and add-ons.
 - [Run a highly available control plane](ha-control-plane.md) for three control planes behind a
   VIP.

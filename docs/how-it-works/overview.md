@@ -414,7 +414,7 @@ comes after it fails, and is pushed again. A second collection asked for while o
 A collection runs to its end even when its client goes away. The hooks of these operations reach
 the registry through its socket, `/run/k8s-registry/registry.sock`, which serves reads, deletions
 of manifests by digest and collections to the registry's group alone.
-[Run an air-gapped cluster with the cluster registry](../k8s/cluster-registry.md) gives the steps.
+[Serve images from the cluster registry](../k8s/cluster-registry.md) gives the steps.
 
 ## Pods pull private images with node credentials
 
@@ -484,7 +484,7 @@ certificate.
 - [Kubernetes networking](networking.md), [Kubernetes certificates](certificates.md) and
   [Kubernetes upgrades](upgrades.md).
 - [Configure Kubernetes](../k8s/configure.md) and
-  [Run an air-gapped cluster with the cluster registry](../k8s/cluster-registry.md) for the tasks.
+  [Serve images from the cluster registry](../k8s/cluster-registry.md) for the tasks.
 - [Kinds](../reference/kinds.md) for every field of the k8s kinds.
 - [Write a flavor out of tree](https://chalkos.dev/build/write-a-flavor/): the pattern of agent,
   hooks and grants this flavor follows.

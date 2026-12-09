@@ -225,7 +225,7 @@ The group is used instead of `system:masters` because RBAC can take a group's ac
 it cannot do for `system:masters`. The kubeconfig trusts every certificate the nodes accept for the
 Kubernetes CA. The operation declares that its output derives from the material `ca`, so chalkctl
 records a kubeconfig it writes to a file, and a rotation of the CAs waits for it to be written
-again. [Operations](../reference/operations.md#kubeconfig) lists the flags.
+again. [Get kubeconfigs](../k8s/kubeconfig.md) shows how to write and refresh them.
 
 ## A rotation replaces the Kubernetes CAs and keys
 
@@ -403,8 +403,8 @@ does a write with a certificate of another role. The message of a refused read s
 the registry needs a certificate of the cluster CA, a node's or a client file's`, that of a refused
 write with `writing to the registry needs a client certificate of the admin role`.
 
-An admin pushes images over TLS with an admin client file, as with skopeo, which [Run an air-gapped
-cluster with the cluster registry](../k8s/cluster-registry.md) shows. The operations `chalkctl k8s
+An admin pushes images over TLS with an admin client file, as with skopeo, which [Push the
+images](../k8s/cluster-registry.md#push-the-images) shows. The operations `chalkctl k8s
 registry-list`, `registry-delete` and `registry-gc` do not reach the registry's port: their hooks
 ask the registry's socket on each node, and chalkd checks the role each hook declares:
 `registry-list` needs the reader role, `registry-delete` and `registry-gc` the admin role.

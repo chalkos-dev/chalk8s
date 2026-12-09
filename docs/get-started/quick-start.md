@@ -1,9 +1,9 @@
 ---
-title: "Quick start: Kubernetes"
+title: "Quick start"
 description: "Build a chalkos-k8s image, run a control plane and a worker as QEMU virtual machines with chalklab, bring the cluster up and change its config"
 ---
 
-# Quick start: Kubernetes
+# Quick start
 
 This tutorial runs a Kubernetes cluster of one control plane, `cp1`, and one worker, `w1`, on
 your machine. It builds a chalkos-k8s image, installs both nodes, brings the cluster up with
@@ -292,7 +292,7 @@ which started etcd and the control plane and applied the add-ons: kube-proxy, fl
 The hook answered `RETRY` until cp1's Node was Ready, then `OK` with the etcd cluster's ID, which
 chalkctl recorded in the secrets file. Then w1 got its materials and joined once its Node was Ready.
 Last came the delivery, which found both nodes running their config already.
-[Bring up a cluster and get a kubeconfig](../k8s/bootstrap.md) explains each line.
+[Bring up a cluster](../k8s/bootstrap.md) explains each line.
 
 ## Use the cluster with kubectl
 
@@ -307,7 +307,8 @@ The kubeconfig names the API server at cp1's address on the lab network, which y
 not reach. [`chalklab status`](https://chalkos.dev/reference/cli/chalklab_status/) prints the ports
 chalklab forwards, each as `GUEST=HOST`: cp1's `FORWARDS` column holds `6443=127.0.0.1:<port>`.
 Point the kubeconfig's cluster at that port. The API server's certificate does not name
-`127.0.0.1`, so name the server `kubernetes`, a name the certificate holds, for the TLS check:
+`127.0.0.1`, so name the server `kubernetes`, a name the certificate holds, for the TLS check.
+[Get kubeconfigs](../k8s/kubeconfig.md) covers the kubeconfig's flags and validity:
 
 ```sh
 kubectl --kubeconfig kubeconfig config set-cluster lab \
@@ -472,7 +473,7 @@ VMs that start but run slowly, or stop, usually lack memory. `chalklab status` s
 
 ## What next
 
-- [Plan a cluster](../k8s/plan.md) and [Bring up a cluster and get a kubeconfig](../k8s/bootstrap.md)
+- [Plan a cluster](../k8s/plan.md) and [Bring up a cluster](../k8s/bootstrap.md)
   take the same steps on real machines, and
   [Build a cluster on real machines](../guides/cluster-on-machines.md) walks through them.
 - [Configure Kubernetes](../k8s/configure.md) covers the `Cluster`, `Node`, `Flannel` and `Addon`

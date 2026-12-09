@@ -18,7 +18,7 @@ which an option `chalkos.k8s.<feature>.enable` of the image's modules turns on o
 You need:
 
 - nodes installed with a chalkos-k8s image and joined to their cluster, as
-  [Bring up a cluster and get a kubeconfig](bootstrap.md) describes;
+  [Bring up a cluster](bootstrap.md) describes;
 - for Longhorn, KubeVirt's PCI passthrough or NVIDIA's GPUs, an image flake of your own that builds
   the image with the feature, as chalkos's
   [Your first image flake](https://chalkos.dev/build/first-image/) describes;

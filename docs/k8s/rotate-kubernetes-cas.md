@@ -114,12 +114,9 @@ chalkctl rotate lab/cas --resume --secrets=lab.age
 ```
 
 After the finish, chalkctl lists the kubeconfigs again: each still trusts the old CA besides the
-new one. Run the commands once more to drop it. Until then, whoever holds the old CA's key could
-pose as the API server to them.
-
-`chalkctl runs outputs --cluster lab` lists the recorded kubeconfigs and whether each is current,
-and `chalkctl runs forget` drops one you no longer use. A kubeconfig written to standard output, or
-copied elsewhere, is not recorded: issue it again after the finish.
+new one, so run the commands once more.
+[Keep kubeconfigs current through a rotation](kubeconfig.md#keep-kubeconfigs-current-through-a-rotation)
+covers the recorded kubeconfigs and those chalkctl does not record.
 
 After a leak of the Kubernetes CA's key, run the whole rotation in one command with
 `--finish-now`. It passes both guards without waiting: the kubeconfigs it lists stop working at
