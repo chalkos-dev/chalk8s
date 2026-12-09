@@ -7,7 +7,7 @@
 #
 # The two Link documents name the ports by their permanent MAC addresses, which a VLAN or a bond
 # on a port does not take, so the other documents name wan and fabric whatever the kernel calls
-# the ports. These are the MACs vm/vm.sh gives the VM; on real hardware put the ports' MACs, which
+# the ports. These are the MACs ./vm.sh gives the VM; on real hardware put the ports' MACs, which
 # the addresses diagnostic shows. A rename of a running router's port changes every document that
 # names the port in the same delivery, its Network, firewall zone and the management interfaces
 # among them, best with chalkctl config apply --try.
@@ -25,7 +25,7 @@ spec:
   match: {permanentMACAddress: "02:00:00:00:01:02"}
   link: {name: fabric}
 ---
-# The system disk by its serial, which vm/vm.sh gives the VM's disk. On real hardware put the
+# The system disk by its serial, which ./vm.sh gives the VM's disk. On real hardware put the
 # SSD's serial, which chalkctl disks shows.
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: SystemDisk
@@ -186,9 +186,9 @@ spec:
 ---
 # The fabric's time server: the router's chrony serves the time it keeps over wan, and the firewall
 # accepts NTP from the lab's addresses on the fabric's first address alone. The nodes of the
-# air-gapped lab, chalkos-air-gapped.yaml, take their time from it; the nodes of chalkos.yaml keep
-# their default time servers on the internet. A router without an uplink would need
-# `localStratum: 10` here to serve its own clock, which drifts from the real time.
+# air-gapped lab, with air-gapped/nodes.yaml in chalkos.yaml, take their time from it; the nodes of
+# the connected lab keep their default time servers on the internet. A router without an uplink
+# would need `localStratum: 10` here to serve its own clock, which drifts from the real time.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: TimeServer
 metadata: {name: ntp}

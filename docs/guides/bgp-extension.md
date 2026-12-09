@@ -225,7 +225,11 @@ spec:
   images:
     router-metal: {source: {directory: images/router-metal}}
   secrets: {file: {path: edge.age}}
-  files: [router/*.yaml]
+  files:
+    - router/router.yaml
+    - router/secrets.yaml
+    # AIR GAP: the NAT64 to the IPv4 internet; in when connected, commented out when air-gapped.
+    - router/nat64.yaml
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -245,7 +249,12 @@ spec:
     node-metal: {source: {directory: images/node-metal}}
     node-bird-metal: {source: {directory: images/node-bird-metal}}
   secrets: {file: {path: lab.age}}
-  files: [cluster/*.yaml, bgp/secrets.yaml]
+  files:
+    - cluster/*.yaml
+    - bgp/secrets.yaml
+    # AIR GAP: the cluster registry and the router's time; commented out when connected, in when
+    # air-gapped.
+    # - air-gapped/nodes.yaml
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool

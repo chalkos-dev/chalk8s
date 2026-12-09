@@ -22,7 +22,7 @@ spec:
   match: {permanentMACAddress: "02:00:00:00:12:02"}
   link: {name: fabric-b}
 ---
-# The system disk by its serial, which vm/vm.sh gives the VM's disk. On real hardware put the
+# The system disk by its serial, which ./vm.sh gives the VM's disk. On real hardware put the
 # SSD's serial, which chalkctl disks shows.
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: SystemDisk
