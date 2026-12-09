@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.11.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.10.0...v0.11.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* remove the Cluster API guide and fix stale facts ([#57](https://github.com/chalkos-dev/chalkos-k8s/issues/57))
+
+### Documentation
+
+* remove the Cluster API guide and fix stale facts ([#57](https://github.com/chalkos-dev/chalkos-k8s/issues/57)) ([385950e](https://github.com/chalkos-dev/chalkos-k8s/commit/385950ee17bbc61e96beea9850ddcf3162320069))
+
 ## [0.10.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.9.0...v0.10.0) (2026-12-09)
 
 
