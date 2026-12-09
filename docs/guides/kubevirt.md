@@ -77,7 +77,7 @@ v1.67.0. chalkctl comes from the chalkos flake or from the release's assets:
 nix shell github:chalkos-dev/chalkos/v0.27.0#chalkctl
 # or
 gh release download v0.27.0 -R chalkos-dev/chalkos -p chalkctl-linux-amd64
-install -m 0755 chalkctl-linux-amd64 ~/.local/bin/chalkctl
+install -D -m 0755 chalkctl-linux-amd64 ~/.local/bin/chalkctl  # ~/.local/bin must be on PATH
 ```
 
 cloud-provider-kind installs with Go:
@@ -578,10 +578,9 @@ spec:
 ```console
 $ kubectl apply -f kubeconfig.yaml
 operation.fleet.chalkos.dev/prod-kubeconfig created
-$ kubectl get cop prod-kubeconfig -n fleet-prod
-NAME              CLUSTER   OPERATION                    PHASE       STALE   AGE
-prod-kubeconfig   prod      run k8s/kubeconfig on prod   Succeeded   False   15s
-$ kubectl get secret prod-kubeconfig -n fleet-prod -o jsonpath='{.data.kubeconfig}' | base64 -d > prod.kubeconfig
+$ kubectl wait cop/prod-kubeconfig -n fleet-prod --for=jsonpath='{.status.phase}'=Succeeded --timeout=5m
+operation.fleet.chalkos.dev/prod-kubeconfig condition met
+$ (umask 077; kubectl get secret prod-kubeconfig -n fleet-prod -o jsonpath='{.data.kubeconfig}' | base64 -d > prod.kubeconfig)
 ```
 
 The kubeconfig's server is the Endpoint's address, the load balancer, so kubectl reaches the API
