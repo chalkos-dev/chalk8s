@@ -1,9 +1,9 @@
 ---
-title: "Quick start: Kubernetes"
+title: "Quick start"
 description: "Build a chalkos-k8s image, run a control plane and a worker as QEMU virtual machines with chalklab, bring the cluster up and change its config"
 ---
 
-# Quick start: Kubernetes
+# Quick start
 
 This tutorial runs a Kubernetes cluster of one control plane, `cp1`, and one worker, `w1`, on
 your machine. It builds a chalkos-k8s image, installs both nodes, brings the cluster up with
