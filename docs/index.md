@@ -28,7 +28,8 @@ takes a cluster from its plan to its upgrades:
 5. [Upgrade Kubernetes](k8s/upgrade-kubernetes.md) moves the cluster to a new release.
 
 The guides build whole clusters: the [home lab](guides/home-lab.md) of a router and three nodes
-as virtual machines, a [cluster on real machines](guides/cluster-on-machines.md) and an
-[air-gapped cluster](guides/air-gapped.md). [How it works](how-it-works/overview.md) explains the
+as virtual machines, a [cluster on real machines](guides/cluster-on-machines.md), an
+[air-gapped cluster](guides/air-gapped.md) and a
+[cluster on KubeVirt](guides/kubevirt.md) that the chalkos controller provisions. [How it works](how-it-works/overview.md) explains the
 agent, the hooks and the flavor's descriptor, and the [reference](reference/kinds.md) lists every
 kind and operation.
