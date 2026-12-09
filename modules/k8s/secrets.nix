@@ -17,7 +17,12 @@ in
   config = {
     chalkos.secrets = {
       materials = {
-        ca = ca "kubernetes";
+        # A rotation cross-signs the new Kubernetes CA with the old one, which the API server
+        # serves after its certificate from the switch to the finish: a client that trusts the
+        # old CA alone keeps verifying it until it is refreshed.
+        ca = ca "kubernetes" // {
+          crossSign = true;
+        };
         frontProxyCA = ca "front-proxy-ca";
         etcdCA = ca "etcd-ca";
         kubeletServingCA = ca "kubelet-serving-ca";

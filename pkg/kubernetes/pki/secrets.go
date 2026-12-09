@@ -4,6 +4,7 @@
 package pki
 
 import (
+	"bytes"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -46,6 +47,9 @@ type Secrets struct {
 	// CA is the Kubernetes CA: with its key on control-plane nodes, the certificate alone on
 	// workers.
 	CA pki.CertKey
+	// CACross is, while a rotation of the Kubernetes CAs runs, the new Kubernetes CA cross-signed
+	// by the old one, PEM; empty otherwise.
+	CACross string
 	// KubeletServingCA is the kubelet serving CA: with its key on control-plane nodes, the
 	// certificate alone on workers, whose status names it as the issuer of their kubelets' serving
 	// certificates.
@@ -84,6 +88,9 @@ func ReadSecrets(read func(name string) (materials.Files, error)) (Secrets, erro
 		f, ok, err := get(name, need)
 		if !ok {
 			return nil, err
+		}
+		if name == MaterialCA {
+			s.CACross = string(f.Cross)
 		}
 		if accepted != nil {
 			if *accepted, err = splitPEM(name, f.Accepted); err != nil {
@@ -185,6 +192,27 @@ func (s Secrets) secrets() k8ssecrets.KubernetesSecrets {
 		k.Accepted = *s.Accepted
 	}
 	return k
+}
+
+// servingCross is the cross certificate the API server serves after its certificate: CACross
+// once the Kubernetes CA it certifies issues, from the rotation's switch to its finish, so that a
+// client that trusts the old Kubernetes CA alone verifies the API server; empty otherwise.
+func (s Secrets) servingCross() (string, error) {
+	if s.CACross == "" {
+		return "", nil
+	}
+	cross, err := pki.ParseOneCertificate(s.CACross)
+	if err != nil {
+		return "", fmt.Errorf("the Kubernetes CA's cross certificate: %w", err)
+	}
+	ca, _, err := s.CA.Parse()
+	if err != nil {
+		return "", err
+	}
+	if !bytes.Equal(cross.RawSubjectPublicKeyInfo, ca.RawSubjectPublicKeyInfo) {
+		return "", nil
+	}
+	return s.CACross, nil
 }
 
 // CABundle is the Kubernetes CAs the node trusts, the one that issues first; FrontProxyCABundle,

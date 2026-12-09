@@ -1,6 +1,7 @@
 package pki
 
 import (
+	"crypto/x509"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -10,7 +11,10 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets/k8ssecretstest"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
+	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
+	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
 )
 
 // rotating returns secrets in the accept phase of a rotation of kind, and, switched, the same
@@ -223,5 +227,67 @@ func TestControlPlaneFilesHoldBundles(t *testing.T) {
 	}
 	if _, err := ParseEncryptionConfig([]byte(`{"secret": "c2VjcmV0"`)); err == nil || strings.Contains(err.Error(), "c2Vj") {
 		t.Errorf("a broken configuration: %v", err)
+	}
+}
+
+// From the switch of a rotation of the Kubernetes CAs to its finish, the API server serves the new
+// Kubernetes CA cross-signed by the old one after its certificate: a client that trusts the old
+// CA alone verifies it. Before the switch the API server's certificate is the old CA's, and it
+// serves no cross certificate; after the finish neither.
+func TestAPIServerServesTheCrossCertificate(t *testing.T) {
+	s := k8ssecretstest.Kubernetes(t, "lab", now)
+	old := x509.NewCertPool()
+	old.AppendCertsFromPEM([]byte(s.Materials[MaterialCA].Current.Certificate))
+	d := k8ssecretstest.KubernetesDeclarations()
+	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, d, now); err != nil {
+		t.Fatal(err)
+	}
+	// served is the API server's chain, as the control plane cp1 issues it from s.
+	served := func(phase string) []*x509.Certificate {
+		t.Helper()
+		ms, err := sdkmaterials.Cut(s, d, sdkmaterials.Node{Name: "cp1", Role: sdkflavor.Role{Names: []string{kubernetes.KindControlPlane}, Coordinator: true}}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cp, err := ReadSecrets(materials.Reader(ms))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files, err := ControlPlane(cp, testCluster(), testNode, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		chain, err := pki.ParseBundle(string(files[FileAPIServer]))
+		if err != nil {
+			t.Fatalf("%s: %v", phase, err)
+		}
+		return chain
+	}
+	verifies := func(chain []*x509.Certificate) bool {
+		intermediates := x509.NewCertPool()
+		for _, c := range chain[1:] {
+			intermediates.AddCert(c)
+		}
+		_, err := chain[0].Verify(x509.VerifyOptions{Roots: old, Intermediates: intermediates, CurrentTime: now})
+		return err == nil
+	}
+	if chain := served("accept"); len(chain) != 1 || !verifies(chain) {
+		t.Errorf("in the accept phase the API server serves %d certificates, verified by the old CA: %v", len(chain), verifies(chain))
+	}
+	for _, step := range []func() error{func() error { return s.RecordApplied(now) }, s.SwitchRotation} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if chain := served("switch"); len(chain) != 2 || !verifies(chain) {
+		t.Errorf("after the switch the API server serves %d certificates, verified by the old CA: %v", len(chain), verifies(chain))
+	}
+	for _, step := range []func() error{func() error { return s.RecordApplied(now) }, s.RefreshRotation, func() error { return s.RecordApplied(now) }, s.FinishRotation} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if chain := served("finish"); len(chain) != 1 || verifies(chain) {
+		t.Errorf("in the finish phase the API server serves %d certificates, verified by the old CA: %v", len(chain), verifies(chain))
 	}
 }

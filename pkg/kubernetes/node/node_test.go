@@ -27,6 +27,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/pki/pkitest"
+	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
+	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
 )
 
 var now = time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
@@ -1294,6 +1296,33 @@ func TestPrepareGivesTheKubeletEveryCA(t *testing.T) {
 	}
 	if got := currentClient(t, st); got == old || got != *share.Kubelet {
 		t.Error("the kubelet kept its client certificate of the CA that no longer issues")
+	}
+}
+
+// TestReadGrantedCrossCertificate checks that a control plane reads the Kubernetes CA's cross
+// certificate, which chalkd grants while the CAs rotate, beside the CA.
+func TestReadGrantedCrossCertificate(t *testing.T) {
+	s := k8ssecretstest.Kubernetes(t, "lab", now)
+	d := k8ssecretstest.KubernetesDeclarations()
+	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, d, now); err != nil {
+		t.Fatal(err)
+	}
+	ms, err := sdkmaterials.Cut(s, d, sdkmaterials.Node{Name: "cp1", Role: sdkflavor.Role{Names: []string{kubernetes.KindControlPlane}, Coordinator: true}}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := k8ssecrets.Of(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := testNode(t, kubernetes.KindControlPlane, "cp1", &k)
+	grantMaterials(t, st, ms)
+	share, err := st.ReadSecrets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if share.CACross == "" || share.CACross != s.CrossSignedOf("ca") {
+		t.Errorf("the control plane holds the cross certificate %q, want the secrets file's", share.CACross)
 	}
 }
 

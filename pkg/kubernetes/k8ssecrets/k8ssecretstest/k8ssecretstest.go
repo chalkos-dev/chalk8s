@@ -23,11 +23,15 @@ func KubernetesDeclarations() *materials.Declarations {
 	ca := func(commonName string) materials.Material {
 		return materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: commonName}, Algorithm: "ecdsa-p256", Lifetime: "10y", Group: "cas"}
 	}
+	crossSigned := func(m materials.Material) materials.Material {
+		m.CrossSign = true
+		return m
+	}
 	return &materials.Declarations{
 		APIVersion: materials.APIVersion,
 		Flavor:     "k8s",
 		Materials: map[string]materials.Material{
-			"ca":                ca("kubernetes"),
+			"ca":                crossSigned(ca("kubernetes")),
 			"frontProxyCA":      ca("front-proxy-ca"),
 			"etcdCA":            ca("etcd-ca"),
 			"kubeletServingCA":  ca("kubelet-serving-ca"),
