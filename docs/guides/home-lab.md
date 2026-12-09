@@ -113,14 +113,6 @@ You need:
     MAC address. Your home network takes the place of the WAN network, the switch that of the
     fabric, and the workstation sits on the home network.
 
-### Secure Boot is optional
-
-The guide installs the lab without Secure Boot, with the unsigned images and installer. Decide
-before you create the VMs: `./vm.sh create --secure-boot` gives them UEFI firmware with Secure Boot
-in Setup Mode, which accepts your keys from `chalkctl secureboot enroll`. Turning Secure Boot on
-after the install changes PCR 7, and the node then asks for its recovery key at every boot until
-you install it again. The steps marked "with Secure Boot" add it.
-
 ## Prepare the files
 
 The example is part of the chalkos-k8s repository. Copy it into a repository of your own, and put
@@ -278,20 +270,6 @@ chalkctl secrets sync -c lab
 git add edge.age lab.age
 ```
 
-With Secure Boot, create your keys in `keys/` and sign copies of the three builds with the db key:
-
-```sh
-chalkctl secureboot new keys --name homelab
-chalkbuild sign --key keys/db.key --cert keys/db.crt images/router-metal images/router-metal-signed
-chalkbuild sign --key keys/db.key --cert keys/db.crt images/node-metal images/node-metal-signed
-chalkbuild sign --key keys/db.key --cert keys/db.crt images/installer images/installer-signed
-```
-
-Then point the images of `chalkos.yaml` at the signed copies,
-`images/router-metal-signed` and `images/node-metal-signed`. Keep a backup of `keys/` offline:
-whoever holds its keys decides what the machines boot.
-[Sign images for Secure Boot](https://chalkos.dev/build/sign-images/) covers the keys.
-
 !!! note "On real hardware"
 
     Write the installer's ISO, `images/installer/chalkos-installer.iso` or its signed copy, to the
@@ -300,6 +278,13 @@ whoever holds its keys decides what the machines boot.
     describes.
 
 ## Create the VMs
+
+!!! info "Secure Boot"
+
+    The guide installs the lab without Secure Boot. To use it, follow
+    [Install with Secure Boot](../k8s/secure-boot.md#in-the-home-lab) from here: it signs the
+    builds, creates the VMs with `--secure-boot` and enrols the keys before each install. Turning
+    Secure Boot on after the install makes a node ask for its recovery key at every boot.
 
 Create the lab's networks and VMs:
 
@@ -340,9 +325,7 @@ Plug the installer in as a USB stick, start the router and open its serial conso
 ```
 
 The stick comes second in the boot order, after the empty system disk, so the firmware boots the
-installer. With Secure Boot, insert the signed copy with
-`./vm.sh insert router images/installer-signed/chalkos-installer.raw` instead. Ctrl+] leaves the
-console. chalkd prints its certificate's fingerprint, 64 hex characters, and the address the WAN
+installer. Ctrl+] leaves the console. chalkd prints its certificate's fingerprint, 64 hex characters, and the address the WAN
 network's DHCP server gave the `wan` port:
 
 ```text
@@ -372,28 +355,6 @@ address.
     nobody else can install it.
     [Give the images a Bootstrap CA](https://chalkos.dev/operate/workstation/#give-the-images-a-bootstrap-ca)
     shows how. This guide keeps it simple and uses `--insecure`.
-
-### Enrol the Secure Boot keys (optional)
-
-Skip this step without Secure Boot. The VM's firmware is in Setup Mode, so it boots the signed
-installer without checking it. Enrol your keys with
-[`chalkctl secureboot enroll`](https://chalkos.dev/reference/cli/chalkctl_secureboot_enroll/):
-
-```sh
-chalkctl secureboot enroll --keys keys --address=192.168.246.2 --insecure --option-roms -c edge
-```
-
-`--option-roms` adds the digests of the option ROMs the firmware loaded to db, here those of the
-virtio network ports. The router reboots into the installer with Secure Boot on, and chalkd makes a
-new certificate, whose fingerprint chalkctl and the console print.
-
-!!! note "On real hardware"
-
-    Clear the machine's Secure Boot keys in its firmware setup, which puts it into Setup Mode,
-    and boot the signed installer from the USB stick. Then run the same command, with the
-    installer's address.
-    [Allow the cards' option ROMs](https://chalkos.dev/operate/secure-boot/#allow-the-cards-option-roms)
-    describes the choices for the option ROMs.
 
 ### Install
 
@@ -566,8 +527,7 @@ The ones made from the MAC addresses end in `1101` and `1102`; the commands belo
 port without an address of the fabric has no link, or the router sends no advertisements:
 [Troubleshooting](#troubleshooting) covers both. The workstation reaches the installer over the
 tunnel. `chalkos.yaml` names node1's own address, which the node takes only once installed, so pass
-the installer's with `--address`. With Secure Boot, enrol your keys at that address as for the
-router.
+the installer's with `--address`.
 
 ### Check the node's file
 
@@ -768,7 +728,8 @@ A delivery renames a router port at once when its `Link` document gives it a new
 every document that names the port in the same delivery.
 
 New images reach the lab as on any cluster: update the flake's lock, enter the shell again, build
-the images again, sign copies of them when the lab uses Secure Boot, and roll them out with
+the images again, [sign them](../k8s/secure-boot.md#upgrade-with-secure-boot) when the lab uses
+Secure Boot, and roll them out with
 [`chalkctl upgrade`](https://chalkos.dev/reference/cli/chalkctl_upgrade/), as
 [Change things later](cluster-on-machines.md#change-things-later) in the cluster guide describes.
 While the router reboots, traffic between the nodes' routed addresses, to the Kubernetes API and to

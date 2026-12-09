@@ -25,6 +25,7 @@ nav = [
     { "Overview" = "k8s/index.md" },
     { "Plan" = "k8s/plan.md" },
     { "Configure" = "k8s/configure.md" },
+    { "Secure Boot" = "k8s/secure-boot.md" },
     { "Bring up" = "k8s/bootstrap.md" },
     { "HA control plane" = "k8s/ha-control-plane.md" },
     { "BGP" = "k8s/bgp.md" },

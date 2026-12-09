@@ -86,7 +86,7 @@ printf '%s\n' $refs >images/containers/refs
 Copy the repository to the disk you carry in, `<carry>`, with the builds as directories rather
 than the links `nix build` makes, and chalkctl's program beside it. Leave out `keys/`, which holds
 the Secure Boot keys of
-[Sign the image and the installer](cluster-on-machines.md#sign-the-image-and-the-installer-optional):
+[Sign the image and the installer](../k8s/secure-boot.md#sign-the-image-and-the-installer):
 whoever holds the db key decides what the machines boot, and the air gap needs only the signed
 builds, so the keys stay offline with the connected machine:
 
