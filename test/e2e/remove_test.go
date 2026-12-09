@@ -24,7 +24,7 @@ func (c *kubernetesCluster) renewals(t *testing.T) {
 	ctx := t.Context()
 	for _, name := range []string{"cp1", "w1"} {
 		before := c.chalkdSerial(t, name)
-		if out, err := labtest.ChalkctlAt(t, nil, c.fleet, "node", "renew", name); err != nil {
+		if out, err := labtest.ChalkctlAt(t, nil, c.file, "node", "renew", name); err != nil {
 			t.Fatalf("node renew %s: %v\n%s", name, err, out)
 		}
 		labtest.WaitFor(t, 2*time.Minute, name+"'s chalkd serving its new certificate", func() error {
@@ -55,7 +55,7 @@ func (c *kubernetesCluster) chalkdSerial(t *testing.T, name string) string {
 // name is retired, which the revoke phase gives the cluster's admission policy and the deletion of
 // its Node.
 func (c *kubernetesCluster) remove(t *testing.T) {
-	out, err := labtest.ChalkctlAt(t, nil, c.fleet, "node", "remove", "w1")
+	out, err := labtest.ChalkctlAt(t, nil, c.file, "node", "remove", "w1")
 	if err != nil {
 		t.Fatalf("node remove w1: %v\n%s", err, out)
 	}
@@ -93,7 +93,7 @@ func (c *kubernetesCluster) revoke(t *testing.T) {
 		}
 	}
 	labtest.WaitFor(t, time.Minute, "cp1's status to list w1 as retired", func() error {
-		out, err := labtest.ChalkctlAt(t, nil, c.fleet, "status", "cp1")
+		out, err := labtest.ChalkctlAt(t, nil, c.file, "status", "cp1")
 		if err != nil {
 			return fmt.Errorf("%w\n%s", err, out)
 		}

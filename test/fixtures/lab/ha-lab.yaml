@@ -5,7 +5,7 @@ apiVersion: chalklab.chalkos.dev/v1alpha1
 kind: Lab
 metadata: {name: k8s-ha}
 spec:
-  fleet: ./ha.yaml
+  file: ./ha.yaml
   nodes:
     cp1: {mac: "52:54:00:00:02:11", memory: 1536, forwards: [6443]}
     cp2: {mac: "52:54:00:00:02:12", memory: 1536, forwards: [6443]}

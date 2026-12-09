@@ -1,18 +1,14 @@
 # The cluster of TestKubernetesHA: three control planes of the e2e image behind the VIP, with the
 # registries and time of TestKubernetesCluster's cluster, without its cluster registry, and a
-# Cluster of its own.
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: k8s-ha}
-spec:
-  images:
-    k8s-kvm: {source: {directory: images/k8s-kvm}}
-  files: [cluster/registries.yaml, cluster/time.yaml, ha/k8s.yaml]
----
+# Cluster document of its own.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}
-spec: {flavor: k8s}
+spec:
+  flavor: k8s
+  images:
+    k8s-kvm: {source: {directory: images/k8s-kvm}}
+  files: [cluster/registries.yaml, cluster/time.yaml, ha/k8s.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool

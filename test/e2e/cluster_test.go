@@ -24,7 +24,7 @@ import (
 // directory.
 const clusterLab = "k8s-cluster"
 
-// clusterName is the fleet's Cluster of cluster.yaml, which the secrets file keys.
+// clusterName is the Cluster of cluster.yaml, whose secrets file CHALKLAB_SECRETS is.
 const clusterName = "lab"
 
 // registryGuest is where the nodes reach the test's registry: chalklab forwards it to the host.
@@ -40,8 +40,8 @@ const busybox = "docker.io/library/busybox:1.37.0@sha256:66a6306db78bf2dbf3487f2
 // kubernetesCluster is the lab of TestKubernetesCluster.
 type kubernetesCluster struct {
 	*labtest.Lab
-	// fleet is the lab's fleet documents, which name cp1 and w1 at their forwarded ports.
-	fleet string
+	// file is the lab's cluster files, which name cp1 and w1 at their forwarded ports.
+	file string
 	// apiPort is the host's port forwarded to cp1's API server, and registryPort the one
 	// forwarded to the cluster registry cp1 serves.
 	apiPort, registryPort int
@@ -91,7 +91,7 @@ func startCluster(t *testing.T) *kubernetesCluster {
 	forward := registryGuest + "=" + startRegistry(t)
 	labtest.StartNTP(t)
 	l := labtest.StartLab(t, dir, clusterLab, filepath.Join(fixtures, "cluster-lab.yaml"), "--guest-forward", forward)
-	c := &kubernetesCluster{Lab: l, fleet: filepath.Join(l.State, "chalkos.yaml")}
+	c := &kubernetesCluster{Lab: l, file: filepath.Join(l.State, "chalkos.yaml")}
 	for _, n := range l.Lab.Nodes {
 		for _, f := range n.Forwards {
 			switch {
@@ -108,24 +108,23 @@ func startCluster(t *testing.T) *kubernetesCluster {
 	return c
 }
 
-// writableSecrets copies CHALKLAB_SECRETS, which is read-only in the store, into dir, points
-// CHALKLAB_SECRETS at the copy and generates the materials the images of the clusters of fleet
-// declare into it, which chalkctl install requires and the bring-up delivers. chalkctl records the cluster's ID there.
-func writableSecrets(t *testing.T, dir, fleet string, clusters ...string) {
+// writableSecrets copies CHALKLAB_SECRETS, the secrets file of the cluster, which is read-only in
+// the store, into dir, points CHALKLAB_SECRETS at the copy and generates the materials the images
+// of the cluster of file declare into it, which chalkctl install requires and the bring-up
+// delivers. chalkctl records the cluster's ID there.
+func writableSecrets(t *testing.T, dir, file, cluster string) {
 	t.Helper()
 	data, err := os.ReadFile(os.Getenv("CHALKLAB_SECRETS"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "secrets.json")
+	path := filepath.Join(dir, cluster+".json")
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CHALKLAB_SECRETS", path)
-	for _, cluster := range clusters {
-		if out, err := labtest.ChalkctlAt(t, nil, fleet, "secrets", "sync", "--cluster", cluster); err != nil {
-			t.Fatalf("secrets sync --cluster %s: %v\n%s", cluster, err, out)
-		}
+	if out, err := labtest.ChalkctlAt(t, nil, file, "secrets", "sync", "--cluster", cluster); err != nil {
+		t.Fatalf("secrets sync --cluster %s: %v\n%s", cluster, err, out)
 	}
 }
 
@@ -136,7 +135,7 @@ func (c *kubernetesCluster) bringUp(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Minute)
 	defer cancel()
 	start := time.Now()
-	out, err := labtest.ChalkctlAtContext(ctx, t, nil, c.fleet, "config", "apply", "--cluster", clusterName)
+	out, err := labtest.ChalkctlAtContext(ctx, t, nil, c.file, "config", "apply", "--cluster", clusterName)
 	if err != nil {
 		t.Fatalf("config apply --cluster %s: %v\n%s", clusterName, err, out)
 	}
@@ -146,10 +145,10 @@ func (c *kubernetesCluster) bringUp(t *testing.T) {
 			t.Errorf("config apply did not print %q:\n%s", want, out)
 		}
 	}
-	c.cs = c.adminClient(t)
+	c.cs = c.adminClient(t, filepath.Join(t.TempDir(), "kubeconfig"))
 	labtest.WaitFor(t, 5*time.Minute, "cp1 and w1 Ready", func() error { return nodesReady(ctx, c.cs, "cp1", "w1") })
 	for _, name := range []string{"cp1", "w1"} {
-		out, err := labtest.ChalkctlAt(t, nil, c.fleet, "status", name)
+		out, err := labtest.ChalkctlAt(t, nil, c.file, "status", name)
 		if err != nil || strings.Contains(out, "failed unit") {
 			t.Errorf("status of %s: %v\n%s", name, err, out)
 		}
@@ -157,12 +156,11 @@ func (c *kubernetesCluster) bringUp(t *testing.T) {
 }
 
 // adminClient is a cluster-admin client of the API server at its forwarded port, from the
-// kubeconfig the operation kubeconfig writes. The kubeconfig names the API server's endpoint, which
-// the host reaches only through the forwarded port.
-func (c *kubernetesCluster) adminClient(t *testing.T) kubernetes.Interface {
+// kubeconfig the operation kubeconfig writes to path, or writes again. The kubeconfig names the
+// API server's endpoint, which the host reaches only through the forwarded port.
+func (c *kubernetesCluster) adminClient(t *testing.T, path string) kubernetes.Interface {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "kubeconfig")
-	out, err := labtest.ChalkctlAt(t, nil, c.fleet, "k8s", "kubeconfig", "--cluster", clusterName, "--user", "e2e", "--validity", "1h", "--kubeconfig", path)
+	out, err := labtest.ChalkctlAt(t, nil, c.file, "k8s", "kubeconfig", "--cluster", clusterName, "--user", "e2e", "--validity", "1h", "--kubeconfig", path, "--overwrite")
 	if err != nil {
 		t.Fatalf("k8s kubeconfig: %v\n%s", err, out)
 	}
@@ -286,7 +284,7 @@ func (c *kubernetesCluster) status(t *testing.T) {
 		"w1":  {"kubernetes: worker, joined", "node ready: True"},
 	} {
 		labtest.WaitFor(t, 3*time.Minute, "the Kubernetes status of "+name, func() error {
-			out, err := labtest.ChalkctlAt(t, nil, c.fleet, "status", name)
+			out, err := labtest.ChalkctlAt(t, nil, c.file, "status", name)
 			if err != nil {
 				return fmt.Errorf("%w\n%s", err, out)
 			}
@@ -301,7 +299,7 @@ func (c *kubernetesCluster) status(t *testing.T) {
 			return nil
 		})
 	}
-	out, err := labtest.ChalkctlAt(t, nil, c.fleet, "k8s", "etcd-members", "--cluster", clusterName)
+	out, err := labtest.ChalkctlAt(t, nil, c.file, "k8s", "etcd-members", "--cluster", clusterName)
 	// The trail names the node the hook ran on and its message; the table lists cp1's member.
 	if err != nil || !strings.Contains(out, "etcd-members on cp1") || !strings.Contains(out, "members: 1") || strings.Count(out, "cp1") < 2 {
 		t.Errorf("etcd-members: %v\n%s", err, out)
@@ -324,7 +322,7 @@ func (c *kubernetesCluster) reboot(t *testing.T) {
 	} {
 		start := time.Now()
 		args := append([]string{"node", "reboot", step.node}, step.args...)
-		out, err := labtest.ChalkctlAt(t, nil, c.fleet, args...)
+		out, err := labtest.ChalkctlAt(t, nil, c.file, args...)
 		if err != nil {
 			t.Fatalf("node reboot %s: %v\n%s", step.node, err, out)
 		}
