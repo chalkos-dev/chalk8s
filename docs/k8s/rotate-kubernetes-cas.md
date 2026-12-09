@@ -241,7 +241,7 @@ certificates:
 
 `k8s-agent.service` renews the control plane's own certificates, from `apiserver` to
 `front-proxy-client`. Rotate the CAs before they expire.
-[Manage access and certificates](https://chalkos.dev/operate/access/) covers the cluster CA, the
+[Rotations](https://chalkos.dev/operate/rotations/) covers the cluster CA, the
 node issuer and node certificates.
 
 ## Check that it worked
@@ -276,7 +276,7 @@ kubectl --kubeconfig=admin.kubeconfig get nodes
 
 ## What next
 
-- [Manage access and certificates](https://chalkos.dev/operate/access/) rotates the cluster CA and
+- [Rotations](https://chalkos.dev/operate/rotations/) rotates the cluster CA and
   the node issuer.
 - [Upgrade Kubernetes](upgrade-kubernetes.md) rolls a new release through the cluster.
 - [Certificates](../how-it-works/certificates.md) explains what each Kubernetes CA issues and how

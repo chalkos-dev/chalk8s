@@ -86,7 +86,7 @@ flowchart TD
 The image's `chalkos.secrets` has two shares: one for the nodes of the descriptor's coordinator
 role, which are the control planes, and one for every other node. chalkctl cuts each node's
 materials from the secrets file by its role, as
-[Declare managed materials](https://chalkos.dev/build/pass-secrets/#declare-managed-materials)
+[Declare managed materials](https://chalkos.dev/build/materials/#declare-managed-materials)
 describes for any image, and delivers them with `chalkctl config apply`.
 
 | Material | Type | A control plane holds | A worker holds |
