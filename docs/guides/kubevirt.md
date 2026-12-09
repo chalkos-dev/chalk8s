@@ -201,13 +201,13 @@ On a management cluster of your own, name a StorageClass of it in `vmStateStorag
 
 ## Install the controller
 
-Install the controller's Helm chart, version 0.3.1, into the namespace `chalkos-system`, and give
+Install the controller's Helm chart, version 0.3.2, into the namespace `chalkos-system`, and give
 the namespace the restricted Pod Security Standard:
 
 ```console
 $ helm install chalkos-controller oci://ghcr.io/chalkos-dev/charts/chalkos-controller \
-    --version 0.3.1 --namespace chalkos-system --create-namespace
-Pulled: ghcr.io/chalkos-dev/charts/chalkos-controller:0.3.1
+    --version 0.3.2 --namespace chalkos-system --create-namespace
+Pulled: ghcr.io/chalkos-dev/charts/chalkos-controller:0.3.2
 Digest: sha256:<digest>
 NAME: chalkos-controller
 NAMESPACE: chalkos-system
@@ -222,7 +222,7 @@ deployment "chalkos-controller" successfully rolled out
 The release's `install.yaml` installs the same objects and labels the namespace itself:
 
 ```sh
-kubectl apply -f https://github.com/chalkos-dev/chalkos-controller/releases/download/v0.3.1/install.yaml
+kubectl apply -f https://github.com/chalkos-dev/chalkos-controller/releases/download/v0.3.2/install.yaml
 kubectl -n chalkos-system rollout status deployment/chalkos-controller
 ```
 
@@ -244,7 +244,7 @@ controller repository has two example classes:
 Apply them from the controller's release tag:
 
 ```console
-$ kubectl apply -k 'https://github.com/chalkos-dev/chalkos-controller//examples/classes?ref=v0.3.1'
+$ kubectl apply -k 'https://github.com/chalkos-dev/chalkos-controller//examples/classes?ref=v0.3.2'
 clusterrole.rbac.authorization.k8s.io/chalkos-controller-class-kubevirt-node created
 clusterrole.rbac.authorization.k8s.io/chalkos-controller-class-service-lb created
 provisionclass.fleet.chalkos.dev/kubevirt-node created
@@ -602,11 +602,6 @@ hours. A new kubeconfig needs a new Operation, or the same one deleted and appli
 what a stale output is.
 
 ## Scale and replace the workers
-
-!!! warning "Controller v0.3.1 does not join nodes added after the bring-up"
-    The controller joins a node installed after the cluster's bootstrap from the first release
-    after v0.3.1 on. With v0.3.1, a new worker installs and runs, but never joins Kubernetes.
-    Install a later release of the controller before you add or replace a worker.
 
 ### Add a worker
 
