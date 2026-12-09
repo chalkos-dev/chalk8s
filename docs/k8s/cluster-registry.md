@@ -97,11 +97,12 @@ jq -r .clusterCA admin.json >registry-certs/ca.crt
 ```
 
 `ca.crt` holds the cluster CAs, which issue the node certificates the endpoints serve. Push each
-image to every endpoint below its host's name, with its digest kept:
+image to every endpoint below its host's name, with its digest kept. skopeo stops without a trust
+policy; `policy.json` here holds `{"default": [{"type": "insecureAcceptAnything"}]}`:
 
 ```sh
 for endpoint in 192.168.1.11 192.168.1.12 192.168.1.13; do
-  skopeo copy --all --preserve-digests --dest-cert-dir registry-certs \
+  skopeo copy --policy policy.json --all --preserve-digests --dest-cert-dir registry-certs \
     oci:images/busybox docker://$endpoint:5000/docker.io/library/busybox:1.37.0
 done
 ```
@@ -114,7 +115,7 @@ meanwhile.
 crane takes no client certificate, so it cannot push to the cluster registry. skopeo keeps no
 Docker manifest list in an OCI layout, so `--preserve-digests` stops on an image that
 registry.k8s.io serves as one. Copy such an image straight from its registry to each endpoint, as
-`skopeo copy --all --preserve-digests docker://registry.k8s.io/pause:3.10.2 docker://<endpoint>:5000/registry.k8s.io/pause:3.10.2`
+`skopeo copy --policy policy.json --all --preserve-digests docker://registry.k8s.io/pause:3.10.2 docker://<endpoint>:5000/registry.k8s.io/pause:3.10.2`
 does, which keeps the list's digest.
 
 The registry refuses a push of another role with `writing to the registry needs a client

@@ -79,13 +79,23 @@ nix build .#installer -o installer
 Then copy the container images. The `Cluster` document's `images` block names every image the
 control plane, CoreDNS, the pod sandbox and flannel run, each pinned by digest. Copy each into a
 directory of its own with skopeo's `dir:` transport, which keeps the image's manifest list as the
-registry serves it, so its digest stays the one the `Cluster` document pins:
+registry serves it, so its digest stays the one the `Cluster` document pins. skopeo checks every
+image against a trust policy and stops without one, as on a workstation without
+`/etc/containers/policy.json`; the digests pin the images already, so a policy that accepts any
+image will do:
+
+```sh
+printf '%s\n' '{"default": [{"type": "insecureAcceptAnything"}]}' >policy.json
+```
+
+Then copy each image:
 
 ```sh
 for ref in $(yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml); do
-  dir="images/containers/${ref%%@*}"
+  name="${ref%%@*}"    # registry/repository:tag
+  dir="images/containers/$name"
   rm -rf "$dir" && mkdir -p "$dir"
-  skopeo copy --all --preserve-digests "docker://$ref" "dir:$dir"
+  skopeo copy --policy policy.json --all --preserve-digests "docker://${name%:*}@${ref#*@}" "dir:$dir"
 done
 ```
 
@@ -246,7 +256,7 @@ directories you carried in:
 ```sh
 for ref in $(yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml); do
   for endpoint in 192.168.1.11 192.168.1.12 192.168.1.13; do
-    skopeo copy --all --preserve-digests --dest-cert-dir registry-certs \
+    skopeo copy --policy policy.json --all --preserve-digests --dest-cert-dir registry-certs \
       "dir:images/containers/${ref%%@*}" "docker://$endpoint:5000/${ref%%@*}"
   done
 done
