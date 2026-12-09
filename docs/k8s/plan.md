@@ -58,7 +58,7 @@ You need the workstation that chalkos's
 the cluster files, the secrets file and the image directories. The cluster files give the
 cluster `flavor: k8s`, and the nodes' files are laid out as
 [Write a node's config](https://chalkos.dev/operate/node-config/) describes. Who may use the nodes
-is on [Manage access and certificates](https://chalkos.dev/operate/access/), and who may use the
+is on [Client files](https://chalkos.dev/operate/client-files/), and who may use the
 Kubernetes API on [Bring up a cluster](bootstrap.md).
 
 Know the machines: how many there are, which network segments they sit on and which addresses

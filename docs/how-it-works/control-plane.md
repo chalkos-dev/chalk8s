@@ -129,7 +129,7 @@ w1: waiting for k8s to serve with the config
 w1: delivered gate components-current on w1: OK "its components are current"
 ```
 
-[Remove, revoke, bootstrap and join](https://chalkos.dev/build/orchestrate-a-flavor/#remove-revoke-bootstrap-and-join)
+[Remove, revoke, bootstrap and join](https://chalkos.dev/reference/orchestration/#remove-revoke-bootstrap-and-join)
 describes the engine's side of the bring-up for any flavor.
 
 ## The agent bootstraps the first control plane
