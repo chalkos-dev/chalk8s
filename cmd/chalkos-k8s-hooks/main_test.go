@@ -50,7 +50,8 @@ func TestConform(t *testing.T) {
 			{Hook: "reencrypt-secrets", Want: "RESULT_RETRY"},
 			{Hook: "token-secrets", Want: "RESULT_RETRY"},
 			{Hook: "encrypted-current", Want: "RESULT_RETRY"},
-			{Hook: "rotation-notes", Args: map[string]any{"target": "serviceAccountKey"}, Want: "RESULT_RETRY"},
+			{Hook: "pods-trust-ca", Want: "RESULT_RETRY"},
+			{Hook: "tokens-current", Args: map[string]any{"switched": "2026-12-09T10:14:02Z"}, Want: "RESULT_RETRY"},
 		},
 	})
 }

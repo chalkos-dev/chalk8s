@@ -153,7 +153,9 @@ func (a *Agent) bootstrap(ctx context.Context) (BootstrapAnswer, error) {
 // POST /etcd/move-leader, a hand-off of etcd's leadership; POST /drain and POST /uncordon, a
 // Node's drain and uncordon; POST /retire, the Kubernetes part of a retired name;
 // POST /restart-addons, GET /token-secrets, GET /encrypted, POST /reencrypt and
-// POST /renew-kubelet-serving, the steps of rotations.
+// POST /renew-kubelet-serving, the steps of rotations, and GET /pods-trust-ca and GET /tokens,
+// what their finishes wait for; GET /tokens after the switch its query's switched gives, in
+// RFC 3339.
 // The socket is readable by root alone, as the hooks run.
 func (a *Agent) Serve(ctx context.Context, path string) error {
 	mux := http.NewServeMux()
@@ -213,6 +215,19 @@ func (a *Agent) Serve(ctx context.Context, path string) error {
 	mux.HandleFunc("GET /token-secrets", func(w http.ResponseWriter, r *http.Request) {
 		names, err := a.TokenSecrets(r.Context())
 		answer(w, names, err)
+	})
+	mux.HandleFunc("GET /pods-trust-ca", func(w http.ResponseWriter, r *http.Request) {
+		p, err := a.PodsTrustCA(r.Context())
+		answer(w, p, err)
+	})
+	mux.HandleFunc("GET /tokens", func(w http.ResponseWriter, r *http.Request) {
+		switched, err := time.Parse(time.RFC3339, r.URL.Query().Get("switched"))
+		if err != nil {
+			answer(w, nil, fmt.Errorf("switched: %w", err))
+			return
+		}
+		t, err := a.Tokens(r.Context(), switched, time.Now())
+		answer(w, t, err)
 	})
 	mux.HandleFunc("GET /encrypted", func(w http.ResponseWriter, r *http.Request) {
 		e, err := a.Encrypted(r.Context())

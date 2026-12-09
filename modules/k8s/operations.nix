@@ -42,6 +42,9 @@ in
     operations = {
       kubeconfig = chalkosLib.operation {
         help = "Write an admin kubeconfig of the cluster";
+        # The client certificate is issued from ca, and the file trusts ca's certificates: a
+        # rotation of the cas group makes the kubeconfig stale.
+        derivesFrom = [ "ca" ];
         args = {
           user = lib.mkOption {
             type = lib.types.str;

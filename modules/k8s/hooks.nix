@@ -14,8 +14,9 @@
 #     orchestration.nix names them; vip-release asks chalkos-k8s vip's socket;
 #   - revoke, which shuts a retired name out of the cluster: the API server's admission policy
 #     refuses it and its Node is deleted;
-#   - renew-kubelet-serving, restart-addons, reencrypt-secrets, token-secrets, encrypted-current
-#     and rotation-notes, the steps and checks of the rotations of rotations.nix.
+#   - renew-kubelet-serving, restart-addons, reencrypt-secrets and token-secrets, the steps of the
+#     rotations of rotations.nix, and pods-trust-ca, tokens-current and encrypted-current, the
+#     guards their finishes wait for.
 # registry.nix declares the cluster registry's hooks, which ask the registry's socket.
 # The hooks run as root without capabilities, which reaches the socket, readable by root alone,
 # and hardened's sandbox allows Unix sockets.
@@ -98,13 +99,21 @@ in
         }
       )
   # The rotations' reads.
-  // lib.genAttrs [ "token-secrets" "encrypted-current" "rotation-notes" ] (
-    _:
-    chalkosLib.hook {
-      inherit program;
-      role = "reader";
-    }
-  )
+  //
+    lib.genAttrs
+      [
+        "token-secrets"
+        "pods-trust-ca"
+        "tokens-current"
+        "encrypted-current"
+      ]
+      (
+        _:
+        chalkosLib.hook {
+          inherit program;
+          role = "reader";
+        }
+      )
   # The rotations' steps, which change the cluster as an admin does.
   // lib.genAttrs [ "renew-kubelet-serving" "restart-addons" "reencrypt-secrets" ] (
     _:
