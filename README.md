@@ -1,9 +1,9 @@
 # chalkos-k8s
 
-chalkos-k8s is the Kubernetes flavor of [chalkos](https://github.com/chalkos-dev/chalkos): a network
-OS built from NixOS modules, configured through chalkd's API. It runs on a stock chalkd and the
-stock modules of chalkos, as an out-of-tree flavor. Its kinds are in the API group
-`k8s.chalkos.dev/v1alpha1`, and its images carry the flavor `k8s`. Its documentation is at
+chalkos-k8s is the Kubernetes flavor of [chalkos](https://chalkos.dev/), which builds API-driven,
+immutable Linux distributions from NixOS modules. It runs on a stock chalkd and the stock modules of
+chalkos, as an out-of-tree flavor. Its kinds are in the API group `k8s.chalkos.dev/v1alpha1`, and
+its images carry the flavor `k8s`. Its documentation is at
 [k8s.chalkos.dev](https://k8s.chalkos.dev/), built from `docs/` with `nix build .#docs`.
 
 ## What the flavor holds
@@ -36,9 +36,9 @@ nix flake check                # the image's tests, the Go tests and the lint
 nix run .#update-pins          # after a change of releases.nix: the hashes of the releases' sources
 ```
 
-`flake.nix` pins chalkos to a commit of its main branch and chalkos-router, the router flavor, to a
-release, whose FRR module chalkos-k8s's BGP uses. `go.mod` requires the same versions once a package
-of chalkos-k8s imports them, and the `lint` check fails when they differ.
+`flake.nix` pins chalkos and chalkos-router, the router flavor whose FRR module chalkos-k8s's BGP
+uses, each to a release. `go.mod` requires the same versions once a package of chalkos-k8s imports
+them, and the `lint` check fails when they differ.
 
 ## Licence
 
@@ -51,4 +51,8 @@ release-please cuts the releases from the Conventional Commits on main. On each 
 `release` workflow opens or updates a draft release pull request with the next version and its
 changelog. A maintainer marks it ready for review and merges it, and release-please then tags the
 release, `vX.Y.Z`, and creates its GitHub release. `version.nix` holds the version, which
-release-please sets. Publishing images and assets with a release is not set up yet.
+release-please sets. The `release` workflow then pushes each image to
+`ghcr.io/chalkos-dev/chalkos-k8s`, with a KubeVirt containerDisk of each KVM image, and signs it
+with cosign. It uploads the images' SPDX SBOMs and their checksums as the release's assets, signed
+and with provenance attestations, and adds the image digests and the commands that verify them to
+the release notes.
