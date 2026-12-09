@@ -65,13 +65,14 @@ The steps that differ between the two paths show a tab for each. Pick one before
 - The published image is the chalkos-k8s image for physical machines of the newest Kubernetes
   minor, `ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal`, with the installer of chalkos's
   release. You build nothing, and each machine pulls the image from the registry while it
-  installs, so it needs a route and DNS to `ghcr.io`. The image and the installer carry no OS CA
-  and no Secure Boot signature, so until a machine is installed, it accepts any client.
+  installs, so it needs a route and DNS to `ghcr.io`. The image and the installer carry no
+  Bootstrap CA and no Secure Boot signature, so until a machine is installed, it accepts any client.
 - Your own image is the template's `node-metal`, which you build with Nix, with your own
-  installer. Both carry the cluster's OS CA, and you can sign both for Secure Boot. Build your own
-  when the cluster needs Secure Boot, an extension, a package or an option of its own.
+  installer. Both carry the cluster CA as their Bootstrap CA, and you can sign both for Secure
+  Boot. Build your own when the cluster needs Secure Boot, an extension, a package or an option
+  of its own.
 
-[The OS CA in the images](https://chalkos.dev/get-started/decisions/#the-os-ca-in-the-images)
+[The Bootstrap CA in the images](https://chalkos.dev/get-started/decisions/#the-bootstrap-ca-in-the-images)
 explains the choice.
 
 ### Secure Boot is optional
@@ -116,7 +117,7 @@ Run every later command in `cluster`. The files explain themselves in comments:
 | File | Holds |
 | --- | --- |
 | `flake.nix` | Your own image `node-metal` with the k8s flavor, `chalkos-k8s.nixosModules.k8s`, the installer, and the development shell. |
-| `chalkos.yaml` | The fleet documents: the cluster of the flavor `k8s`, its three nodes, the address chalkctl reaches each at, their image and files. |
+| `chalkos.yaml` | The cluster files: the cluster `cluster` of the flavor `k8s` with its image and secrets file, its three nodes, the address chalkctl reaches each at and their files. |
 | `cluster/cluster.yaml` | The `Cluster` all three nodes share, with its VIP and its pinned images, and the `Flannel` document that names the network flannel takes its VXLAN from. |
 | `cluster/endpoints.yaml` | The `Endpoint` of the API server: the VIP's address and the API server's port. |
 | `nodes/cp1.yaml` to `nodes/cp3.yaml` | Each node's `Node`, disk, MAC address and static address. |
@@ -149,42 +150,52 @@ The secrets file holds the cluster's CAs and keys. Generate it with
 your key and to a backup key that you keep offline:
 
 ```sh
-chalkctl gen secrets --recipient "$(cat ~/.ssh/id_ed25519.pub)" --recipient <backup-key>
+chalkctl gen secrets --cluster cluster \
+  --recipient "$(cat ~/.ssh/id_ed25519.pub)" --recipient <backup-key>
 ```
 
 `<backup-key>` is your offline backup key's age public key, `age1...`. The command writes
-`secrets.age` and `secrets.pub.json`, the public half. It generates the OS CA and the cluster's node
-CA, and the Kubernetes CAs and keys once it can read the image that declares them. The template
+`cluster.age`, which the Cluster of `chalkos.yaml` names, and `cluster.pub.json`, the public half.
+It generates the cluster CA, the cluster's node issuer and the secret that recovery keys derive
+from, and the Kubernetes CAs and keys once it can read the image that declares them. The template
 names your own image, which is not built yet, so
 [Get the image and the installer](#get-the-image-and-the-installer) generates them with
 `chalkctl secrets sync` once you select the published image or build your own.
 
 === "Published image"
 
-    The published image and chalkos's installer carry no OS CA, so a machine that waits in the
-    installer accepts any client. Each node gets the cluster's OS CA at its install, and accepts
-    only the cluster's clients from then on.
+    The published image and chalkos's installer carry no Bootstrap CA, so a machine that waits in
+    the installer accepts any client. Each node gets the cluster CA at its install, and accepts only
+    the cluster's clients from then on.
 
 === "Your own image"
 
-    `flake.nix` names `secrets.pub.json` in the `osCA` of `mkImages` already. The image and the
-    installer therefore carry the cluster's OS CA, and a machine that waits in the installer
-    accepts only a chalkctl that holds this cluster's secrets file or one of its client files.
+    `flake.nix` names `bootstrap-ca.pem` in the `bootstrapCA` of `mkImages` already. Extract the
+    cluster CA from the public half into it:
+
+    ```sh
+    jq -r '.ca[0]' cluster.pub.json > bootstrap-ca.pem
+    ```
+
+    The image and the installer therefore carry the cluster CA as their Bootstrap CA, and a machine
+    that waits in the installer accepts only a chalkctl that holds this cluster's secrets file or
+    one of its client files. A rotation of the cluster CA then needs both built again; a Bootstrap
+    CA of the images' own, from `chalkbuild bootstrap-ca new`, survives it.
 
 ### Issue your client file
 
-The secrets file holds the OS CA's key, so keep it for the commands that need it. Issue yourself
-a client file with the operator role for the others, such as `chalkctl status` and
+The secrets file holds the cluster CA's key, so keep it for the commands that need it. Issue
+yourself a client file with the operator role for the others, such as `chalkctl status` and
 `chalkctl node diag`:
 
 ```sh
-chalkctl client new --name=alice --role=operator --secrets=secrets.age
+chalkctl client new --name=alice --role=operator --secrets=cluster.age
 ```
 
 chalkctl writes the client file to `~/.config/chalkos/config` and names the date its certificate
 expires. A command that takes a client file reads it from there when you pass no `--secrets`. The
 commands that install a node, deliver its config, bring the cluster up, write a kubeconfig or
-upgrade take `--secrets=secrets.age`.
+upgrade take `--secrets=cluster.age`.
 
 ### Choose the addresses
 
@@ -207,8 +218,8 @@ Check the result in three places, and change what differs on your network:
 
 ### Commit the files
 
-Commit the files, `flake.lock`, `secrets.age` and `secrets.pub.json` included, so the cluster
-keeps the same revisions and secrets:
+Commit the files, `flake.lock`, `cluster.age`, `cluster.pub.json` and, with your own image,
+`bootstrap-ca.pem` included, so the cluster keeps the same revisions and secrets:
 
 ```sh
 git add . && git commit -m "A chalkos-k8s cluster"
@@ -221,18 +232,20 @@ The template's `.gitignore` keeps the builds, the Secure Boot keys and the kubec
 === "Published image"
 
     Copy the reference of `k8s-1-37-metal` with its digest from the notes of a chalkos-k8s
-    release, and name it as the source of `node-metal` in the `Fleet` document of `chalkos.yaml`.
-    The digest pins the image, so the fleet documents keep naming the same image even when a tag
+    release, and name it as the source of `node-metal` in the `Cluster` document of `chalkos.yaml`.
+    The digest pins the image, so the cluster files keep naming the same image even when a tag
     moves:
 
     ```yaml title="chalkos.yaml"
     apiVersion: fleet.chalkos.dev/v1alpha1
-    kind: Fleet
+    kind: Cluster
     metadata: {name: cluster}
     spec:
+      flavor: k8s
       images:
         node-metal: {source: {oci: "ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>@sha256:<digest>"}}
-      secrets: {file: {path: secrets.age}}
+      secrets: {file: {path: cluster.age}}
+      files: [cluster/*.yaml]
     ```
 
     `<tag>` is the release's tag, and `<digest>` the image's digest from the release notes. The
@@ -263,7 +276,7 @@ The template's `.gitignore` keeps the builds, the Secure Boot keys and the kubec
 
 === "Your own image"
 
-    Build the image where the fleet documents expect it, and the installer:
+    Build the image where the cluster files expect it, and the installer:
 
     ```sh
     nix build .#node-metal -o images/node-metal
@@ -285,7 +298,7 @@ The template's `.gitignore` keeps the builds, the Secure Boot keys and the kubec
     Commit the secrets file, which now holds them:
 
     ```sh
-    git add secrets.age && git commit -m "Generate the Kubernetes secrets"
+    git add cluster.age && git commit -m "Generate the Kubernetes secrets"
     ```
 
 ### Sign the image and the installer (optional)
@@ -300,24 +313,19 @@ chalkbuild sign --key keys/db.key --cert keys/db.crt installer installer-signed
 ```
 
 The template's `.gitignore` keeps the `.key` files out of git. Keep a backup of `keys/` offline:
-whoever holds its keys decides what the machines boot. Point the fleet documents' image at the
+whoever holds its keys decides what the machines boot. Point the cluster files' image at the
 signed copy in `chalkos.yaml`:
 
 ```yaml title="chalkos.yaml"
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: cluster}
-spec:
-  images:
-    # chalkbuild sign writes the signed copy of the build here.
-    node-metal: {source: {directory: images/node-metal-signed}}
-  secrets: {file: {path: secrets.age}}
----
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: cluster}
 spec:
   flavor: k8s
+  images:
+    # chalkbuild sign writes the signed copy of the build here.
+    node-metal: {source: {directory: images/node-metal-signed}}
+  secrets: {file: {path: cluster.age}}
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -396,7 +404,7 @@ which names no node, so it takes the address with `--address`:
 
 ```sh
 chalkctl secureboot enroll --keys keys --address=192.168.1.57 --fingerprint=<fingerprint> \
-  --secrets=secrets.age
+  --secrets=cluster.age
 ```
 
 The machine reboots into the installer, now with Secure Boot on; pick the USB stick in the boot
@@ -479,7 +487,7 @@ Install the node with [`chalkctl install`](https://chalkos.dev/reference/cli/cha
 at the installer's address, which `chalkos.yaml` names for now:
 
 ```sh
-chalkctl install cp1 --secrets=secrets.age --fingerprint=<fingerprint>
+chalkctl install cp1 --secrets=cluster.age --fingerprint=<fingerprint>
 ```
 
 chalkctl prints the disk and the image it installs, with the image directory it sends or, for the
@@ -515,7 +523,7 @@ Once the three nodes are installed, deliver the cluster's config with
 file does not record the cluster as initialized yet, so the delivery brings it up:
 
 ```sh
-chalkctl config apply --cluster cluster --secrets=secrets.age
+chalkctl config apply --cluster cluster --secrets=cluster.age
 ```
 
 chalkctl gives the first control plane by name, cp1, its materials and bootstraps the cluster
@@ -528,7 +536,7 @@ step.
 Write an admin kubeconfig with the operation `chalkctl k8s kubeconfig`:
 
 ```sh
-chalkctl k8s kubeconfig --cluster cluster --secrets=secrets.age
+chalkctl k8s kubeconfig --cluster cluster --secrets=cluster.age
 ```
 
 It issues a client certificate from the cluster's Kubernetes CA, valid for 8 hours unless
@@ -565,7 +573,7 @@ To change the cluster, change its files, validate them, and deliver them to the 
 
 ```sh
 chalkctl validate
-chalkctl config apply --cluster cluster --secrets=secrets.age
+chalkctl config apply --cluster cluster --secrets=cluster.age
 ```
 
 A new chalkos-k8s release takes a new image. When the change names another API server, the
@@ -582,7 +590,7 @@ one at a time, so the Kubernetes API stays up:
 
     ```sh
     chalkctl validate
-    chalkctl upgrade --secrets=secrets.age
+    chalkctl upgrade --secrets=cluster.age
     ```
 
 === "Your own image"
@@ -595,12 +603,14 @@ one at a time, so the Kubernetes API stays up:
     nix flake update chalkos-k8s
     nix develop
     nix build .#node-metal -o images/node-metal
-    chalkctl upgrade --secrets=secrets.age
+    chalkctl upgrade --secrets=cluster.age
     ```
 
 To move from the published image to your own, build it as the tab "Your own image" of
-[Get the image and the installer](#get-the-image-and-the-installer) shows, point `node-metal` in
-`chalkos.yaml` at the build, and upgrade. The nodes keep their config and their OS CA.
+[Get the image and the installer](#get-the-image-and-the-installer) shows, with the
+`bootstrap-ca.pem` of [Generate the cluster's secrets](#generate-the-clusters-secrets), point
+`node-metal` in `chalkos.yaml` at the build, and upgrade. The nodes keep their config and their
+cluster CA.
 
 ## Troubleshooting
 
@@ -617,7 +627,7 @@ image runs DHCP on the port instead, and the header shows the address DHCP gave 
 MAC address in the node's file, and deliver the file to that address:
 
 ```sh
-chalkctl config apply cp1 --secrets=secrets.age --address=<address>
+chalkctl config apply cp1 --secrets=cluster.age --address=<address>
 ```
 
 Keep the address in `chalkos.yaml` and in the node's `Network` the same, because chalkctl never

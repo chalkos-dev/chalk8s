@@ -11,7 +11,7 @@ your machine. It builds a chalkos-k8s image, installs both nodes, brings the clu
 again. chalklab runs the two nodes as QEMU virtual machines, each with UEFI firmware, Secure Boot
 and a TPM, so they go through the same install and bring-up as real machines.
 
-The `lab` template holds the files: a flake that builds the image, the fleet documents of the
+The `lab` template holds the files: a flake that builds the image, the cluster files of the
 cluster `lab` and its two nodes, each node's config and the lab file that chalklab reads. The
 first build takes a while, as Nix builds the image or fetches its parts from a binary cache. The
 cluster runs within a few minutes after that.
@@ -35,8 +35,8 @@ version that chalkos-k8s pins, and kubectl.
 
 | Term | Meaning |
 | --- | --- |
-| fleet documents | `chalkos.yaml`: the images, the cluster and its nodes, with the address chalkctl reaches each node at and the files of its config. |
-| secrets file | The one file that holds the OS CA, the cluster's node CA and the Kubernetes CAs and keys, written by `chalkctl gen secrets` and `chalkctl secrets sync`. |
+| cluster files | `chalkos.yaml`: the cluster with its image and secrets file, and its nodes, with the address chalkctl reaches each node at and the files of its config. |
+| secrets file | The one file of the cluster that holds its cluster CA, its node issuer and its Kubernetes CAs and keys, written by `chalkctl gen secrets` and `chalkctl secrets sync`. |
 | materials | The CAs, keys and certificates of the cluster that a node receives from the secrets file: a control plane's include the CAs' keys, a worker's its kubelet's certificate. |
 | bring-up | What `chalkctl config apply` does for a cluster the secrets file does not record as initialized: it bootstraps the first control plane and joins the other nodes. |
 | maintenance mode | The mode chalkd runs in before a node is installed. It prints its certificate's fingerprint on the console. |
@@ -57,27 +57,24 @@ The files:
 | File | Holds |
 | --- | --- |
 | `flake.nix` | Pins chalkos-k8s, and through it chalkos. Builds the image `k8s-kvm` with `chalkos-k8s.nixosModules.k8s`, and has the development shell. |
-| `chalkos.yaml` | The fleet documents: the image `k8s-kvm`, the cluster `lab` of the flavor `k8s`, and its nodes `cp1` and `w1` with their addresses on the lab network and their files. |
+| `chalkos.yaml` | The cluster files: the cluster `lab` of the flavor `k8s` with its image `k8s-kvm` and secrets file, and its nodes `cp1` and `w1` with their addresses on the lab network and their files. |
 | `cluster/` | The documents every node gets: the `Cluster`, `Flannel` and `Endpoint` documents of Kubernetes. |
 | `nodes/cp1.yaml`, `nodes/w1.yaml` | Each node's system disk, networks and `Node` document, which makes cp1 the control plane and w1 a worker. |
 | `chalklab.yaml` | The lab file: the nodes chalklab runs, with their MAC addresses on the lab network and the ports forwarded to your machine, among them cp1's API server port 6443. |
 
-The fleet documents name the cluster's flavor and which image its nodes run:
+The cluster files name the cluster's flavor, the image its nodes run and its secrets file:
 
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
+kind: Cluster
 metadata: {name: lab}
 spec:
+  flavor: k8s
   images:
     # nix build .#k8s-kvm -o images/k8s-kvm puts the image here.
     k8s-kvm: {source: {directory: images/k8s-kvm}}
+  secrets: {file: {path: lab.json}}
   files: [cluster/*.yaml]
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: lab}
-spec: {flavor: k8s}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -119,21 +116,27 @@ The first run writes `flake.lock`, which records the versions of chalkos-k8s and
 ## Generate the secrets and build the image
 
 [`chalkctl gen secrets`](https://chalkos.dev/reference/cli/chalkctl_gen_secrets/) writes the
-fleet's secrets: the OS CA and the node CA of the cluster `lab`:
+secrets of the cluster `lab`: its cluster CA, its node issuer and the secret that recovery keys
+derive from:
 
 ```sh
-chalkctl gen secrets --plaintext
+chalkctl gen secrets --cluster lab --plaintext
 ```
 
-It writes `secrets.json`, which holds every secret in plain text, including the OS CA's key, which
+It writes `lab.json`, which holds every secret in plain text, including the cluster CA's key, which
 grants admin access to every node; the template's `.gitignore` keeps it out of git. A real cluster
-encrypts its secrets with age: `--recipient` in place of `--plaintext` writes `secrets.age`, which
-can live in the repository. `secrets.pub.json` is the public part, whose OS CA the image carries,
-so in maintenance mode the nodes accept only the fleet's clients. Add it to git and build the image
-where `chalkos.yaml` points:
+encrypts its secrets with age: `--recipient` in place of `--plaintext` writes `lab.age`, which can
+live in the repository. `lab.pub.json` is the public part. The flake makes its cluster CA the
+image's Bootstrap CA, so in maintenance mode the nodes accept only the cluster's clients. A rotation
+of the cluster CA then needs the image built again; a real cluster gives its images a Bootstrap CA
+of their own with `chalkbuild bootstrap-ca new`, as chalkos's
+[The Bootstrap CA in the images](https://chalkos.dev/get-started/decisions/#the-bootstrap-ca-in-the-images)
+explains. Extract the cluster CA, add both files to git and build the image where `chalkos.yaml`
+points:
 
 ```sh
-git add secrets.pub.json
+jq -r '.ca[0]' lab.pub.json > bootstrap-ca.pem
+git add lab.pub.json bootstrap-ca.pem
 nix build .#k8s-kvm -o images/k8s-kvm
 ```
 
@@ -143,14 +146,14 @@ generates them from the built image. The output of chalkos-k8s's end-to-end test
 also called `lab`:
 
 ```console
-$ chalkctl secrets sync --cluster lab --secrets=secrets.json
+$ chalkctl secrets sync --cluster lab --secrets=lab.json
 lab  ca                 x509-ca, CN kubernetes          generated
 lab  encryptionKey      named-symmetric-key, 32 bytes   generated
 lab  etcdCA             x509-ca, CN etcd-ca             generated
 lab  frontProxyCA       x509-ca, CN front-proxy-ca      generated
 lab  kubeletServingCA   x509-ca, CN kubelet-serving-ca  generated
 lab  serviceAccountKey  signing-key, ecdsa-p256         generated
-secrets.json: store version 1 → 2
+lab.json: store version 1 → 2
 ```
 
 `ca` is the cluster's Kubernetes CA, from which every client certificate of the API server comes,
@@ -181,7 +184,7 @@ that the image refuses.
 machines and installs each node. In chalkos-k8s's end-to-end test it printed:
 
 ```console
-$ chalklab create --secrets=secrets.json
+$ chalklab create --secrets=lab.json
 creating the lab's Secure Boot keys in /home/alice/.local/state/chalklab/lab/keys
 copying the image of cp1 from /home/alice/lab/images/k8s-kvm
 copying the image of w1 from /home/alice/lab/images/k8s-kvm
@@ -200,11 +203,11 @@ chalkctl recovery-key w1 prints the key that unlocks it when its TPM fails
 
 the lab lab runs cp1, w1; next:
   export CHALKOSCONFIG=/home/alice/.local/state/chalklab/lab/chalkctl.json
-  export CHALKOSFLEET=/home/alice/.local/state/chalklab/lab/chalkos.yaml
+  export CHALKOSFILE=/home/alice/.local/state/chalklab/lab/chalkos.yaml
   chalkctl status cp1
   chalklab status
   chalklab destroy
-The lab's fleet documents name unsigned images, which its firmware refuses; upgrade with a
+The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a
 copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
   chalkctl upgrade --image <signed dir>
@@ -214,7 +217,7 @@ The output follows the life of a node:
 
 1. chalklab creates Secure Boot keys for this lab, enrols them in the firmware of the virtual
    machines and signs a copy of the image for each node with them. It writes an admin client file,
-   `chalkctl.json`, and the lab's fleet documents, `chalkos.yaml` in the lab's state.
+   `chalkctl.json`, and the lab's cluster files, `chalkos.yaml` in the lab's state.
 2. Each virtual machine boots its image in maintenance mode, where chalkd prints its certificate's
    fingerprint on the serial console. chalklab reads it there and runs `chalkctl install` with
    `--fingerprint`, so chalkctl talks only to that chalkd.
@@ -222,20 +225,20 @@ The output follows the life of a node:
    config and certificates and reboots it. It delivers no Kubernetes materials, so after the reboot
    both nodes wait for their cluster.
 
-Export the client file and the lab's fleet documents, as `chalklab create` printed. chalkctl reads
+Export the client file and the lab's cluster files, as `chalklab create` printed. chalkctl reads
 the client file that `$CHALKOSCONFIG` names when a command passes neither `--config` nor
-`--secrets`, and the fleet documents that `$CHALKOSFLEET` names when it passes no `--fleet`:
+`--secrets`, and the cluster files that `$CHALKOSFILE` names when it passes no `--file`:
 
 ```sh
 export CHALKOSCONFIG=~/.local/state/chalklab/lab/chalkctl.json
-export CHALKOSFLEET=~/.local/state/chalklab/lab/chalkos.yaml
+export CHALKOSFILE=~/.local/state/chalklab/lab/chalkos.yaml
 ```
 
 Each virtual machine has two network cards. One is on the lab network, a switch that connects only
 the virtual machines, with the addresses the nodes' `Network` documents give them. The other is on
 QEMU's user-mode network, which reaches the internet and carries the ports that chalklab forwards
 from `127.0.0.1` on your machine: each node's chalkd and the ports the lab file names. Your machine
-is not on the lab network, so the lab's fleet documents are a copy of yours that names each node at
+is not on the lab network, so the lab's cluster files are a copy of yours that names each node at
 its forwarded port. Their file paths are absolute, so an edit of `cluster/` or `nodes/` in this
 directory reaches both.
 
@@ -264,7 +267,7 @@ needs the secrets file, which `--secrets` names; a client file does not suffice.
 end-to-end test it printed:
 
 ```console
-$ chalkctl config apply --cluster lab --secrets=secrets.json
+$ chalkctl config apply --cluster lab --secrets=lab.json
 bootstrap lab on cp1
   materials cp1
   bootstrap on cp1: RETRY "etcd cluster 8138989705488bf0; its Node is not Ready yet: False"
@@ -296,7 +299,7 @@ The operation `chalkctl k8s kubeconfig` writes an admin kubeconfig, `kubeconfig`
 certificate it issues from the cluster's Kubernetes CA in the secrets file:
 
 ```sh
-chalkctl k8s kubeconfig --secrets=secrets.json
+chalkctl k8s kubeconfig --secrets=lab.json
 ```
 
 The kubeconfig names the API server at cp1's address on the lab network, which your machine does
@@ -326,9 +329,9 @@ the end-to-end test:
 ```console
 $ chalkctl status cp1
 cp1: healthy
-config c229b231d4dbcd1d22854f8a3be17e68f914920b47a2952811b2493e6d3a7c6f (the fleet documents')
+config c229b231d4dbcd1d22854f8a3be17e68f914920b47a2952811b2493e6d3a7c6f (the cluster files')
 activated config unrecorded
-platform kvm (the fleet documents')
+platform kvm (the cluster files')
 image ee2b7a7fcaa5, booted from chalkos_1.efi
 module policy: enforced (version 0.19.1)
 VOLUME  DISK    MOUNT POINT  STATE
@@ -347,12 +350,12 @@ control plane: current
 etcd: voter, leader, cluster 8138989705488bf0
 certificates:
   node                       expires 2027-12-07
-  OS CA                      expires 2126-01-01
+  cluster CA                 expires 2126-01-01
   material ca                expires 2036-12-04
   material etcdCA            expires 2036-12-04
   material frontProxyCA      expires 2036-12-04
   material kubeletServingCA  expires 2036-12-04
-  material nodeCA            expires 2126-01-01
+  material nodeIssuer        expires 2126-01-01
   apiserver                  expires 2027-12-07
   apiserver-etcd-client      expires 2027-12-07
   apiserver-kubelet-client   expires 2027-12-07
@@ -360,8 +363,8 @@ certificates:
   etcd-server                expires 2027-12-07
   front-proxy-client         expires 2027-12-07
 trust:
-  OS CA    89de274c4d68aa61
-  node CA  0d0a7bb5264f52c8 (issues)
+  cluster CA   89de274c4d68aa61
+  node issuer  0d0a7bb5264f52c8 (issues)
 materials: cluster lab, store version 2
 time: synchronised to 10.0.2.2, offset -0.000000 s
 ```
@@ -408,8 +411,8 @@ node and changes nothing, and deliver it to the cluster:
 ```sh
 git add cluster/apps.yaml
 chalkctl validate
-chalkctl config apply cp1 --secrets=secrets.json --diff
-chalkctl config apply --cluster lab --secrets=secrets.json
+chalkctl config apply cp1 --secrets=lab.json --diff
+chalkctl config apply --cluster lab --secrets=lab.json
 ```
 
 The cluster is initialized now, so `config apply` brings nothing up and delivers the config to each
@@ -418,8 +421,8 @@ the delivery reloads `k8s-agent.service`, which applies them with server-side ap
 
 ## Check that it worked
 
-The namespace exists, and both nodes run the new config, which `chalkctl status` shows as the fleet
-documents':
+The namespace exists, and both nodes run the new config, which `chalkctl status` shows as the
+cluster files':
 
 ```sh
 kubectl get namespace apps
@@ -441,13 +444,13 @@ The exported variables still name the removed lab's files, so clear them before 
 reads another cluster:
 
 ```sh
-unset KUBECONFIG CHALKOSCONFIG CHALKOSFLEET
+unset KUBECONFIG CHALKOSCONFIG CHALKOSFILE
 ```
 
-The files and the image stay, so `chalklab create --secrets=secrets.json` makes the same virtual
+The files and the image stay, so `chalklab create --secrets=lab.json` makes the same virtual
 machines again. The secrets file still records the cluster `lab` as initialized, with the ID of the
 etcd cluster that was just removed, and chalkctl never bootstraps an initialized cluster again. To
-bring a new cluster up in the lab, start from a copy of `secrets.json` taken before the first
+bring a new cluster up in the lab, start from a copy of `lab.json` taken before the first
 bring-up, or run the tutorial again in a new directory.
 
 ## Fix a lab that does not start

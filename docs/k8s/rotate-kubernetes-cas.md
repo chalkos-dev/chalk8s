@@ -26,35 +26,38 @@ confirms a phase before the next one starts. The control planes take each phase 
 each counts once its components run on its new files, so the next one starts only while etcd and
 the API servers are whole again.
 
+A rotation does not pause between its phases. One command runs it through the refresh, and the
+finish waits for the rotation's guards: what must be true before the old value can go, such as no
+pod still trusting the old CA alone. While a guard holds, the command prints it with what to do
+and exits. `chalkctl rotate <target> --resume` finishes the rotation once the guards pass, and
+`--finish-now` finishes it at once, past every guard but one that keeps data readable.
+
 ## Before you begin
 
 - You hold the secrets file, which the rotation updates in place and keeps the version from before
   as `<file>.prev`.
 - Every node of the cluster runs and is reachable. Each phase waits until every node confirms it.
 - No other rotation of the cluster runs. Each cluster runs one rotation at a time.
-- kubectl and a kubeconfig, for the steps between the phases.
+- kubectl and a kubeconfig, to restart workloads the guards name.
 
 ## Rotate the Kubernetes CAs
 
-`cas` replaces the cluster's four CAs together. It pauses twice, after accept and after refresh,
-because kubeconfigs and workloads that talk to the API server need the new CA before the old one
-goes:
+`cas` replaces the cluster's four CAs together. Kubeconfigs and workloads that talk to the API
+server keep working through the switch, and the finish waits until they trust the new CA:
 
 ```mermaid
 flowchart TD
     start["chalkctl rotate lab/cas"] --> accept["Accept: every node trusts both CAs; add-ons restart"]
-    accept --> pause1(["Pause: restart your workloads, issue kubeconfigs"])
-    pause1 -->|--resume| switch["Switch: the new CAs issue"]
+    accept --> switch["Switch: the new CAs issue; the API server serves the cross certificate"]
     switch --> refresh["Refresh: every kubelet gets a serving certificate of the new CA"]
-    refresh --> pause2(["Pause: issue kubeconfigs for whoever has none"])
-    pause2 -->|--finish| finish["Finish: every node trusts the new CAs alone"]
-    finish --> reissue(["Issue the kubeconfigs once more"])
+    refresh --> guards(["Guards: refresh the kubeconfigs, restart old pods"])
+    guards -->|--resume| finish["Finish: every node trusts the new CAs alone"]
 ```
 
-The rounded steps are where you act. Start the rotation:
+The rounded step is where you act. Start the rotation:
 
 ```sh
-chalkctl rotate lab/cas --secrets=secrets.age
+chalkctl rotate lab/cas --secrets=lab.age
 ```
 
 In accept, each control plane in turn takes both CAs and restarts its components on its new files.
@@ -63,63 +66,89 @@ In its turn it also restarts the workloads of chalkos-k8s's add-ons and of the
 among them, once `kube-root-ca.crt` in their namespaces holds both CAs, because a pod reads its
 service account's CAs when it starts. Workers trust both CAs.
 
-At the first pause:
-
-1. Restart your own workloads that talk to the API server, so they trust both CAs. Pods started
-   from now on do.
-2. Issue a new kubeconfig for everyone who keeps access. A kubeconfig trusts every certificate the
-   nodes accept for the Kubernetes CA, so one issued now carries both and keeps verifying the API
-   server through the switch:
-
-    ```sh
-    chalkctl k8s kubeconfig --secrets=secrets.age --kubeconfig admin.kubeconfig --overwrite
-    ```
-
-Then resume:
-
-```sh
-chalkctl rotate lab/cas --resume --secrets=secrets.age
-```
-
 The switch makes the new CAs issue on each control plane in turn, which restarts its components on
-certificates of the new CAs. From the switch on, a kubeconfig from before the rotation, which
-trusts the old CA alone, no longer verifies the API server. Once every node applied the refresh,
-every kubelet, the workers' included, requests a serving certificate that the new kubelet serving
-CA signs, so the API server reaches the kubelets for `kubectl logs` and `exec` after the finish.
+certificates of the new CAs, and the add-ons again. The rotation's begin cross-signed the new
+Kubernetes CA with the old one, and from the switch to the finish the API server serves that cross
+certificate after its own. A client that trusts the old CA alone, such as a kubeconfig from before
+the rotation or a pod that started before it, verifies the API server through it. Once every node
+applied the refresh, every kubelet, the workers' included, requests a serving certificate that the
+new kubelet serving CA signs, so the API server reaches the kubelets for `kubectl logs` and `exec`
+after the finish.
 
-At the second pause, issue kubeconfigs for anyone who did not get one at the first. Then finish:
+The finish waits for two guards:
+
+| Guard | Holds while | What passes it |
+| --- | --- | --- |
+| `outputs` | A kubeconfig that `chalkctl k8s kubeconfig` wrote to a file was issued by the old Kubernetes CA. chalkctl records each such file in `runs/<cluster>.outputs.json` beside the run record. | The command the guard prints, which writes the kubeconfig again. A kubeconfig that expired, or whose file is gone, no longer counts. |
+| `podsTrustCA` | A running pod that mounts `kube-root-ca.crt` started before the rotation began. It read the old CA alone and loses the API server at the finish. It expects to pass within 30 minutes. | Restarting or deleting the pods it names. |
+
+A rotation on a cluster with a recorded kubeconfig and one pod of its own stops at the guards,
+here with the file paths shortened:
+
+```console
+$ chalkctl rotate lab/cas --secrets=lab.age
+lab.age records rotation lab/cas; …
+lab/cas: the accept phase
+  cp1: hooks[0] restart-addons on cp1: OK "restarted 4 workloads"
+  cp1: gate components-current on cp1: OK "its components are current"
+  cp1 applied the accept phase
+  w1 applied the accept phase
+lab/cas: every node applied the accept phase
+lab/cas: 1 output derives from ca, which issues from its new value now; refresh it before the finish:
+  chalkctl run k8s kubeconfig --cluster lab --user admin --validity 8h --kubeconfig /home/op/lab/admin.kubeconfig --overwrite --secrets lab.age
+lab/cas: the switch phase
+  …
+lab/cas: every node applied the refresh phase
+rotation lab/cas: the finish waits for 2 guards:
+  podsTrustCA (pods-trust-ca on cp1): DENIED NEEDS_RESTART "restart the pods that started before the rotation, which trust the old Kubernetes CA alone and lose the API server at the finish (1 pod): default/report-7c9f5d-x2lq"
+  outputs: 1 output derived from ca was issued by the old value, which the finish stops trusting; refresh it:
+    chalkctl run k8s kubeconfig --cluster lab --user admin --validity 8h --kubeconfig /home/op/lab/admin.kubeconfig --overwrite --secrets lab.age
+chalkctl rotate lab/cas --resume finishes the rotation once they pass; --finish-now finishes it now.
+```
+
+Run the commands the `outputs` guard prints, and restart the pods `podsTrustCA` names, for example
+with `kubectl rollout restart` on their Deployment. Then finish:
 
 ```sh
-chalkctl rotate lab/cas --finish --secrets=secrets.age
+chalkctl rotate lab/cas --resume --secrets=lab.age
 ```
 
-The rotation notes at its pauses that a kubeconfig issued during it still trusts the old CA:
+After the finish, chalkctl lists the kubeconfigs again: each still trusts the old CA besides the
+new one. Run the commands once more to drop it. Until then, whoever holds the old CA's key could
+pose as the API server to them.
 
-```text
-Kubeconfigs issued during the rotation trust the old Kubernetes CA besides the new one; issue them again after the finish, with chalkctl k8s kubeconfig.
-```
+`chalkctl runs outputs --cluster lab` lists the recorded kubeconfigs and whether each is current,
+and `chalkctl runs forget` drops one you no longer use. A kubeconfig written to standard output, or
+copied elsewhere, is not recorded: issue it again after the finish.
 
-Issue every kubeconfig once more after the finish. Until then, whoever holds the old CA's key could
-pose as the API server to a kubeconfig issued during the rotation.
+After a leak of the Kubernetes CA's key, run the whole rotation in one command with
+`--finish-now`. It passes both guards without waiting: the kubeconfigs it lists stop working at
+the finish, and so do the pods that started before the rotation until they restart.
 
 ## Rotate the service-account key
 
-The API server signs service-account tokens with this key. The rotation runs accept, switch and
-refresh in one command and pauses before the finish. In the refresh, a control plane restarts the
-workloads of the add-ons and the `Addon` documents, which get tokens of the new key at once. The
+The API server signs service-account tokens with this key. In the refresh, a control plane restarts
+the workloads of the add-ons and the `Addon` documents, which get tokens of the new key at once.
+The finish waits for two guards:
+
+| Guard | Holds while | What passes it |
+| --- | --- | --- |
+| `finishAfter` | The cluster's longest token lifetime has not passed since the switch: `serviceAccount.maxTokenExpirationSeconds` of the `Cluster` document, one hour by default. It covers tokens held outside pods, such as those of `kubectl create token`. | Time. |
+| `tokensCurrent` | A pod that started before the switch may still hold a projected token of the old key, which its kubelet renews once the token is older than 80% of its lifetime or than 24 hours; or a Secret of type `kubernetes.io/service-account-token`, created before the switch, holds a token of the old key, which nothing signs again. It expects to pass within two hours. | Time, for the pods: it answers RETRY until the last renewal. Deleting and recreating the Secrets it names, which it answers DENIED for. |
+
+The `finishAfter` guard is longer than `--timeout`, so the command stops at the guards. The
 rotation of the e2e test, on a cluster of one control plane, reads as follows, with its file
 paths shortened:
 
 ```console
-$ chalkctl rotate lab/serviceAccountKey --secrets=secrets.json
-secrets.json records rotation lab/serviceAccountKey; the previous version is secrets.json.prev; secrets.pub.json holds the new public half
+$ chalkctl rotate lab/serviceAccountKey --secrets=lab.json
+lab.json records rotation lab/serviceAccountKey; …
 lab/serviceAccountKey: the accept phase
   cp1: gate components-current on cp1: RETRY "its control plane: kube-apiserver is not Ready"
   cp1: gate components-current on cp1: OK "its components are current"
   cp1 applied the accept phase
 lab/serviceAccountKey: every node applied the accept phase
 lab/serviceAccountKey: the switch phase
-  cp1: gate components-current on cp1: RETRY "its Node is not Ready: unknown: Get \"https://192.168.100.11:6443/api/v1/nodes/cp1?timeout=5s\": context deadline exceeded"
   cp1: gate components-current on cp1: RETRY "its control plane: kube-apiserver is not Ready"
   cp1: gate components-current on cp1: OK "its components are current"
   cp1 applied the switch phase
@@ -129,35 +158,20 @@ lab/serviceAccountKey: the refresh phase
   cp1 applied the refresh phase
   refresh restart-addons on cp1: OK "restarted 3 workloads"
 lab/serviceAccountKey: every node applied the refresh phase
-Remove the old value with chalkctl rotate lab/serviceAccountKey --finish.
+rotation lab/serviceAccountKey: the finish waits for 2 guards:
+  finishAfter: …
+  tokensCurrent (tokens-current on cp1): RETRY "2 pods may hold projected tokens of the old key until …, when their kubelets renew them"
+chalkctl rotate lab/serviceAccountKey --resume finishes the rotation once they pass; --finish-now finishes it now.
 ```
 
-The RETRY lines are the control plane's API server restarting on its new files. When Secrets of
-type `kubernetes.io/service-account-token` exist, the pause names them, because they hold tokens of
-the old key that nothing signs again and that are refused after the finish:
+The RETRY lines of the gate are the control plane's API server restarting on its new files. Once
+the token lifetime has passed, finish:
 
-```text
-These Secrets of type kubernetes.io/service-account-token hold tokens of the old key, which nothing signs again and which are refused after the finish; recreate them: <namespace>/<name>
+```sh
+chalkctl rotate lab/serviceAccountKey --resume --secrets=lab.json
 ```
 
-Delete and recreate them before you finish.
-
-The finish waits for the cluster's longest token lifetime after the switch:
-`serviceAccount.maxTokenExpirationSeconds` of the `Cluster` document, one hour by default. The API
-server issues no token that lives longer, even to a pod that asks for a longer one, so every token
-the old key signed has expired by then, and kubelets have renewed the tokens of running pods.
-`--finish` refuses before that time; `--finish --now` finishes at once and refuses the tokens not
-renewed yet, as the e2e test does:
-
-```console
-$ chalkctl rotate lab/serviceAccountKey --finish --now --secrets=secrets.json
-lab/serviceAccountKey: the finish phase
-  cp1: gate components-current on cp1: RETRY "its Node is not Ready: unknown: Get \"https://192.168.100.11:6443/api/v1/nodes/cp1?timeout=5s\": dial tcp 192.168.100.11:6443: connect: connection refused"
-  cp1: gate components-current on cp1: OK "its components are current"
-  cp1 applied the finish phase
-lab/serviceAccountKey: every node applied the finish phase
-rotation lab/serviceAccountKey is finished: every holder has the new value only; the version from before the rotation is secrets.json.prev; secrets.pub.json holds the new public half
-```
+`--finish-now` finishes at once and refuses the tokens not renewed yet, as the e2e test does.
 
 A longer token lifetime makes the wait longer. Lowering the lifetime does not shorten the tokens
 already issued: lower it at least the old lifetime before the rotation's switch, or wait the old
@@ -166,11 +180,10 @@ lifetime after the switch before you finish.
 ## Rotate the encryption key
 
 The API server encrypts Secrets in etcd with this key, named `chalkos-<time>` after the time it was
-generated. The rotation runs accept, switch and refresh in one command and pauses before the
-finish:
+generated:
 
 ```sh
-chalkctl rotate lab/encryptionKey --secrets=secrets.age
+chalkctl rotate lab/encryptionKey --secrets=lab.age
 ```
 
 In the refresh, a control plane rewrites every encrypted object, so the API server stores it under
@@ -180,16 +193,13 @@ than <key>` and runs again; once none do, it answers `rewrote <n> objects, every
 <key>`. The rewrite writes back unchanged the objects it rewrote already, so running it again does
 no harm.
 
-Then finish:
-
-```sh
-chalkctl rotate lab/encryptionKey --finish --secrets=secrets.age
-```
-
-Before the old key goes, a control plane checks once more that etcd holds no object under another
-key than the new one, because removing the key would lose such objects. While some remain, such as
-objects a control plane wrote before it ran on its new files, the check answers RETRY with
-`etcd holds <n> objects encrypted with another key than <key>, which removing the old key would lose`.
+The finish waits for the guard `encryptedCurrent`: a control plane checks once more that etcd holds
+no object under another key than the new one, because removing the old key would lose such
+objects. While some remain, such as objects a control plane wrote before it ran on its new files,
+the guard answers RETRY with `etcd holds <n> objects encrypted with another key than <key>, which
+removing the old key would lose`, and the rotation rewrites the objects again. The command keeps
+waiting while the guard answers RETRY, up to `--timeout`, and finishes once it passes.
+`--finish-now` does not pass this guard.
 
 On a large cluster the rewrite can take longer than `--timeout`, 10 minutes by default. Run the
 command again with `--resume` and a longer `--timeout`.
@@ -218,12 +228,12 @@ renews itself. `chalkctl status` lists each material and certificate a node hold
 ```text
 certificates:
   node                       expires 2027-12-07
-  OS CA                      expires 2126-01-01
+  cluster CA                 expires 2126-01-01
   material ca                expires 2036-12-04
   material etcdCA            expires 2036-12-04
   material frontProxyCA      expires 2036-12-04
   material kubeletServingCA  expires 2036-12-04
-  material nodeCA            expires 2126-01-01
+  material nodeIssuer        expires 2126-01-01
   apiserver                  expires 2027-12-07
   apiserver-etcd-client      expires 2027-12-07
   apiserver-kubelet-client   expires 2027-12-07
@@ -234,8 +244,8 @@ certificates:
 
 `k8s-agent.service` renews the control plane's own certificates, from `apiserver` to
 `front-proxy-client`. Rotate the CAs before they expire.
-[Manage access and certificates](https://chalkos.dev/operate/access/) covers the OS CA, the node
-CA and node certificates.
+[Manage access and certificates](https://chalkos.dev/operate/access/) covers the cluster CA, the
+node issuer and node certificates.
 
 ## Check that it worked
 
@@ -246,6 +256,8 @@ Then check that a new kubeconfig reaches the API server:
 kubectl --kubeconfig=admin.kubeconfig get nodes
 ```
 
+`chalkctl runs outputs --cluster lab --secrets=lab.age` shows each recorded kubeconfig as current.
+
 ## If something goes wrong
 
 - A phase stopped at a node that did not confirm it within `--timeout`, or could not be reached:
@@ -254,19 +266,21 @@ kubectl --kubeconfig=admin.kubeconfig get nodes
 - `its control plane: kube-apiserver is not Ready` for longer than a restart takes: the control
   plane's API server does not start on its new files. `chalkctl logs cp1 --unit kubelet.service`
   and `chalkctl status cp1` show why.
-- `--finish` of the service-account key refuses: the cluster's token lifetime has not passed since
-  the switch. Wait, or pass `--now` knowing that tokens not renewed yet are refused.
+- The service-account key's finish waits at `finishAfter`: the cluster's token lifetime has not
+  passed since the switch. Wait and run `--resume`, or pass `--finish-now` knowing that tokens not
+  renewed yet are refused.
+- `tokensCurrent` answers DENIED and names Secrets: delete and recreate them, then run `--resume`.
 - `etcd holds <n> objects encrypted with another key than <key>, ...`: check with
   `chalkctl status` that etcd and every control plane are healthy, then run the same command
   again.
 - A workload that talks to the API server fails with `certificate signed by unknown authority`
-  after the switch: it was not restarted at the first pause, so it trusts the old CA alone. Restart
-  it.
+  after the finish: it started before the rotation and trusts the old CA alone, and `--finish-now`
+  passed `podsTrustCA`. Restart it.
 
 ## What next
 
-- [Manage access and certificates](https://chalkos.dev/operate/access/) rotates the OS CA and the
-  node CA.
+- [Manage access and certificates](https://chalkos.dev/operate/access/) rotates the cluster CA and
+  the node issuer.
 - [Upgrade Kubernetes](upgrade-kubernetes.md) rolls a new release through the cluster.
 - [Certificates](../how-it-works/certificates.md) explains what each Kubernetes CA issues and how
   a rotation runs.

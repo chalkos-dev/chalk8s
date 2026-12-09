@@ -212,25 +212,19 @@ spec:
   password: {secretRef: {name: bgp, key: password}}
 ```
 
-In `chalkos.yaml`, add the image and move node1 to a pool of its own, `bird`, which runs that image.
-The pool `lab` keeps `bgp/fabric.yaml`, whose `BGPPeer` documents node1 no longer gets:
+In `chalkos.yaml`, add the image to the cluster `lab` and move node1 to a pool of its own, `bird`,
+which runs that image. The pool `lab` keeps `bgp/fabric.yaml`, whose `BGPPeer` documents node1 no
+longer gets:
 
 ```yaml title="chalkos.yaml"
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: homelab}
-spec:
-  images:
-    router-metal: {source: {directory: images/router-metal}}
-    node-metal: {source: {directory: images/node-metal}}
-    node-bird-metal: {source: {directory: images/node-bird-metal}}
-  secrets: {file: {path: secrets.age}}
----
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: edge}
 spec:
   flavor: router
+  images:
+    router-metal: {source: {directory: images/router-metal}}
+  secrets: {file: {path: edge.age}}
   files: [router/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -247,7 +241,10 @@ kind: Cluster
 metadata: {name: lab}
 spec:
   flavor: k8s
-  dependsOn: [{name: edge}]
+  images:
+    node-metal: {source: {directory: images/node-metal}}
+    node-bird-metal: {source: {directory: images/node-bird-metal}}
+  secrets: {file: {path: lab.age}}
   files: [cluster/*.yaml, bgp/secrets.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -271,19 +268,21 @@ spec:
     node1: {address: "fdc8:a1b2:c3d4:ff::11", files: [nodes/node1-bird.yaml]}
 ```
 
-`chalkctl validate` checks each node's documents against the schemas of the image the fleet
-documents names. It reads the built image, so build it first:
+`chalkctl validate -c lab` checks each node's documents against the schemas of the image
+the cluster files name. The files hold two clusters, so each chalkctl command names its cluster
+with `-c`, short for `--cluster`, or takes it from `$CHALKOSCLUSTER`. validate reads the built
+image, so build it first:
 
 ```sh
 nix build .#node-bird-metal -o images/node-bird-metal
-chalkctl validate
+chalkctl validate -c lab
 ```
 
 The image build takes minutes, so keep it for the files of the nodes. With `asn` misspelled as
 `asm` in the `Peer`, `chalkctl validate` refuses node1:
 
 ```console
-$ chalkctl validate
+$ chalkctl validate -c lab
 ...
 chalkctl: the config of 1 node is invalid:
 node node1: Peer "router": - at '/spec': additional properties 'asm' not allowed
@@ -677,8 +676,8 @@ which carries node1's files:
 
 ```sh
 nix build .#node-bird-metal -o images/node-bird-metal
-chalkctl validate
-chalkctl upgrade node1 --secrets=secrets.age
+chalkctl validate -c lab
+chalkctl upgrade node1 -c lab
 ```
 
 The node checks its config with the new image's validators, renderers and checks before it
@@ -705,7 +704,7 @@ shows its state in another place:
 Ask the node to check a delivery without making it:
 
 ```sh
-chalkctl config apply node1 --secrets=secrets.age --dry-run
+chalkctl config apply node1 -c lab --dry-run
 ```
 
 It prints the error a delivery would get and exits 1. The error ends with the refusal, which names
@@ -729,7 +728,7 @@ of the transient unit the render ran as, `chalkos-render-bird-conf-<n>.service`.
 what the renderer or the check printed:
 
 ```sh
-chalkctl logs node1 --unit=chalkos-render-bird-conf-<n>.service
+chalkctl logs node1 -c lab --unit=chalkos-render-bird-conf-<n>.service
 ```
 
 A node renders every output again at boot, from the config it boots with. A renderer reads its
@@ -741,7 +740,7 @@ documents renders the same `bird.conf` the node serves.
 bird's journal shows its start, each reload and the errors of `bird-credentials`:
 
 ```sh
-chalkctl logs node1 --unit=bird.service
+chalkctl logs node1 -c lab --unit=bird.service
 ```
 
 `bird takes no password with a quote or a line break` needs another value in the `Secret`.
@@ -755,7 +754,7 @@ reload shows as it happens.
 The diagnostic shows bird's sessions, each named after its `Peer` and interface:
 
 ```console
-$ chalkctl node diag node1 bird-protocols
+$ chalkctl node diag node1 -c lab bird-protocols
 ...
 Name             Proto      Table      State  Since         Info
 ...
@@ -769,9 +768,9 @@ session alone. The base diagnostics show the rest of the path: `addresses` that 
 the node has a default route with protocol `ra`:
 
 ```sh
-chalkctl node diag node1 addresses
-chalkctl node diag node1 neighbours
-chalkctl node diag node1 routes family=inet6
+chalkctl node diag node1 -c lab addresses
+chalkctl node diag node1 -c lab neighbours
+chalkctl node diag node1 -c lab routes family=inet6
 ```
 
 The kernel drops TCP segments whose MD5 signature does not match, so a wrong password logs nothing

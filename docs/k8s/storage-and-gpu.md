@@ -29,7 +29,7 @@ An image flake builds a chalkos-k8s image with `chalkos.lib.mkImages` and the fl
 
 ```nix title="flake.nix"
 images = chalkos.lib.mkImages {
-  osCA = ./secrets.pub.json;
+  bootstrapCA = ./bootstrap-ca.pem;
   revision = self.rev or self.dirtyRev or null;
   images = [
     {

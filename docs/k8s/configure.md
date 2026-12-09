@@ -65,8 +65,8 @@ secrets file.
 ## Write the Cluster document
 
 Put the `Cluster` document into the files every node gets. Every node of a cluster holds the same
-`Cluster` and `Flannel` specs, and at most one document of each kind; chalkctl refuses fleet
-documents that break this with `the nodes' Cluster documents differ; every node of a cluster holds
+`Cluster` and `Flannel` specs, and at most one document of each kind; chalkctl refuses cluster
+files that break this with `the nodes' Cluster documents differ; every node of a cluster holds
 the same Cluster spec` or `a node holds more than one Cluster document`. A node whose config holds a
 `Node` document and no `Cluster` document refuses it with `no Cluster: the config of a node whose
 image runs Kubernetes holds one Cluster document`. The `Cluster` document's fields fall into
@@ -503,7 +503,7 @@ Check the config of every node, then deliver it to the cluster's nodes:
 
 ```sh
 chalkctl validate
-chalkctl config apply --cluster <cluster> --secrets=secrets.age
+chalkctl config apply --cluster <cluster> --secrets=<cluster>.age
 ```
 
 `chalkctl config apply` leaves alone a node that runs its config already. A change of the API

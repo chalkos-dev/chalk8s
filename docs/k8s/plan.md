@@ -55,7 +55,7 @@ to read it, and where to find a set of references that matches.
 
 You need the workstation that chalkos's
 [Set up your workstation](https://chalkos.dev/operate/workstation/) describes: the repository with
-the fleet documents, the secrets file and the image directories. The fleet documents give the
+the cluster files, the secrets file and the image directories. The cluster files give the
 cluster `flavor: k8s`, and the nodes' files are laid out as
 [Write a node's config](https://chalkos.dev/operate/node-config/) describes. Who may use the nodes
 is on [Manage access and certificates](https://chalkos.dev/operate/access/), and who may use the
@@ -163,7 +163,7 @@ on one control plane, keeps the endpoint when control planes join.
 ## Keep the control planes' addresses
 
 Give every control plane a static address in a `Network` document of its own file, and the same
-address as its `address` in the fleet documents. A control plane's addresses are pinned on STATE
+address as its `address` in the cluster files. A control plane's addresses are pinned on STATE
 when it becomes an etcd member, and every later boot waits for exactly those addresses before it
 starts etcd. Changing a control plane's address means taking it out of etcd and reinstalling it.
 A `Network` document that matches the control plane's port by its MAC address keeps the address on
@@ -171,7 +171,7 @@ that port whatever the kernel names the interface.
 
 Workers may take their address from DHCP. `spec.nodeIP.validSubnets` of the `Cluster` document then
 picks it from the subnets you list, and a worker's own `Node` document may list subnets of its own.
-The fleet documents name such a worker by an address or name that stays.
+The cluster files name such a worker by an address or name that stays.
 
 ## Choose the IP families and ranges
 
@@ -232,7 +232,7 @@ needs no secrets file:
 chalkctl validate
 ```
 
-It prints a line per node of the fleet documents, which names the node's image and config version,
+It prints a line per node of the cluster files, which names the node's image and config version,
 or the file, document and field that the image refuses. It also names each pair of nodes that hold
 different values of a field every node of a cluster holds alike, such as the `Endpoint`'s
 addresses. The nodes check the rest when the config reaches them, such as the VIP's addresses
