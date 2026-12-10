@@ -4,8 +4,9 @@
 {
   $schema: 'https://docs.renovatebot.com/renovate-schema.json',
   extends: ['config:recommended', 'helpers:pinGitHubActionDigests'],
-  // Go modules, the flake's inputs, the actions of the workflows, and the Kubernetes releases of
-  // releases.nix and the Hestia version beside its action, which the custom managers below find.
+  // Go modules, the flake's inputs, the actions of the workflows, and what the custom managers
+  // below find: the Kubernetes releases of releases.nix, the Hestia version beside its action, and
+  // the controller release and busybox image of the home lab's controller guide.
   enabledManagers: ['gomod', 'nix', 'github-actions', 'custom.regex'],
   timezone: 'Europe/Berlin',
   schedule: ['before 6am on monday'],
@@ -74,6 +75,27 @@
       ],
       depNameTemplate: 'Mic92/hestia',
       datasourceTemplate: 'github-releases',
+    },
+    {
+      // The chalkos-controller release whose install.yaml the guide "Manage the lab from inside
+      // it" applies.
+      customType: 'regex',
+      description: "The controller release of the home lab's controller guide",
+      managerFilePatterns: ['/^docs/guides/home-lab-controller\\.md$/'],
+      matchStrings: [
+        'https://github\\.com/(?<depName>chalkos-dev/chalkos-controller)/releases/download/(?<currentValue>v[^/\\s]+)/',
+      ],
+      datasourceTemplate: 'github-releases',
+    },
+    {
+      // The busybox image, by tag and digest, of the same guide's probes.
+      customType: 'regex',
+      description: "busybox in the home lab's controller guide",
+      managerFilePatterns: ['/^docs/guides/home-lab-controller\\.md$/'],
+      matchStrings: [
+        '(?<depName>docker\\.io/library/busybox):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})',
+      ],
+      datasourceTemplate: 'docker',
     },
   ],
   packageRules: [
@@ -174,6 +196,16 @@
       groupSlug: 'kubernetes-minor',
       commitMessageTopic: 'the newest Kubernetes minor',
       dependencyDashboardApproval: true,
+      automerge: false,
+    },
+    {
+      // The controller guide's controller release and busybox, in one pull request of type docs,
+      // which releases nothing; a maintainer merges it.
+      matchDepNames: ['chalkos-dev/chalkos-controller', 'docker.io/library/busybox'],
+      semanticCommitType: 'docs',
+      semanticCommitScope: 'deps',
+      groupName: "the home lab's controller guide",
+      groupSlug: 'home-lab-controller-guide',
       automerge: false,
     },
     {
