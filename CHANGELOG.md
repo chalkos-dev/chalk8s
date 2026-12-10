@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.12.3](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.12.2...v0.12.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* let the home lab's nodes join through the router ([#70](https://github.com/chalkos-dev/chalkos-k8s/issues/70)) ([b1ec190](https://github.com/chalkos-dev/chalkos-k8s/commit/b1ec1907947b11b2a427293c0a1e28cdd2615603))
+
+
+### Dependencies
+
+* update chalkos to v0.32.0 ([#71](https://github.com/chalkos-dev/chalkos-k8s/issues/71)) ([3d6b053](https://github.com/chalkos-dev/chalkos-k8s/commit/3d6b053115eb7c86980fff56acdab3d84c591709))
+
 ## [0.12.2](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.12.1...v0.12.2) (2026-12-10)
 
 
