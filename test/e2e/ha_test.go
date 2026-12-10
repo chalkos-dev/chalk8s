@@ -163,8 +163,8 @@ func (c *haCluster) holder(t *testing.T) string {
 	return holders[0]
 }
 
-// checkHealthy waits for each node's status to show a Ready etcd voter without a failed unit,
-// and for etcd to list the three members.
+// checkHealthy waits for each node's status to show a Ready etcd voter without a failed unit or
+// a peer reached from another source address, and for etcd to list the three members.
 func (c *haCluster) checkHealthy(t *testing.T) {
 	t.Helper()
 	for _, name := range haNodes {
@@ -178,7 +178,7 @@ func (c *haCluster) checkHealthy(t *testing.T) {
 					return fmt.Errorf("no %q in\n%s", line, out)
 				}
 			}
-			if strings.Contains(out, "failed unit") || strings.Contains(out, "not running") {
+			if strings.Contains(out, "failed unit") || strings.Contains(out, "not running") || strings.Contains(out, "source address:") {
 				return errors.New(out)
 			}
 			return nil

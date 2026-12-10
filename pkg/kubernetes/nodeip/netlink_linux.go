@@ -70,3 +70,20 @@ func usable(ipv6 bool, flags uint32) bool {
 	}
 	return flags&unusable == 0
 }
+
+// RouteSource returns the source address the kernel picks for a connection to dst: the preferred
+// source of the route it takes there, as ip route get prints it.
+func RouteSource(dst netip.Addr) (netip.Addr, error) {
+	routes, err := netlink.RouteGet(dst.AsSlice())
+	if err != nil {
+		return netip.Addr{}, fmt.Errorf("the route to %s: %w", dst, err)
+	}
+	if len(routes) == 0 {
+		return netip.Addr{}, fmt.Errorf("no route to %s", dst)
+	}
+	src, ok := netip.AddrFromSlice(routes[0].Src)
+	if !ok {
+		return netip.Addr{}, fmt.Errorf("the route to %s has no source address", dst)
+	}
+	return src.Unmap(), nil
+}

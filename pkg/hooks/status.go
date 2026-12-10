@@ -37,7 +37,7 @@ func (h *Hooks) status(ctx context.Context, _ hook.Call, _ hook.None) hook.Resul
 // StatusBlocks are the display blocks of the node's status. Each problem is a block of its own,
 // whose line names it in the summary of chalkctl status: a failed preparation or missing etcd
 // data, a Node that is not Ready, a control plane behind its config, an etcd member that does not
-// answer, and pods that do not run.
+// answer, other members reached from an address etcd refuses, and pods that do not run.
 func StatusBlocks(s agent.StatusAnswer) display.Status {
 	if s.Phase == agent.PhaseNoCluster {
 		return display.Status{Blocks: []display.Block{{Line: "kubernetes: " + s.State}}}
@@ -81,6 +81,14 @@ func StatusBlocks(s agent.StatusAnswer) display.Status {
 			line += fmt.Sprintf("; the list is %d%% full", s.Retired.Length*100/s.Retired.Capacity)
 		}
 		blocks = append(blocks, display.Block{Line: line, Problem: full})
+	}
+	if len(s.WrongSources) > 0 {
+		t := &display.Table{Columns: []string{"PEER", "ADDRESS", "SOURCE", "NODE ADDRESS"}}
+		for _, w := range s.WrongSources {
+			t.Rows = append(t.Rows, []string{w.Peer, w.Address, w.Source, cmp.Or(w.NodeAddress, "-")})
+		}
+		line := "source address: reaches etcd peers from an address its certificates lack, which etcd refuses; see " + agent.SourceAddressDocs
+		blocks = append(blocks, display.Block{Line: line, Table: t, Problem: true})
 	}
 	switch {
 	case s.PodsError != "":

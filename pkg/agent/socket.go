@@ -73,6 +73,9 @@ type StatusAnswer struct {
 	// RetiredError why they could not be read.
 	Retired      *RetiredNames `json:"retired,omitempty"`
 	RetiredError string        `json:"retiredError,omitempty"`
+	// WrongSources are the other members' addresses that a control plane reaches from an
+	// address its certificates do not name, which etcd refuses.
+	WrongSources []WrongSource `json:"wrongSources,omitempty"`
 }
 
 // RetireRequest is what POST /retire takes: the name to retire.
@@ -101,7 +104,7 @@ type RemoveMemberRequest struct {
 }
 
 // Report is the node's Kubernetes status now, with its part in etcd on a control plane that is
-// or becomes a member.
+// or becomes a member, and the other members it reaches from an address etcd refuses.
 func (a *Agent) Report(ctx context.Context) (StatusAnswer, error) {
 	k := a.k
 	st, err := k.status(ctx)
@@ -110,11 +113,13 @@ func (a *Agent) Report(ctx context.Context) (StatusAnswer, error) {
 	}
 	s := StatusAnswer{Status: *st}
 	if st.Kind == k8s.KindControlPlane && (st.Phase == PhaseBootstrapped || st.Phase == PhaseJoining) {
-		if e, err := k.etcdFact(ctx); err != nil {
+		e, members, err := k.etcdMembers(ctx)
+		if err != nil {
 			s.EtcdError = err.Error()
 		} else {
 			s.Etcd = &e
 		}
+		s.WrongSources = k.wrongSources(members)
 	}
 	if st.Kind == k8s.KindControlPlane && st.Phase == PhaseBootstrapped {
 		if r, err := k.retiredNames(ctx); err != nil {

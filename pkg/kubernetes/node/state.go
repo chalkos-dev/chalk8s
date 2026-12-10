@@ -188,8 +188,8 @@ func (s State) WriteInitialCluster(initialCluster string) error {
 	return atomicfile.WriteFile(s.EtcdInitialCluster(), []byte(initialCluster+"\n"), 0o644)
 }
 
-// readInitialCluster returns the initial cluster the node joined with, "" when it started its own.
-func (s State) readInitialCluster() (string, error) {
+// ReadInitialCluster returns the initial cluster the node joined with, "" when it started its own.
+func (s State) ReadInitialCluster() (string, error) {
 	data, err := os.ReadFile(s.EtcdInitialCluster())
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil

@@ -436,16 +436,16 @@ func TestLocal(t *testing.T) {
 	cli := dial(t, ca, m1)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	self, err := cli.Local(ctx, m1.ClientURL)
+	self, members, err := cli.Local(ctx, m1.ClientURL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if self.Name != "m1" || !slices.Equal(self.PeerURLs, []string{"https://192.0.2.1:2380"}) {
-		t.Errorf("Local() = %+v", self)
+	if self.Name != "m1" || !slices.Equal(self.PeerURLs, []string{"https://192.0.2.1:2380"}) || len(members) != 1 || members[0].ID != self.ID {
+		t.Errorf("Local() = %+v, %+v", self, members)
 	}
 	sctx, scancel := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer scancel()
-	if _, err := cli.Local(sctx, etcdtest.Silent(t)); err == nil {
+	if _, _, err := cli.Local(sctx, etcdtest.Silent(t)); err == nil {
 		t.Error("found a member at an endpoint that does not answer")
 	}
 }

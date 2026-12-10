@@ -1,6 +1,7 @@
 package nodeip
 
 import (
+	"net/netip"
 	"slices"
 	"testing"
 
@@ -105,6 +106,43 @@ func TestSystemAddressLinks(t *testing.T) {
 		if links[ip] != want {
 			t.Errorf("link of %s %+v, want %+v", ip, links[ip], want)
 		}
+	}
+}
+
+// The source of a route is the interface's primary address, a deprecated IPv6 address never, and
+// the route's preferred source once it names one, as networkd's preferredSource does.
+func TestRouteSource(t *testing.T) {
+	if !netnstest.InNamespace(t) {
+		return
+	}
+	for _, args := range [][]string{
+		{"link", "set", "lo", "up"},
+		{"link", "add", "eth0", "type", "dummy"},
+		{"link", "set", "eth0", "addrgenmode", "none"},
+		{"addr", "add", "10.0.2.15/24", "dev", "eth0"},
+		{"addr", "add", "10.0.2.16/24", "dev", "eth0"},
+		{"addr", "add", "2001:db8::15/64", "dev", "eth0", "nodad", "preferred_lft", "0"},
+		{"addr", "add", "2001:db8::16/64", "dev", "eth0", "nodad"},
+		{"link", "add", "node0", "type", "dummy"},
+		{"addr", "add", "10.0.9.11/32", "dev", "node0"},
+		{"link", "set", "eth0", "up"},
+		{"link", "set", "node0", "up"},
+		{"route", "add", "10.0.3.0/24", "dev", "eth0", "src", "10.0.9.11"},
+	} {
+		netnstest.IP(t, args...)
+	}
+	for dst, want := range map[string]string{
+		"10.0.2.20":    "10.0.2.15",
+		"2001:db8::20": "2001:db8::16",
+		"10.0.3.20":    "10.0.9.11",
+	} {
+		src, err := RouteSource(netip.MustParseAddr(dst))
+		if err != nil || src.String() != want {
+			t.Errorf("RouteSource(%s) = %v, %v; want %s", dst, src, err, want)
+		}
+	}
+	if _, err := RouteSource(netip.MustParseAddr("192.0.2.1")); err == nil {
+		t.Error("found a source for an address the namespace has no route to")
 	}
 }
 
