@@ -13,8 +13,9 @@ import (
 
 // Registry writes the output k8s-registry into out when the node serves the cluster registry:
 // when one of the ClusterRegistry's endpoints is one of its static addresses. registry.env holds
-// the port of k8s-registry.service, and registry.nft its firewall table, whose rule marks the port
-// with mark. Without a ClusterRegistry, or on a node that serves none, it writes nothing, and the
+// the port of k8s-registry.service, registry.nft its firewall table, whose rule marks the port
+// with mark, and reader-cas.pem the reader CAs, empty without any, which the unit loads as a
+// credential. Without a ClusterRegistry, or on a node that serves none, it writes nothing, and the
 // unit does not start.
 func Registry(in Input, mark, out string) error {
 	found := in.Documents.Of(translate.API, clusterregistry.Kind)
@@ -32,7 +33,11 @@ func Registry(in Input, mark, out string) error {
 	if _, ok := r.Serving(clusterregistry.Addrs(config.StaticAddresses(in.Documents))); !ok {
 		return nil
 	}
-	for name, data := range map[string]string{"registry.env": r.Env(), "registry.nft": clusterregistry.Firewall(r.Port, mark)} {
+	for name, data := range map[string]string{
+		"registry.env":   r.Env(),
+		"registry.nft":   clusterregistry.Firewall(r.Port, mark),
+		"reader-cas.pem": r.ReaderCAs,
+	} {
 		if err := os.WriteFile(filepath.Join(out, name), []byte(data), 0o644); err != nil {
 			return err
 		}

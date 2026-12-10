@@ -29,14 +29,16 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/registry"
 )
 
-const usage = `usage: chalkos-k8s-registry serve [--port PORT] [--socket SOCKET] [--storage DIR] [--credentials DIR] [--trust DIR]
+const usage = `usage: chalkos-k8s-registry serve [--port PORT] [--socket SOCKET] [--storage DIR] [--credentials DIR] [--trust DIR] [--reader-cas FILE]
        chalkos-k8s-registry catalog SOCKET
 
 serve serves the registry on PORT of every address of both families, 5000 unless given, over
 TLS with the node's certificate and key from the credentials directory, $CREDENTIALS_DIRECTORY
 unless given. It verifies client certificates against the cluster CAs of the node's trust in
 --trust, /run/chalkos/node unless given, refuses those its revocation list and retired names
-refuse, and keeps the images in DIR, /var/lib/k8s-registry unless given. With --socket it also
+refuse, and keeps the images in DIR, /var/lib/k8s-registry unless given. With --reader-cas it
+also serves reads to certificates of the CAs in the PEM file FILE, which may be empty, and to
+which the node's lists do not apply. With --socket it also
 serves reads without a certificate on the Unix socket SOCKET, which its group may connect to.
 catalog prints the repositories of the registry whose socket is SOCKET.`
 
@@ -69,11 +71,19 @@ func command(ctx context.Context, args []string, stdout io.Writer) error {
 		fs.StringVar(&c.Storage, "storage", "/var/lib/k8s-registry", "")
 		fs.StringVar(&c.Credentials, "credentials", os.Getenv("CREDENTIALS_DIRECTORY"), "")
 		fs.StringVar(&c.Trust, "trust", nodetrust.Dir, "")
+		readerCAs := fs.String("reader-cas", "", "")
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 			return errUsage
 		}
 		if c.Credentials == "" {
 			return errors.New("no credentials directory; give --credentials")
+		}
+		if *readerCAs != "" {
+			data, err := os.ReadFile(*readerCAs)
+			if err != nil {
+				return err
+			}
+			c.ReaderCAs = string(data)
 		}
 		registry.QuietLogs()
 		// A failure to read the credentials ends the process with one line, which the unit's
