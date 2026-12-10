@@ -8,7 +8,12 @@
 //   - admin/ and reader/: a client file's certificate and key of the role, with the cluster CA, as
 //     skopeo's --cert-dir takes them: client.cert, client.key and ca.crt;
 //
-//   - anonymous/: the cluster CA alone, ca.crt.
+//   - anonymous/: the cluster CA alone, ca.crt;
+//
+//   - other/: a node certificate and key of a second cluster's CA, with the first cluster CA, which
+//     verifies the registry, as skopeo's --cert-dir takes them;
+//
+//   - reader-cas.pem: the second cluster's CA, as the registry's reader CAs.
 //
 //     certs DIR
 package main
@@ -54,6 +59,22 @@ func write(dir string, now time.Time) error {
 		filepath.Join("credentials", nodetrust.KeyCredential):         node.Key,
 		filepath.Join("anonymous", "ca.crt"):                          clusterCA.Certificate,
 	}
+	otherCA, err := pki.NewClusterCA("edge", now)
+	if err != nil {
+		return err
+	}
+	otherIssuer, err := pki.NewNodeIssuer(otherCA, "edge", now)
+	if err != nil {
+		return err
+	}
+	other, err := pki.IssueNode(otherIssuer, pki.NodeNames{CommonName: "router"}, now)
+	if err != nil {
+		return err
+	}
+	files[filepath.Join("other", "client.cert")] = other.Certificate
+	files[filepath.Join("other", "client.key")] = other.Key
+	files[filepath.Join("other", "ca.crt")] = clusterCA.Certificate
+	files["reader-cas.pem"] = otherCA.Certificate
 	for _, role := range []pki.Role{pki.RoleAdmin, pki.RoleReader} {
 		c, err := pki.IssueClient(clusterCA, "check-"+string(role), role, 24*time.Hour, now)
 		if err != nil {

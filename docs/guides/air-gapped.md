@@ -51,8 +51,8 @@ router.
 - A connected machine with Nix builds the images, as the
   [build host](https://chalkos.dev/get-started/requirements/#build-host) describes, and has
   [skopeo](https://github.com/containers/skopeo) and [yq](https://github.com/mikefarah/yq).
-- The workstation inside the air gap has chalkctl, kubectl, skopeo, jq and yq. Copy chalkctl's
-  static program as [Get chalkctl](https://chalkos.dev/operate/workstation/#get-chalkctl)
+- The workstation inside the air gap has chalkctl, chalkbuild, kubectl, skopeo, jq and yq. Copy
+  chalkctl's static program as [Get chalkctl](https://chalkos.dev/operate/workstation/#get-chalkctl)
   describes.
 - The workstation inside the air gap holds the age identity or SSH key that `cluster.age` is
   encrypted to, and reaches every control plane on chalkd's port and on the cluster registry's
@@ -94,10 +94,12 @@ builds, so the keys stay offline with the connected machine:
 rsync -aL --exclude keys/ ./ <carry>/cluster/
 cp "$(nix build --no-link --print-out-paths github:chalkos-dev/chalkos/<rev>#chalkctl)/bin/chalkctl" \
   <carry>/chalkctl
+cp "$(nix build --no-link --print-out-paths github:chalkos-dev/chalkos/<rev>#chalkbuild)/bin/chalkbuild" \
+  <carry>/chalkbuild
 ```
 
-`<rev>` is the chalkos revision that the cluster's `flake.lock` pins, so chalkctl and the image
-match. The copy holds the cluster files, the config files, `cluster.age`, `cluster.pub.json`, the
+`<rev>` is the chalkos revision that the cluster's `flake.lock` pins, so chalkctl, chalkbuild and
+the image match. The copy holds the cluster files, the config files, `cluster.age`, `cluster.pub.json`, the
 image, the installer and the container images.
 
 ## Bring a published image across
@@ -116,12 +118,12 @@ shows, or build your own.
 
 ### As an image directory
 
-[`chalkctl image pull`](https://chalkos.dev/reference/cli/chalkctl_image_pull/) writes the image
-into an image directory, as `nix build` makes one, and checks every part as a node does. Pull it
-into the repository before the copy, with the reference and digest of the release notes:
+[`chalkbuild pull`](https://chalkos.dev/reference/cli/chalkbuild_pull/) writes the image into an
+image directory, as `nix build` makes one, and checks every part as a node does. Pull it into the
+repository before the copy, with the reference and digest of the release notes:
 
 ```sh
-chalkctl image pull ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>@sha256:<digest> images/node-metal
+chalkbuild pull ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>@sha256:<digest> images/node-metal
 ```
 
 `images/node-metal` must not exist yet, so pull before you build there or after you remove the
@@ -129,33 +131,41 @@ build's link. Name the directory as the image's source in `chalkos.yaml`,
 `node-metal: {source: {directory: images/node-metal}}`. chalkctl then reads the image without a
 network and sends it to the installer and, on an upgrade, to each node.
 
-### As an OCI layout for a registry inside the air gap
+### As an OCI layout for the cluster registry
 
-With a registry of its own inside the air gap, the site can serve the image to the nodes as the
-registry outside did. `--layout` writes the OCI layout that the registry serves, whose manifest
-keeps its digest:
-
-```sh
-chalkctl image pull --layout ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>@sha256:<digest> oci/node-metal
-```
-
-Carry `oci/node-metal` across, and push it to the site's registry with
-[`chalkbuild push`](https://chalkos.dev/reference/cli/chalkbuild_push/), or another tool that
-copies an OCI layout. The image keeps its digest:
+Once the control planes run, the cluster registry serves the OS image to chalkctl and the nodes
+under its canonical reference. `--layout` writes the OCI layout that the registry serves, whose
+manifest keeps its digest:
 
 ```sh
-chalkbuild push oci/node-metal registry.site.example/chalkos-k8s/k8s-1-37-metal:<tag>
+chalkbuild pull --layout ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>@sha256:<digest> oci/node-metal
 ```
 
-`chalkbuild push` prints the pushed reference by digest. Name it in `chalkos.yaml`,
-`node-metal: {source: {oci: "registry.site.example/chalkos-k8s/k8s-1-37-metal@sha256:<digest>"}}`.
-The workstation inside the air gap reads the image's contract and descriptor from the site's
-registry, and each node pulls the image from it, so both need a route to it. A registry that asks
-for credentials needs them on each node, in a `Registry` document, as
+Carry `oci/node-metal` across. Inside the air gap, push it to every control plane with
+[`chalkbuild push`](https://chalkos.dev/reference/cli/chalkbuild_push/), with the cluster CA and the
+admin client file of [Push the images](#push-the-images):
+
+```sh
+jq -r .clusterCA admin.json >cluster-ca.pem
+for endpoint in 192.168.1.11 192.168.1.12 192.168.1.13; do
+  chalkbuild push --ca cluster-ca.pem --client-file admin.json oci/node-metal \
+    "$endpoint:5000/ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>"
+done
+```
+
+Then add the `Mirror` of `ghcr.io` and the `Registry` documents of the endpoints, and name the
+image by its digest in `chalkos.yaml`,
+`node-metal: {source: {oci: "ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal@sha256:<digest>"}}`, as
+[Serve the cluster's OS images](../k8s/cluster-registry.md#serve-the-clusters-os-images)
+describes. chalkctl and every node read the image from the cluster registry through those
+documents, and never reach ghcr.io. The first control planes install from an image directory,
+because no registry runs before them.
+
+A registry of the site's own inside the air gap serves the image too. Push the layout there with
+`chalkbuild push oci/node-metal registry.site.example/chalkos-k8s/k8s-1-37-metal:<tag>` and name
+the reference by digest that it prints. A registry that asks for credentials needs them on each
+node, in a `Registry` document, as
 [Registries and mirrors](https://chalkos.dev/operate/registries/) describes.
-
-The cluster registry of the next sections serves container images alone. chalkd does not pull OS
-images from it.
 
 The layout holds no cosign signatures. To keep them with the image, copy it with
 `cosign copy <source> <destination>` from a machine that reaches both registries, such as one in a
@@ -282,9 +292,10 @@ Every change that brings something new starts on the connected machine.
 
 Build or pull the new image on the connected machine, bring it across as
 [Bring a published image across](#bring-a-published-image-across) describes, and point the cluster
-files' image at its directory or its reference in the site's registry. Then roll it out with
+files' image at its directory or its reference by digest. Then roll it out with
 `chalkctl upgrade`, as [Upgrade nodes](https://chalkos.dev/operate/upgrade/) describes. chalkctl
-sends an image directory to each node; from the site's registry, each node pulls the image itself.
+sends an image directory to each node; from the cluster registry or the site's registry, each
+node pulls the image itself.
 
 ### Move to a new Kubernetes release
 
@@ -314,9 +325,8 @@ describes.
 
 - Nothing outside the cluster registry's `mirrors` reaches the nodes. A pod that names an image of
   another host fails to pull it.
-- chalkd does not pull OS images from the cluster registry. A Cluster's image with an `oci`
-  source needs a registry that the workstation and the nodes reach, such as a site registry inside
-  the air gap; without one, the air gap takes image directories.
+- The cluster registry serves OS images only once the control planes run, so their first install
+  takes an image directory or a site registry.
 - The copies take more space than the nodes use, because `--all` copies every platform of each
   image's list.
 - A time server without a reference clock keeps the nodes' clocks together, but they drift from

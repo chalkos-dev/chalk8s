@@ -125,6 +125,17 @@ Every image shows once for each of node1, node2 and node3. Push again to a node 
 image. When you change an image in `cluster/cluster.yaml` later, copy and push the new one before
 you deliver the file.
 
+## Serve the OS images from the cluster registry
+
+The lab's OS images stay image directories below `images/`, which chalkctl sends to each node, so
+the air gap needs no registry for them. To have the nodes pull them by reference instead, push them
+to the control planes with chalkbuild and add a `Mirror` of `ghcr.io` and a `Registry` per
+endpoint, `[fdc8:a1b2:c3d4:ff::11]:5000` to `[fdc8:a1b2:c3d4:ff::13]:5000`, as
+[Serve the cluster's OS images](../k8s/cluster-registry.md#serve-the-clusters-os-images) describes.
+The router belongs to the cluster `edge`, whose CA the registry refuses until the lab lists it, as
+[Let another cluster read the images](../k8s/cluster-registry.md#let-another-cluster-read-the-images)
+describes.
+
 ## Switch a running lab
 
 Deliver the nodes' config first, while the NAT64 still runs. Uncomment `- cluster/air-gapped.yaml`

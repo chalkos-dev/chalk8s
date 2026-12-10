@@ -2,8 +2,9 @@
 # node certificate and trust that test/registrycheck/certs writes, as chalkd grants and keeps them.
 # skopeo pushes the pause image with an admin's client certificate, as the docs tell an operator
 # to, and pulls it with a reader's; a reader's push and a pull without a certificate are refused,
-# and the registry's socket lists the repository, as the diagnostic k8s-registry does. One VM of
-# 1 GiB.
+# and the registry's socket lists the repository, as the diagnostic k8s-registry does. A node
+# certificate of a second cluster's CA, one of the registry's reader CAs, pulls and cannot push.
+# One VM of 1 GiB.
 {
   pkgs,
   lib,
@@ -46,11 +47,13 @@ pkgs.testers.runNixOSTest {
         Type = "notify";
         User = "k8s-registry";
         Group = "k8s-registry";
-        LoadCredential = map (f: "${f}:${certs}/credentials/${f}") [
-          "material_node.cert.pem"
-          "material_node.key.pem"
-        ];
-        ExecStart = "${lib.getExe registry} serve --port 5000 --socket ${socket} --storage /var/lib/k8s-registry --trust ${certs}/trust";
+        LoadCredential =
+          map (f: "${f}:${certs}/credentials/${f}") [
+            "material_node.cert.pem"
+            "material_node.key.pem"
+          ]
+          ++ [ "reader-cas.pem:${certs}/reader-cas.pem" ];
+        ExecStart = "${lib.getExe registry} serve --port 5000 --socket ${socket} --storage /var/lib/k8s-registry --trust ${certs}/trust --reader-cas \${CREDENTIALS_DIRECTORY}/reader-cas.pem";
         StateDirectory = "k8s-registry";
         RuntimeDirectory = "k8s-registry";
         RuntimeDirectoryMode = "0750";
@@ -70,6 +73,11 @@ pkgs.testers.runNixOSTest {
     machine.succeed(f"{skopeo} inspect --cert-dir ${certs}/reader ${target} >&2")
     out = machine.fail(f"{skopeo} inspect --cert-dir ${certs}/anonymous ${target} 2>&1")
     assert "needs a certificate of the cluster CA" in out, out
+    machine.succeed(f"{skopeo} inspect --cert-dir ${certs}/other ${target} >&2")
+    out = machine.fail(
+        f"{skopeo} copy --dest-cert-dir ${certs}/other oci:${layout} docker://127.0.0.1:5000/registry.k8s.io/pause:other 2>&1"
+    )
+    assert "needs a client certificate of the admin role" in out, out
     out = machine.succeed("${lib.getExe registry} catalog ${socket}")
     assert "registry.k8s.io/pause" in out, out
   '';
