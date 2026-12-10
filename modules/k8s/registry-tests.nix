@@ -99,6 +99,18 @@ let
         }
       ];
     };
+    # A reader CA that is no PEM certificate is refused.
+    bad-reader-cas = {
+      config = config ./tests/registry/bad-reader-cas.yaml;
+      refusals = [
+        {
+          kind = "ClusterRegistry";
+          name = "cluster";
+          path = "spec";
+          message = "readerCAs[0]: the bundle holds data that is not PEM";
+        }
+      ];
+    };
     # A control plane of no endpoint is refused. node.addresses come from the test's Network.
     elsewhere = {
       config = config ./tests/registry/elsewhere.yaml;

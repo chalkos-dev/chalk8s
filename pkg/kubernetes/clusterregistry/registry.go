@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 const (
@@ -34,15 +36,18 @@ type Spec struct {
 	Mirrors   []string `json:"mirrors"`
 	Endpoints []string `json:"endpoints"`
 	Port      int      `json:"port"`
+	ReaderCAs []string `json:"readerCAs"`
 }
 
 // Registry is a ClusterRegistry: the prefixes of the hosts it mirrors, its endpoints in pull
-// order, and its port.
+// order, its port, and the CAs of other clusters whose certificates may read.
 type Registry struct {
 	// Mirrors are the mirrored hosts as Prefix names them.
 	Mirrors   []string
 	Endpoints []netip.Addr
 	Port      int
+	// ReaderCAs are the reader CAs in one PEM bundle, each certificate once; empty for none.
+	ReaderCAs string
 }
 
 // repoComponent is a component of a repository path, as the OCI distribution spec takes it.
@@ -99,6 +104,18 @@ func New(s Spec) (Registry, error) {
 		written[a] = e
 		r.Endpoints = append(r.Endpoints, a)
 	}
+	for i, p := range s.ReaderCAs {
+		certs, err := pki.ParseBundle(p)
+		if err != nil {
+			return Registry{}, fmt.Errorf("readerCAs[%d]: %w", i, err)
+		}
+		for _, c := range certs {
+			if !c.IsCA || !c.BasicConstraintsValid {
+				return Registry{}, fmt.Errorf("readerCAs[%d]: the certificate %s is no CA", i, c.Subject)
+			}
+		}
+	}
+	r.ReaderCAs = pki.Bundle(s.ReaderCAs...)
 	return r, nil
 }
 

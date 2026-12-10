@@ -123,6 +123,11 @@ in
           default = 5000;
           description = "TCP port the cluster registry serves on, over HTTPS with the node certificate: 1024 or above, as chalkos-k8s-registry runs without privileges.";
         };
+        readerCAs = mkOption {
+          type = types.listOf types.nonEmptyStr;
+          default = [ ];
+          description = "PEM certificates of other clusters' CAs whose node and client certificates may read from the cluster registry, but never write, delete or collect garbage. The cluster's revocation lists and retired names do not apply to them. A node of another cluster pulls with a Registry document for each endpoint that sets ca to this cluster's CA and clientCertificate to cluster. While the other cluster's CA rotates, list both of its CAs.";
+        };
       };
     };
 
