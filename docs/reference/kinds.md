@@ -206,6 +206,7 @@ spec:
 | `mirrors` | list of string | required | Registry hosts whose images containerd pulls from the cluster registry first, as image references name them, without a port; `docker.io` is Docker Hub. The cluster registry holds an image below its host's name, in lower case: docker.io/library/nginx is `<endpoint>/docker.io/library/nginx`. Each host once. |
 | `endpoints` | list of IP | required | IP addresses of the nodes that serve the cluster registry, in the order nodes pull from them; a node that serves it pulls from itself first. A node serves it when one of these is one of its static addresses, the `Address=` values of its `Network` documents, and every control plane serves it. An image pushed to the cluster registry goes to each, and nothing copies images between them. Each address once. |
 | `port` | integer, 1024 to 65535 | `5000` | TCP port the cluster registry serves on, over HTTPS with the node certificate; 1024 or above, as chalkos-k8s-registry runs without privileges. |
+| `readerCAs` | list of string | `[]` | PEM certificates of other clusters' CAs whose node and client certificates may read from the cluster registry, but never write, delete or collect garbage. The cluster's revocation lists and retired names do not apply to them. A node of another cluster pulls with a `Registry` document for each endpoint that sets `ca` to this cluster's CA and `clientCertificate` to `cluster`. While the other cluster's CA rotates, list both of its CAs. |
 
 ## BGPSpeaker
 

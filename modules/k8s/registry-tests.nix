@@ -1,7 +1,8 @@
-# The tests of the cluster registry: the refusals of a ClusterRegistry's fields and of a control
-# plane that serves no endpoint, the files the output renders on a node that serves an endpoint
-# spelled otherwise, and nothing on one that serves none, and the effects of a new port, of a
-# moved address and of a Volume at the registry's storage. Each config adds the documents of its
+# The tests of the cluster registry: the refusals of a ClusterRegistry's fields, of a reader CA
+# that is no PEM certificate and of a control plane that serves no endpoint, the files the output
+# renders on a node that serves an endpoint spelled otherwise, with reader CAs or without, and
+# nothing on one that serves none, and the effects of a new port, of new reader CAs, of a moved
+# address and of a Volume at the registry's storage. Each config adds the documents of its
 # case to the cluster of tests/registry/cluster.yaml.
 { pkgs }:
 let
@@ -78,6 +79,17 @@ let
       config = config ./tests/registry/spelled.yaml;
       outputs.k8s-registry = ./tests/registry/spelled/k8s-registry;
     };
+    # Reader CAs render reader-cas.pem and start the registry again, which reads them once; the
+    # registry mirrors follow any change of the ClusterRegistry and write the same hosts.toml.
+    reader-cas = {
+      before = config ./tests/registry/spelled.yaml;
+      config = config ./tests/registry/reader-cas.yaml;
+      outputs.k8s-registry = ./tests/registry/reader-cas/k8s-registry;
+      effects = [
+        "k8s-registry"
+        "registry-mirrors"
+      ];
+    };
     # A new port starts the registry again and rewrites containerd's hosts.toml.
     port = {
       before = config ./tests/registry/spelled.yaml;
@@ -96,6 +108,18 @@ let
             "ClusterRegistry \"cluster\": - at '/spec/mirrors/1': 'a..b' does not match pattern '${host}'\n"
             + "- at '/spec/mirrors/2': 'foo-.bar' does not match pattern '${host}'\n"
             + "- at '/spec/port': minimum: got 443, want 1,024";
+        }
+      ];
+    };
+    # A reader CA that is no PEM certificate is refused.
+    bad-reader-cas = {
+      config = config ./tests/registry/bad-reader-cas.yaml;
+      refusals = [
+        {
+          kind = "ClusterRegistry";
+          name = "cluster";
+          path = "spec";
+          message = "readerCAs[0]: the bundle holds data that is not PEM";
         }
       ];
     };

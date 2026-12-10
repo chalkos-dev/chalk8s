@@ -5,6 +5,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // TestNew lower-cases the mirrored hosts, names Docker Hub docker.io, reads the endpoints as
@@ -99,5 +102,43 @@ table inet k8s-registry {
 `
 	if got := Firewall(5001, "0x04000000"); got != want {
 		t.Errorf("Firewall = %s, want %s", got, want)
+	}
+}
+
+// TestNewReaderCAs joins the reader CAs into one bundle, and refuses an entry that is no PEM
+// certificate or holds a certificate that is no CA.
+func TestNewReaderCAs(t *testing.T) {
+	now := time.Now()
+	edge, err := pki.NewClusterCA("edge", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := pki.NewClusterCA("other", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := pki.IssueClient(edge, "w1", pki.RoleReader, time.Hour, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := Spec{Mirrors: []string{"ghcr.io"}, Endpoints: []string{"fd00::11"}}
+	spec := base
+	spec.ReaderCAs = []string{edge.Certificate + "\n\n", other.Certificate}
+	r, err := New(spec)
+	if want := edge.Certificate + other.Certificate; err != nil || r.ReaderCAs != want {
+		t.Fatalf("New = %q, %v; want %q", r.ReaderCAs, err, want)
+	}
+	if r, err := New(base); err != nil || r.ReaderCAs != "" {
+		t.Errorf("New without reader CAs = %q, %v", r.ReaderCAs, err)
+	}
+	for name, tc := range map[string]struct{ pem, want string }{
+		"no PEM": {"edge", "readerCAs[1]: the bundle holds data that is not PEM"},
+		"no CA":  {leaf.Certificate, "readerCAs[1]: the certificate CN=w1"},
+	} {
+		spec := base
+		spec.ReaderCAs = []string{edge.Certificate, tc.pem}
+		if _, err := New(spec); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %q", name, err, tc.want)
+		}
 	}
 }

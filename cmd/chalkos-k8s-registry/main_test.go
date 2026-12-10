@@ -94,8 +94,8 @@ func TestRun(t *testing.T) {
 	}
 }
 
-// TestCommand refuses command lines it does not take, and serve without the files of its
-// credentials.
+// TestCommand refuses command lines it does not take, serve without the files of its
+// credentials, and serve with reader CAs it cannot read.
 func TestCommand(t *testing.T) {
 	var out bytes.Buffer
 	for _, args := range [][]string{nil, {"serve", "extra"}, {"serve", "--nope"}, {"catalog"}} {
@@ -110,5 +110,31 @@ func TestCommand(t *testing.T) {
 	t.Setenv("CREDENTIALS_DIRECTORY", t.TempDir())
 	if err := command(t.Context(), []string{"serve", "--storage", t.TempDir()}, &out); err == nil || !strings.Contains(err.Error(), "the node's credential") {
 		t.Errorf("serve with empty credentials: %v", err)
+	}
+
+	now := time.Now()
+	clusterCA, err := pki.NewClusterCA("lab", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeIssuer, err := pki.NewNodeIssuer(clusterCA, "lab", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n1"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	c := registrytest.Files(t, dir, clusterCA, nodeIssuer, node, trustlists.File{})
+	bad := filepath.Join(dir, "reader-cas.pem")
+	if err := os.WriteFile(bad, []byte("edge"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]string{filepath.Join(dir, "missing.pem"): "missing.pem", bad: "reader CAs: "} {
+		args := []string{"serve", "--storage", c.Storage, "--credentials", c.Credentials, "--trust", c.Trust, "--reader-cas", file}
+		if err := command(t.Context(), args, &out); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("serve --reader-cas %s: %v, want %q", file, err, want)
+		}
 	}
 }

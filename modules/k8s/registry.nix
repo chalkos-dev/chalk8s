@@ -5,11 +5,11 @@
 # listens, so the effects after its restart, the kubelet's among them, find it answering. chalkd
 # grants it the node's certificate and key, and it reads the node's trust from /run/chalkos/node
 # at each request: its port serves reads to a certificate of the cluster CA, a node's or a client
-# file's, and writes to an admin's client file alone. Its socket serves reads to its group, as the
-# diagnostic k8s-registry lists its repositories. The hooks registry-catalog, registry-delete and
-# registry-gc reach the socket as members of its group, and the operations registry-list,
-# registry-delete and registry-gc run them on every node: an image is pushed to every endpoint, as
-# nothing copies images between them.
+# file's, or of one of the readerCAs, other clusters' CAs, and writes to an admin's client file
+# alone. Its socket serves reads to its group, as the diagnostic k8s-registry lists its
+# repositories. The hooks registry-catalog, registry-delete and registry-gc reach the socket as
+# members of its group, and the operations registry-list, registry-delete and registry-gc run them
+# on every node: an image is pushed to every endpoint, as nothing copies images between them.
 {
   chalkos-k8s,
   chalkosLib,
@@ -123,6 +123,11 @@ in
           default = 5000;
           description = "TCP port the cluster registry serves on, over HTTPS with the node certificate: 1024 or above, as chalkos-k8s-registry runs without privileges.";
         };
+        readerCAs = mkOption {
+          type = types.listOf types.nonEmptyStr;
+          default = [ ];
+          description = "PEM certificates of other clusters' CAs whose node and client certificates may read from the cluster registry, but never write, delete or collect garbage. The cluster's revocation lists and retired names do not apply to them. A node of another cluster pulls with a Registry document for each endpoint that sets ca to this cluster's CA and clientCertificate to cluster. While the other cluster's CA rotates, list both of its CAs.";
+        };
       };
     };
 
@@ -205,7 +210,10 @@ in
           User = "k8s-registry";
           Group = "k8s-registry";
           EnvironmentFile = "${dir}/registry.env";
-          ExecStart = "${registry} serve --port \${PORT} --socket ${socket} --storage ${storage}";
+          # The reader CAs, empty without any, as a credential: the registry's user cannot read the
+          # output's directory.
+          LoadCredential = [ "reader-cas.pem:${dir}/reader-cas.pem" ];
+          ExecStart = "${registry} serve --port \${PORT} --socket ${socket} --storage ${storage} --reader-cas \${CREDENTIALS_DIRECTORY}/reader-cas.pem";
           StateDirectory = "k8s-registry";
           StateDirectoryMode = "0700";
           RuntimeDirectory = "k8s-registry";

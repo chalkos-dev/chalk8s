@@ -1,0 +1,33 @@
+# The control plane of spelled.yaml, whose registry lets the certificates of another cluster's CA read.
+apiVersion: k8s.chalkos.dev/v1alpha1
+kind: Node
+metadata: {name: default}
+spec:
+  type: controlplane
+---
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 10-lan}
+spec:
+  match: {name: eth0}
+  network: {address: [192.0.2.13/24, "fd00::13/64"]}
+---
+apiVersion: k8s.chalkos.dev/v1alpha1
+kind: ClusterRegistry
+metadata: {name: cluster}
+spec:
+  mirrors: [docker.io, registry.k8s.io]
+  endpoints: ["fd00::11", "FD00:0:0::13"]
+  readerCAs:
+    - |
+      -----BEGIN CERTIFICATE-----
+      MIIBmDCCAT6gAwIBAgIRAPnlK+TbYm/Ly5kxLXq/XDkwCgYIKoZIzj0EAwIwKjEo
+      MCYGA1UEAxMfY2hhbGtvcyBjbHVzdGVyIENBIGVkZ2UgMjAyNi0xMjAeFw0yNjEy
+      MTAwNDU5NDhaFw0zNjEyMDcwNTU5NDhaMCoxKDAmBgNVBAMTH2NoYWxrb3MgY2x1
+      c3RlciBDQSBlZGdlIDIwMjYtMTIwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARX
+      BspuhfIBoEWNaO+pK6p2n/h8u3eSLwnuKfzDzESvp05TB51zXr3fZPfHVMpq6fxn
+      0aJPib94AO9Ju0GxIFh6o0UwQzAOBgNVHQ8BAf8EBAMCAQYwEgYDVR0TAQH/BAgw
+      BgEB/wIBAjAdBgNVHQ4EFgQUJ+8rmUtFj4/d00iwC8SDdkJBvoQwCgYIKoZIzj0E
+      AwIDSAAwRQIhANjyrnco/gbe7iscLrGHaiYTZf2UCuJio8OC92BT56zxAiAEfkrH
+      O8fOvMpYUsRmOi7/kX3LY73Zm1qGvSEVh59GkA==
+      -----END CERTIFICATE-----

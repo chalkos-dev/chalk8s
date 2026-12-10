@@ -1,0 +1,21 @@
+# A reader CA that is a name rather than a PEM certificate.
+apiVersion: k8s.chalkos.dev/v1alpha1
+kind: Node
+metadata: {name: default}
+spec:
+  type: controlplane
+---
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 10-lan}
+spec:
+  match: {name: eth0}
+  network: {address: ["fd00::13/64"]}
+---
+apiVersion: k8s.chalkos.dev/v1alpha1
+kind: ClusterRegistry
+metadata: {name: cluster}
+spec:
+  mirrors: [ghcr.io]
+  endpoints: ["fd00::13"]
+  readerCAs: [edge]
