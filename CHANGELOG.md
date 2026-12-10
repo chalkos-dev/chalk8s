@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.12.0...v0.12.1) (2026-12-10)
+
+
+### Dependencies
+
+* update chalkos to v0.31.0 ([#65](https://github.com/chalkos-dev/chalkos-k8s/issues/65)) ([5ef7c9c](https://github.com/chalkos-dev/chalkos-k8s/commit/5ef7c9cd2cfc0675f5287b6a4528b9b3c249d3f8))
+
 ## [0.12.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.11.0...v0.12.0) (2026-12-10)
 
 
