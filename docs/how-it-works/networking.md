@@ -1,6 +1,6 @@
 ---
 title: "Kubernetes networking"
-description: "How a Kubernetes node picks its addresses, how dual stack, the VIP, flannel and BGP work, and which ports the control plane opens"
+description: "How a Kubernetes node picks its addresses and the source it connects from, how dual stack, the VIP, flannel and BGP work, and which ports the control plane opens"
 ---
 
 # Kubernetes networking
@@ -129,6 +129,142 @@ plane refuses a `Cluster` document with other `ipFamilies`. `chalkctl k8s etcd-l
 pin together with the node's member. A node whose pinned address is gone runs no etcd member that
 could answer, so it leaves with `chalkctl k8s etcd-leave --node <node> --through-others`, which
 removes its member through the other members.
+
+## Nodes connect from their node address
+
+A control plane must reach the other control planes from an address its etcd certificate names,
+because etcd accepts a peer's connection only from such an address. The certificate names the
+node's addresses, its static addresses from the `network.address` and `address` keys of its
+`Network` documents, and the loopback addresses. It names no DHCP lease, SLAAC address or IPv6
+temporary address, because the node cannot know those when the certificate is issued. The kernel
+picks a connection's source address from the route it takes, so a route whose source is a dynamic
+address makes the other members refuse the node. etcd on the receiving side logs
+`rejected connection` with an error such as `tls: "192.168.1.50" does not match any of DNSNames`.
+
+etcd is the component that checks. The API server and the kubelet do not look at the source
+address, but they fail with it: a joining control plane's API server waits for its etcd member,
+so the kubelet's requests to that API server time out.
+
+With BGP, the node needs nothing more. The routes FRR installs take the `Node`'s address of their
+family as their source, as [Announce addresses with BGP](../k8s/bgp.md) describes. On an L2
+network without BGP, the kernel picks the source from the connected route, and three setups make
+it pick an address outside the certificate:
+
+- An IPv6 interface holds the node's static address and a SLAAC or temporary address in the same
+  prefix, and the kernel prefers the dynamic one.
+- The node's IPv4 address is a secondary address on an interface whose primary address is a DHCP
+  lease.
+- The node's address sits on a dummy or loopback interface, and the routes to the other nodes go
+  out of a port that holds a dynamic address.
+
+### Check which source a control plane picks
+
+At every status, each control plane looks up the route to every other etcd member's peer
+address, one lookup per address, and compares its source with the addresses of its certificate.
+A source the certificate lacks is a problem in the node's section of `chalkctl status`:
+
+```text
+source address: reaches etcd peers from an address its certificates lack, which etcd refuses; see https://k8s.chalkos.dev/how-it-works/networking/#nodes-connect-from-their-node-address
+  PEER  ADDRESS       SOURCE        NODE ADDRESS
+  cp2   192.168.1.12  192.168.1.50  192.168.1.11
+```
+
+A joining control plane whose etcd member does not start checks the members of the cluster it
+joins instead. The `route-get` diagnostic shows the route to any address, with its source as
+`prefsrc`:
+
+```sh
+chalkctl node diag cp1 route-get address=192.168.1.12
+```
+
+```text
+[{"dst":"192.168.1.12","dev":"enp1s0","prefsrc":"192.168.1.50","flags":[],"uid":0,"cache":[]}]
+```
+
+### Keep SLAAC and temporary addresses out of the source
+
+An IPv6 interface with a static node address and router advertisements for the same prefix gets
+a SLAAC address beside it. Both match a peer in the prefix equally, so the kernel may take the
+SLAAC address. `useAutonomousPrefix: false` keeps the advertisements' routes and gateway but forms
+no address from their prefixes:
+
+```yaml
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 10-lan}
+spec:
+  match: {name: enp1s0}
+  network: {address: ["fd00::11/64"], ipv6AcceptRA: true}
+  ipv6AcceptRA: {useAutonomousPrefix: false}
+```
+
+Temporary addresses, the privacy addresses of RFC 4941, are the kernel's preferred source while
+they exist. chalkos images keep NixOS's `networking.tempAddresses = "default"`, which sets the
+kernel's `use_tempaddr` to 2: form temporary addresses and prefer them. networkd sets it to 0 on
+every interface a `Network` document configures, unless the document sets
+`ipv6PrivacyExtensions`. An Ethernet port without a `Network` document falls back to the image's
+DHCP unit, which leaves the kernel's setting in place, so such a port forms temporary addresses
+and sends from them. Give every port that reaches the other control planes a `Network` document,
+and leave `ipv6PrivacyExtensions` out of it.
+
+A static address that the node receives on but should never send from, such as a service address
+in the node's prefix, takes a preferred lifetime of 0. The kernel then deprecates it: it accepts
+traffic to the address and never picks it as a source.
+
+```yaml
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 10-lan}
+spec:
+  match: {name: enp1s0}
+  network: {address: ["fd00::11/64"]}
+  address:
+    - {address: "fd00::53/64", preferredLifetime: 0}
+```
+
+### Make a secondary IPv4 address the source
+
+The kernel sends to an IPv4 subnet from the interface's primary address in it, the first address
+in the subnet the interface got. When the DHCP lease came first, it is the primary address.
+Replace the static address's subnet route with one whose preferred source is the node's address;
+`addPrefixRoute: false` keeps networkd from adding its own route for the address:
+
+```yaml
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 10-lan}
+spec:
+  match: {name: enp1s0}
+  network: {dhcp: ipv4}
+  address:
+    - {address: 192.168.1.11/24, addPrefixRoute: false}
+  route:
+    - {destination: 192.168.1.0/24, preferredSource: 192.168.1.11}
+```
+
+networkd installs the lease's subnet route with the DHCP route metric of 1024, so the route above,
+of metric 0, wins.
+
+### Send from an address on a dummy interface
+
+A node whose address sits on a dummy or loopback interface reaches the other nodes' addresses
+through routes over a port. Without BGP those are static routes, and each one names the node's
+address as its preferred source:
+
+```yaml
+apiVersion: networkd.chalkos.dev/v1alpha1
+kind: Network
+metadata: {name: 10-lan}
+spec:
+  match: {name: enp1s0}
+  network: {dhcp: ipv4}
+  route:
+    - {destination: 10.0.9.12/32, gateway: 192.168.1.12, preferredSource: 10.0.9.11}
+    - {destination: 10.0.9.13/32, gateway: 192.168.1.13, preferredSource: 10.0.9.11}
+```
+
+`10.0.9.11` is the node's address on its dummy interface, and the other control planes hold
+`10.0.9.12` and `10.0.9.13` the same way, each with routes to the others.
 
 ## The address families of a cluster are fixed once it exists
 
