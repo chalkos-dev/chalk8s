@@ -147,9 +147,13 @@ For the default route to come from BGP, leave the gateway out of the fabric's `N
 `ipv6AcceptRA: {useGateway: false}` for router advertisements, `dhcpv4: {useGateway: false}` for
 DHCP, and no `gateway`. Then BFD takes a failed port's next hop away within about a second. A node
 with no session has no default route, so give it a static route to the networks you manage it
-from. The homelab above uses router advertisements for the default route and sets
-`import: none` on the BGP peers. A workstation can reach a node at its fabric port address
-before BGP starts.
+from; the home lab's router advertises a route to its tunnel's prefix for that.
+
+The routes BGP installs take the `Node`'s address of their family, the first of
+`nodeIP.addresses`, as their source address. A node whose address sits on a dummy interface then
+reaches the other nodes and the VIP from that address, which etcd requires of a peer: etcd accepts
+a peer's connection only from an address of the peer's certificate. `ip -6 route` shows it as the
+route's `src`.
 
 ## Announce the VIP
 
