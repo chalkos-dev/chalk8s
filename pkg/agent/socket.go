@@ -119,7 +119,7 @@ func (a *Agent) Report(ctx context.Context) (StatusAnswer, error) {
 		} else {
 			s.Etcd = &e
 		}
-		s.WrongSources = k.wrongSources(members)
+		s.WrongSources = k.wrongSources(members, st.Phase == PhaseJoining)
 	}
 	if st.Kind == k8s.KindControlPlane && st.Phase == PhaseBootstrapped {
 		if r, err := k.retiredNames(ctx); err != nil {

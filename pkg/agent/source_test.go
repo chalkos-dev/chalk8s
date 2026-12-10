@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd"
 )
 
@@ -72,5 +73,22 @@ func TestInitialMembers(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("initialMembers = %+v, want %+v", got, want)
+	}
+}
+
+// Without members from etcd, a joining node checks the initial cluster it joins with, and a node
+// that joined checks nothing: its initial cluster names the peers it joined, not its members.
+func TestWrongSourcesInitialCluster(t *testing.T) {
+	n := kubernetesNode(t, k8s.KindControlPlane, true)
+	n.k.hooks.RouteSource = func(netip.Addr) (netip.Addr, error) { return netip.MustParseAddr("192.168.100.50"), nil }
+	if err := n.k.state.WriteInitialCluster("n1=https://192.168.100.11:2380,n2=https://192.168.100.12:2380"); err != nil {
+		t.Fatal(err)
+	}
+	want := []WrongSource{{Peer: "n2", Address: "192.168.100.12", Source: "192.168.100.50", NodeAddress: "192.168.100.11"}}
+	if got := n.k.wrongSources(nil, true); !reflect.DeepEqual(got, want) {
+		t.Errorf("joining: %+v, want %+v", got, want)
+	}
+	if got := n.k.wrongSources(nil, false); got != nil {
+		t.Errorf("joined: %+v, want none", got)
 	}
 }

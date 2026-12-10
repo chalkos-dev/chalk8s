@@ -75,11 +75,15 @@ func initialMembers(initial string) []etcd.Member {
 	return members
 }
 
-// wrongSources checks the source addresses towards the members, or, when the node's etcd member
-// listed none, towards those of the initial cluster it joined with: a member that cannot reach
-// the others may never start. It finds nothing when the node's addresses cannot be read.
-func (k *side) wrongSources(members []etcd.Member) []WrongSource {
+// wrongSources checks the source addresses towards the members, or, when the etcd member of a
+// node that is joining listed none, towards those of the initial cluster it joins with: a member
+// that cannot reach the others may never start. A node that joined left that cluster behind, so it
+// finds nothing without members, as when the node's addresses cannot be read.
+func (k *side) wrongSources(members []etcd.Member, joining bool) []WrongSource {
 	if members == nil {
+		if !joining {
+			return nil
+		}
 		initial, err := k.state.ReadInitialCluster()
 		if err != nil {
 			return nil
