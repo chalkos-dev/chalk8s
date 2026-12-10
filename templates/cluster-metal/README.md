@@ -21,13 +21,18 @@ The files:
 ```sh
 git init && git add .                  # the flake sees the files git tracks
 nix develop                            # chalkctl, chalkbuild, kubectl and jq
-chalkctl gen secrets --cluster cluster --recipient "$(cat ~/.ssh/id_ed25519.pub)"
+chalkctl gen secrets --cluster cluster --plaintext
 jq -r '.ca[0]' cluster.pub.json > bootstrap-ca.pem   # the image's Bootstrap CA
 git add . && git commit -m "A chalkos-k8s cluster"
 nix build .#node-metal -o images/node-metal
 nix build .#installer -o installer
 chalkctl secrets sync                  # the Kubernetes CAs the image declares
 ```
+
+> [!NOTE]
+> The template keeps the secrets file, `cluster.json`, in plain text for simplicity. The file holds
+> the cluster's private keys, so a real deployment encrypts it with age or SOPS, as
+> [Manage secrets](https://chalkos.dev/operate/secrets/) describes.
 
 Then adapt the addresses, install each machine from the installer and bring the cluster up, as the
 guide describes. The image carries the cluster CA as its Bootstrap CA, so a machine that waits for

@@ -10,7 +10,9 @@ spec:
   images:
     # nix build .#node-metal -o images/node-metal puts the image here.
     node-metal: {source: {directory: images/node-metal}}
-  secrets: {file: {path: cluster.age}}
+  # chalkctl gen secrets --plaintext writes cluster.json, which .gitignore keeps out of git. A real
+  # deployment encrypts it: https://chalkos.dev/operate/secrets/
+  secrets: {file: {path: cluster.json}}
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1

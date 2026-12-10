@@ -54,9 +54,8 @@ router.
 - The workstation inside the air gap has chalkctl, chalkbuild, kubectl, skopeo, jq and yq. Copy
   chalkctl's static program as [Get chalkctl](https://chalkos.dev/operate/workstation/#get-chalkctl)
   describes.
-- The workstation inside the air gap holds the age identity or SSH key that `cluster.age` is
-  encrypted to, and reaches every control plane on chalkd's port and on the cluster registry's
-  port, TCP 5000.
+- The workstation inside the air gap reaches every control plane on chalkd's port and on the
+  cluster registry's port, TCP 5000.
 - A time server answers NTP inside the air gap, such as a clock with a GPS receiver or a
   chalkos-router router, as [Serve time with NTP](https://router.chalkos.dev/configure/time-server/)
   shows. A chalkos-k8s node runs no NTP server for other machines.
@@ -99,7 +98,7 @@ cp "$(nix build --no-link --print-out-paths github:chalkos-dev/chalkos/<rev>#cha
 ```
 
 `<rev>` is the chalkos revision that the cluster's `flake.lock` pins, so chalkctl, chalkbuild and
-the image match. The copy holds the cluster files, the config files, `cluster.age`, `cluster.pub.json`, the
+the image match. The copy holds the cluster files, the config files, `cluster.json`, `cluster.pub.json`, the
 image, the installer and the container images.
 
 ## Bring a published image across
@@ -146,7 +145,7 @@ Carry `oci/node-metal` across. Inside the air gap, push it to every control plan
 whose cluster CA verifies the registry:
 
 ```sh
-chalkctl client new --name push --role admin --ttl 8h --out admin.json --secrets cluster.age
+chalkctl client new --name push --role admin --ttl 8h --out admin.json --secrets cluster.json
 for endpoint in 192.168.1.11 192.168.1.12 192.168.1.13; do
   chalkbuild push --client-file admin.json oci/node-metal \
     "$endpoint:5000/ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>"
@@ -226,11 +225,11 @@ the control plane's images are not in the registry.
 
 Push every image you carried in to every control plane, as
 [Push the images](../k8s/cluster-registry.md#push-the-images) describes. Issue an admin
-certificate from `cluster.age` into the directory skopeo reads, read the references from the file
+certificate from `cluster.json` into the directory skopeo reads, read the references from the file
 you carried, and push to the three control planes:
 
 ```sh
-chalkctl client new --name push --role admin --ttl 8h --certs-dir registry-certs --secrets cluster.age
+chalkctl client new --name push --role admin --ttl 8h --certs-dir registry-certs --secrets cluster.json
 refs=$(cat images/containers/refs)
 endpoints="192.168.1.11 192.168.1.12 192.168.1.13"
 ```
@@ -251,8 +250,8 @@ Bring the cluster up and write a kubeconfig, as
 [Bring the cluster up](cluster-on-machines.md#bring-the-cluster-up) describes:
 
 ```sh
-chalkctl config apply --cluster cluster --secrets cluster.age
-chalkctl k8s kubeconfig --cluster cluster --secrets cluster.age
+chalkctl config apply --cluster cluster --secrets cluster.json
+chalkctl k8s kubeconfig --cluster cluster --secrets cluster.json
 ```
 
 The control planes pull their images from the cluster registry, each from its own endpoint first.

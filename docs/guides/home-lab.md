@@ -101,7 +101,6 @@ You need:
   32 GiB for the router and 64 GiB for each node;
 - [Nix](https://nixos.org/download/) with flakes enabled, git, and WireGuard's `wg-quick` from your
   distribution;
-- an age key or an SSH key of type ed25519 or RSA to encrypt the lab's secrets to;
 - optionally virt-manager, which shows a VM's screen.
 
 ## Prepare the files
@@ -168,19 +167,24 @@ operator role for each cluster, as
 [Issue your client file](cluster-on-machines.md#issue-your-client-file) describe:
 
 ```sh
-chalkctl gen secrets -c edge \
-  --recipient "$(cat ~/.ssh/id_ed25519.pub)" --recipient <backup-key>
-chalkctl gen secrets -c lab \
-  --recipient "$(cat ~/.ssh/id_ed25519.pub)" --recipient <backup-key>
+chalkctl gen secrets -c edge --plaintext
+chalkctl gen secrets -c lab --plaintext
 chalkctl client new -c edge --name=alice --role=operator
 chalkctl client new -c lab --name=alice --role=operator
 ```
 
-`gen secrets` writes `edge.age` and `lab.age` and their public halves, which the `Cluster`
-documents of `chalkos.yaml` name, so the commands of this tutorial do not name them. `client new`
-writes each client into a chalkctl [context](https://chalkos.dev/operate/contexts/) named after
-its cluster, `edge` and `lab`. Both contexts name this directory's `chalkos.yaml`, and a command
-with `-c edge` or `-c lab` takes the client of that cluster's context.
+`gen secrets` writes `edge.json` and `lab.json` and their public halves, which the `Cluster`
+documents of `chalkos.yaml` name, so the commands of this tutorial do not name them. The example's
+`.gitignore` keeps the secrets files out of git. `client new` writes each client into a chalkctl
+[context](https://chalkos.dev/operate/contexts/) named after its cluster, `edge` and `lab`. Both
+contexts name this directory's `chalkos.yaml`, and a command with `-c edge` or `-c lab` takes the
+client of that cluster's context.
+
+!!! info "The secrets files are in plain text"
+
+    This tutorial keeps the secrets files in plain text for simplicity. Each file holds its
+    cluster's private keys, so a real deployment encrypts it with age or SOPS, as
+    [Manage secrets](https://chalkos.dev/operate/secrets/) describes.
 
 #### Switch between edge and lab
 
@@ -243,8 +247,7 @@ sed -i "s/example-password/$(openssl rand -hex 16)/" router/secrets.yaml bgp/sec
 ```
 
 The two files now hold real secrets in plain text. `.gitignore` keeps them out of git and the Nix
-store; chalkctl reads them from the working tree. Keep a backup of them beside the key the secrets
-files are encrypted to.
+store; chalkctl reads them from the working tree. Keep a backup of them with the secrets files.
 
 ## Build the images and the installer
 
@@ -270,7 +273,6 @@ from the built images, and `chalkctl install` refuses an image whose materials t
 ```sh
 chalkctl secrets sync -c edge
 chalkctl secrets sync -c lab
-git add edge.age lab.age
 ```
 
 ## Create the VMs

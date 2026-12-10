@@ -15,9 +15,9 @@ worker `w1`.
 In short:
 
 ```sh
-chalkctl secrets sync --cluster lab --secrets=lab.age   # before the installs
-chalkctl config apply --cluster lab --secrets=lab.age
-chalkctl k8s kubeconfig --cluster lab --secrets=lab.age
+chalkctl secrets sync --cluster lab --secrets=lab.json   # before the installs
+chalkctl config apply --cluster lab --secrets=lab.json
+chalkctl k8s kubeconfig --cluster lab --secrets=lab.json
 kubectl --kubeconfig kubeconfig get nodes
 ```
 
@@ -30,7 +30,7 @@ kubectl --kubeconfig kubeconfig get nodes
   [Install a node](https://chalkos.dev/operate/install/) describes. An install delivers the node's
   config and no Kubernetes materials, so the node runs no kubelet yet.
 - The cluster's `Cluster` document names the endpoint you chose in [Plan a cluster](plan.md).
-- You hold the secrets file, here `lab.age`. The bring-up and `chalkctl k8s kubeconfig` issue
+- You hold the secrets file, here `lab.json`. The bring-up and `chalkctl k8s kubeconfig` issue
   certificates from it; `chalkctl status` runs with your client file.
 - kubectl is on your workstation, for the check at the end.
 
@@ -53,7 +53,7 @@ cluster. When the secrets file does not record the cluster as initialized, chalk
 before it delivers config. The trail of chalkos-k8s's end-to-end test:
 
 ```console
-$ chalkctl config apply --cluster lab --secrets=lab.age
+$ chalkctl config apply --cluster lab --secrets=lab.json
 bootstrap lab on cp1
   materials cp1
   bootstrap on cp1: RETRY "etcd cluster 8138989705488bf0; its Node is not Ready yet: False"
@@ -140,7 +140,7 @@ versions: API server 1.37.3, kubelet 1.37.3
 Write an admin kubeconfig from the secrets file:
 
 ```sh
-chalkctl k8s kubeconfig --cluster lab --secrets=lab.age
+chalkctl k8s kubeconfig --cluster lab --secrets=lab.json
 ```
 
 It is valid for eight hours. [Get kubeconfigs](kubeconfig.md) covers its flags, kubeconfigs for

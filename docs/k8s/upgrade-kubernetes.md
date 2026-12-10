@@ -77,7 +77,7 @@ older, and kube-proxy is no newer than the API server and at most three minors o
 files with `chalkctl validate`, then deliver the config to every node of the cluster:
 
 ```sh
-chalkctl config apply --cluster lab --secrets=lab.age
+chalkctl config apply --cluster lab --secrets=lab.json
 ```
 
 The config changes the API server, so chalkctl orders the run through the flavor's plan hook. The
@@ -131,10 +131,10 @@ leaves the trial open. `chalkctl config confirm` confirms it once its static pod
 images, and the same `--until deliver` command then goes on with the next node:
 
 ```sh
-chalkctl config apply --cluster lab --secrets=lab.age --until deliver
+chalkctl config apply --cluster lab --secrets=lab.json --until deliver
 kubectl get pods -n kube-system -o wide
-chalkctl config confirm cp1 --secrets=lab.age
-chalkctl config apply --cluster lab --secrets=lab.age --until deliver
+chalkctl config confirm cp1 --secrets=lab.json
+chalkctl config apply --cluster lab --secrets=lab.json --until deliver
 ```
 
 `chalkctl config rollback cp1` rolls an open trial back.
@@ -157,7 +157,7 @@ spec:
 Then upgrade every node of the cluster:
 
 ```sh
-chalkctl upgrade --cluster lab --secrets=lab.age
+chalkctl upgrade --cluster lab --secrets=lab.json
 ```
 
 The plan hook compares each new image's kubelet with the oldest API server the control planes run

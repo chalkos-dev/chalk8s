@@ -1,4 +1,4 @@
-# The cluster's secrets in plain text, should you generate them without a recipient.
+# The cluster's secrets in plain text, which chalkctl gen secrets --plaintext writes.
 # cluster.pub.json, their public part, and bootstrap-ca.pem, its cluster CA, belong to the
 # repository: the flake reads bootstrap-ca.pem.
 cluster.json
@@ -13,6 +13,6 @@ installer-signed/
 # record every command that changes nodes keeps in runs/.
 *.key
 kubeconfig
-cluster.age.prev
-cluster.age.lock
+cluster.json.prev
+cluster.json.lock
 runs/

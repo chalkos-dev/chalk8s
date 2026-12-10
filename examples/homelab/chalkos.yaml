@@ -26,7 +26,9 @@ spec:
   images:
     # nix build .#router-metal -o images/router-metal puts the image here.
     router-metal: {source: {directory: images/router-metal}}
-  secrets: {file: {path: edge.age}}
+  # chalkctl gen secrets -c edge --plaintext writes edge.json, which .gitignore keeps out of git. A
+  # real deployment encrypts it: https://chalkos.dev/operate/secrets/
+  secrets: {file: {path: edge.json}}
   files:
     - router/router.yaml
     - router/secrets.yaml
@@ -50,7 +52,9 @@ spec:
   images:
     # nix build .#node-metal -o images/node-metal puts the image here.
     node-metal: {source: {directory: images/node-metal}}
-  secrets: {file: {path: lab.age}}
+  # chalkctl gen secrets -c lab --plaintext writes lab.json, which .gitignore keeps out of git. A
+  # real deployment encrypts it: https://chalkos.dev/operate/secrets/
+  secrets: {file: {path: lab.json}}
   files:
     # The cluster's files by name: a glob would take cluster/air-gapped.yaml in too.
     - cluster/cluster.yaml

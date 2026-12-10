@@ -83,7 +83,7 @@ starts the registry at its first boot. A running cluster gets it with `chalkctl 
 every Kubernetes node:
 
 ```sh
-chalkctl config apply --cluster lab --secrets lab.age
+chalkctl config apply --cluster lab --secrets lab.json
 ```
 
 The delivery restarts `k8s-registry-mirrors.service` on every node, which rewrites containerd's
@@ -132,7 +132,7 @@ certificate, its key and the CA that verifies the server from a directory, and `
 writes an admin client as those three files:
 
 ```sh
-chalkctl client new --name push --role admin --ttl 8h --certs-dir registry-certs --secrets lab.age
+chalkctl client new --name push --role admin --ttl 8h --certs-dir registry-certs --secrets lab.json
 ```
 
 `ca.crt` holds the cluster CAs, which issue the node certificates the endpoints serve. Then push
@@ -202,7 +202,7 @@ The registry takes pushes from an admin certificate alone. `chalkbuild push --cl
 presents the certificate of a client file and verifies the registry by its cluster CA:
 
 ```sh
-chalkctl client new --name push --role admin --ttl 8h --out admin.json --secrets lab.age
+chalkctl client new --name push --role admin --ttl 8h --out admin.json --secrets lab.json
 for ref in $os_refs; do
   for endpoint in $endpoints; do
     chalkbuild push --client-file admin.json \
@@ -269,13 +269,13 @@ check the files and deliver them:
 
 ```sh
 chalkctl validate --cluster lab
-chalkctl config apply --cluster lab --secrets lab.age
+chalkctl config apply --cluster lab --secrets lab.json
 ```
 
 Stage the image on one node to check the pull, and look for the source in chalkd's log:
 
 ```sh
-chalkctl upgrade --cluster lab cp1 --until stage --secrets lab.age
+chalkctl upgrade --cluster lab cp1 --until stage --secrets lab.json
 chalkctl logs cp1 --unit chalkd.service | grep 'pulled from'
 ```
 
@@ -296,8 +296,8 @@ the contexts `lab` and `edge` issues itself a reader client of each cluster firs
 `chalkctl client new` writes into a context named after the cluster:
 
 ```sh
-chalkctl client new --name alice --role reader --secrets lab.age
-chalkctl client new --name alice --role reader --secrets edge.age
+chalkctl client new --name alice --role reader --secrets lab.json
+chalkctl client new --name alice --role reader --secrets edge.json
 chalkctl context show lab --ca    # the ca of edge's Registry documents
 chalkctl context show edge --ca   # an entry of lab's readerCAs
 ```

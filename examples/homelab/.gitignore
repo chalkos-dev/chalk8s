@@ -3,14 +3,17 @@
 result*
 images/
 # What the guide's commands write and must stay out of git: the WireGuard private keys, the
-# admin kubeconfig, the files chalkctl rotate and chalkctl secrets sync leave beside the secrets
-# files, and the run lock and record every command that changes nodes keeps in runs/.
+# admin kubeconfig, the clusters' secrets in plain text and the files chalkctl rotate and chalkctl
+# secrets sync leave beside them, and the run lock and record every command that changes nodes
+# keeps in runs/.
 *.key
 kubeconfig
-edge.age.prev
-edge.age.lock
-lab.age.prev
-lab.age.lock
+edge.json
+edge.json.prev
+edge.json.lock
+lab.json
+lab.json.prev
+lab.json.lock
 edge.pub.json.prev
 lab.pub.json.prev
 runs/

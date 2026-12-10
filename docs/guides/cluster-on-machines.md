@@ -55,8 +55,7 @@ You need:
   out;
 - a USB stick of at least 1 GiB;
 - a workstation on that network, an x86-64 Linux machine with
-  [Nix](https://nixos.org/download/) and flakes enabled, and git;
-- an age key or an SSH key of type ed25519 or RSA to encrypt the cluster's secrets to.
+  [Nix](https://nixos.org/download/) and flakes enabled, and git.
 
 ### The published image or your own
 
@@ -131,21 +130,24 @@ ports='.[] | [.ifname, .address, .operstate,
 ### Generate the cluster's secrets
 
 The secrets file holds the cluster's CAs and keys. Generate it with
-[`chalkctl gen secrets`](https://chalkos.dev/reference/cli/chalkctl_gen_secrets/), encrypted to
-your key and to a backup key that you keep offline:
+[`chalkctl gen secrets`](https://chalkos.dev/reference/cli/chalkctl_gen_secrets/):
 
 ```sh
-chalkctl gen secrets --cluster cluster \
-  --recipient "$(cat ~/.ssh/id_ed25519.pub)" --recipient <backup-key>
+chalkctl gen secrets --cluster cluster --plaintext
 ```
 
-`<backup-key>` is your offline backup key's age public key, `age1...`. The command writes
-`cluster.age`, which the Cluster of `chalkos.yaml` names, and `cluster.pub.json`, the public half.
-It generates the cluster CA, the cluster's node issuer and the secret that recovery keys derive
-from, and the Kubernetes CAs and keys once it can read the image that declares them. The template
-names your own image, which is not built yet, so
-[Get the image and the installer](#get-the-image-and-the-installer) generates them with
-`chalkctl secrets sync` once you select the published image or build your own.
+The command writes `cluster.json`, which the Cluster of `chalkos.yaml` names and the template's
+`.gitignore` keeps out of git, and `cluster.pub.json`, the public half. It generates the cluster
+CA, the cluster's node issuer and the secret that recovery keys derive from, and the Kubernetes CAs
+and keys once it can read the image that declares them. The template names your own image, which
+is not built yet, so [Get the image and the installer](#get-the-image-and-the-installer) generates
+them with `chalkctl secrets sync` once you select the published image or build your own.
+
+!!! info "The secrets file is in plain text"
+
+    This guide keeps the secrets file in plain text for simplicity. The file holds the cluster's
+    private keys, so a real deployment encrypts it with age or SOPS, as
+    [Manage secrets](https://chalkos.dev/operate/secrets/) describes.
 
 === "Published image"
 
@@ -174,14 +176,14 @@ yourself a client file with the operator role for the others, such as `chalkctl 
 `chalkctl node diag`:
 
 ```sh
-chalkctl client new --name=alice --role=operator --secrets=cluster.age
+chalkctl client new --name=alice --role=operator --secrets=cluster.json
 ```
 
 chalkctl writes the client into the chalkctl [context](https://chalkos.dev/operate/contexts/)
 `cluster`, named after the cluster, and names the date its certificate expires. Your first context
 becomes the current one. A command that takes a client file reads it from there when you pass no
 `--secrets`. The commands that install a node, deliver its config, bring the cluster up, write a
-kubeconfig or upgrade take `--secrets=cluster.age`.
+kubeconfig or upgrade take `--secrets=cluster.json`.
 
 ### Choose the addresses
 
@@ -204,14 +206,15 @@ Check the result in three places, and change what differs on your network:
 
 ### Commit the files
 
-Commit the files, `flake.lock`, `cluster.age`, `cluster.pub.json` and, with your own image,
-`bootstrap-ca.pem` included, so the cluster keeps the same revisions and secrets:
+Commit the files, `flake.lock`, `cluster.pub.json` and, with your own image, `bootstrap-ca.pem`
+included, so the cluster keeps the same revisions:
 
 ```sh
 git add . && git commit -m "A chalkos-k8s cluster"
 ```
 
-The template's `.gitignore` keeps the builds, the Secure Boot keys and the kubeconfig out of git.
+The template's `.gitignore` keeps the secrets file, the builds, the Secure Boot keys and the
+kubeconfig out of git.
 
 ## Get the image and the installer
 
@@ -230,7 +233,7 @@ The template's `.gitignore` keeps the builds, the Secure Boot keys and the kubec
       flavor: k8s
       images:
         node-metal: {source: {oci: "ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>@sha256:<digest>"}}
-      secrets: {file: {path: cluster.age}}
+      secrets: {file: {path: cluster.json}}
       files: [cluster/*.yaml]
     ```
 
@@ -281,10 +284,10 @@ The template's `.gitignore` keeps the builds, the Secure Boot keys and the kubec
 
     It prints a line for each material it generates, `ca`, `encryptionKey`, `etcdCA`,
     `frontProxyCA`, `kubeletServingCA` and `serviceAccountKey`, and the store version it writes.
-    Commit the secrets file, which now holds them:
+    Commit the public half, which the sync updated too:
 
     ```sh
-    git add cluster.age && git commit -m "Generate the Kubernetes secrets"
+    git add cluster.pub.json && git commit -m "Generate the Kubernetes secrets"
     ```
 
 ### Write the installer to a USB stick
@@ -409,7 +412,7 @@ Install the node with [`chalkctl install`](https://chalkos.dev/reference/cli/cha
 at the installer's address, which `chalkos.yaml` names for now:
 
 ```sh
-chalkctl install cp1 --secrets=cluster.age --fingerprint=<fingerprint>
+chalkctl install cp1 --secrets=cluster.json --fingerprint=<fingerprint>
 ```
 
 chalkctl prints the disk and the image it installs, with the image directory it sends or, for the
@@ -445,7 +448,7 @@ Once the three nodes are installed, deliver the cluster's config with
 file does not record the cluster as initialized yet, so the delivery brings it up:
 
 ```sh
-chalkctl config apply --cluster cluster --secrets=cluster.age
+chalkctl config apply --cluster cluster --secrets=cluster.json
 ```
 
 chalkctl gives the first control plane by name, cp1, its materials and bootstraps the cluster
@@ -458,7 +461,7 @@ step.
 Write an admin kubeconfig with the operation `chalkctl k8s kubeconfig`:
 
 ```sh
-chalkctl k8s kubeconfig --cluster cluster --secrets=cluster.age
+chalkctl k8s kubeconfig --cluster cluster --secrets=cluster.json
 ```
 
 It issues a client certificate from the cluster's Kubernetes CA, valid for 8 hours unless
@@ -496,7 +499,7 @@ To change the cluster, change its files, validate them, and deliver them to the 
 
 ```sh
 chalkctl validate
-chalkctl config apply --cluster cluster --secrets=cluster.age
+chalkctl config apply --cluster cluster --secrets=cluster.json
 ```
 
 A new chalkos-k8s release takes a new image. When the change names another API server, the
@@ -513,7 +516,7 @@ one at a time, so the Kubernetes API stays up:
 
     ```sh
     chalkctl validate
-    chalkctl upgrade --secrets=cluster.age
+    chalkctl upgrade --secrets=cluster.json
     ```
 
 === "Your own image"
@@ -527,7 +530,7 @@ one at a time, so the Kubernetes API stays up:
     nix flake update chalkos-k8s
     nix develop
     nix build .#node-metal -o images/node-metal
-    chalkctl upgrade --secrets=cluster.age
+    chalkctl upgrade --secrets=cluster.json
     ```
 
 To move from the published image to your own, build it as the tab "Your own image" of
@@ -551,7 +554,7 @@ image runs DHCP on the port instead, and the header shows the address DHCP gave 
 MAC address in the node's file, and deliver the file to that address:
 
 ```sh
-chalkctl config apply cp1 --secrets=cluster.age --address=<address>
+chalkctl config apply cp1 --secrets=cluster.json --address=<address>
 ```
 
 Keep the address in `chalkos.yaml` and in the node's `Network` the same, because chalkctl never

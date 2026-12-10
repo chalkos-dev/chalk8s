@@ -123,13 +123,19 @@ derive from:
 chalkctl gen secrets --cluster lab --plaintext
 ```
 
-It writes `lab.json`, which holds every secret in plain text, including the cluster CA's key, which
-grants admin access to every node; the template's `.gitignore` keeps it out of git. A real cluster
-encrypts its secrets with age: `--recipient` in place of `--plaintext` writes `lab.age`, which can
-live in the repository. `lab.pub.json` is the public part. The flake makes its cluster CA the
-image's Bootstrap CA, so in maintenance mode the nodes accept only the cluster's clients. A rotation
-of the cluster CA then needs the image built again; a real cluster gives its images a Bootstrap CA
-of their own with `chalkbuild bootstrap-ca new`, as chalkos's
+It writes `lab.json`, which holds every secret, including the cluster CA's key, which grants admin
+access to every node; the template's `.gitignore` keeps it out of git.
+
+!!! info "The secrets file is in plain text"
+
+    This tutorial keeps the secrets file in plain text for simplicity. The file holds the cluster's
+    private keys, so a real deployment encrypts it with age or SOPS, as
+    [Manage secrets](https://chalkos.dev/operate/secrets/) describes.
+
+`lab.pub.json` is the public part. The flake makes its cluster CA the image's Bootstrap CA, so in
+maintenance mode the nodes accept only the cluster's clients. A rotation of the cluster CA then
+needs the image built again; a real cluster gives its images a Bootstrap CA of their own with
+`chalkbuild bootstrap-ca new`, as chalkos's
 [The Bootstrap CA in the images](https://chalkos.dev/get-started/decisions/#the-bootstrap-ca-in-the-images)
 explains. Extract the cluster CA, add both files to git and build the image where `chalkos.yaml`
 points:

@@ -30,6 +30,11 @@ chalkctl config apply --cluster lab --secrets=lab.json   # cp1 bootstraps, w1 jo
 chalkctl k8s kubeconfig --secrets=lab.json
 ```
 
+> [!NOTE]
+> The lab keeps the secrets file, `lab.json`, in plain text for simplicity. The file holds the
+> cluster's private keys, so a real deployment encrypts it with age or SOPS, as
+> [Manage secrets](https://chalkos.dev/operate/secrets/) describes.
+
 The kubeconfig names cp1's address on the lab network, which this machine does not reach. The quick
 start's [Use the cluster with kubectl](https://k8s.chalkos.dev/get-started/quick-start/#use-the-cluster-with-kubectl)
 points it at the port chalklab forwards, and its later steps change the lab.

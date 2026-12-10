@@ -9,12 +9,12 @@ This page is for an operator whose cluster runs and who needs access to its Kube
 operation `chalkctl k8s kubeconfig` writes a kubeconfig with a client certificate that chalkctl
 issues from the cluster's Kubernetes CA in the secrets file. No node takes part, so it works as
 soon as the cluster's endpoint answers. The examples use the cluster `lab` and its secrets file
-`lab.age`.
+`lab.json`.
 
 ## Write an admin kubeconfig
 
 ```console
-$ chalkctl k8s kubeconfig --cluster lab --user e2e --validity 1h --secrets=lab.age
+$ chalkctl k8s kubeconfig --cluster lab --user e2e --validity 1h --secrets=lab.json
 issue   credential from lab/ca, CN=e2e O=chalkos:cluster-admins, 1h OK  sha256:3cb375f381ff… (credential, redacted)
 render  kubeconfig                                          OK
 wrote kubeconfig (mode 0600)
@@ -51,7 +51,7 @@ Issue each person a kubeconfig of their own, with their name and the shortest va
 tolerates:
 
 ```sh
-chalkctl k8s kubeconfig --user alice --validity 2160h --kubeconfig alice.kubeconfig --secrets=lab.age
+chalkctl k8s kubeconfig --user alice --validity 2160h --kubeconfig alice.kubeconfig --secrets=lab.json
 ```
 
 Every kubeconfig of `chalkctl k8s kubeconfig` puts its holder in the group
@@ -84,7 +84,7 @@ operation with the same arguments and `--overwrite`:
 
 ```text
 lab/cas: 1 output derives from ca, which issues from its new value now; refresh it before the finish:
-  chalkctl run k8s kubeconfig --cluster lab --user admin --validity 8h --kubeconfig /home/op/lab/admin.kubeconfig --overwrite --secrets lab.age
+  chalkctl run k8s kubeconfig --cluster lab --user admin --validity 8h --kubeconfig /home/op/lab/admin.kubeconfig --overwrite --secrets lab.json
 ```
 
 After the finish, chalkctl lists the kubeconfigs again: each still trusts the old CA besides the
@@ -98,7 +98,7 @@ whole rotation.
 gone, no longer holds a rotation up:
 
 ```sh
-chalkctl runs outputs --cluster lab --secrets=lab.age
+chalkctl runs outputs --cluster lab --secrets=lab.json
 chalkctl runs forget --cluster lab /home/op/lab/alice.kubeconfig
 ```
 
