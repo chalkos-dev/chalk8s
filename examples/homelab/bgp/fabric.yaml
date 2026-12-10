@@ -8,15 +8,19 @@
 # give them by MAC address, so this file fits every node whatever the kernel calls its ports. A
 # node that peers differently leaves this file out and takes a file of its own.
 #
-# Each port learns its IPv6 address, default gateway, resolver and NAT64 prefix from the
-# router's advertisements. The default gateway reaches the workstation and the internet
-# before BGP starts. The BGP sessions advertise the node's and API's addresses to the router.
+# Each port learns its IPv6 address, the routes to the fabric and the tunnel, the resolver and the
+# NAT64 prefix from the router's advertisements, but not their default gateway: the default route
+# comes over BGP from the router, one path per port, which BFD takes away within about a second of
+# a failure. FRR installs it with the node's address as its source, so the node reaches the other
+# nodes, the API's VIP and the internet from that address, which etcd's peers and the API server
+# expect. The BGP sessions advertise the node's and API's addresses to the router.
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
 metadata: {name: 20-fabric-a}
 spec:
   match: {name: fabric-a}
   network: {ipv6AcceptRA: true}
+  ipv6AcceptRA: {useGateway: false}
 ---
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
@@ -24,13 +28,14 @@ metadata: {name: 20-fabric-b}
 spec:
   match: {name: fabric-b}
   network: {ipv6AcceptRA: true}
+  ipv6AcceptRA: {useGateway: false}
 ---
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPPeer
 metadata: {name: router-fabric-a}
 spec:
   asn: 65000
-  import: none
+  import: default
   address: "fdc8:a1b2:c3d4:1::1"
   interfaces: [fabric-a]
   password: {secretRef: {name: bgp, key: password}}
@@ -40,7 +45,7 @@ kind: BGPPeer
 metadata: {name: router-fabric-b}
 spec:
   asn: 65000
-  import: none
+  import: default
   address: "fdc8:a1b2:c3d4:1::2"
   interfaces: [fabric-b]
   password: {secretRef: {name: bgp, key: password}}
