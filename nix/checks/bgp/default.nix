@@ -158,7 +158,8 @@ let
       retry 100 "the router did not learn the node's address" announced
       # The node sends no router advertisements on enp3s0: the session needs none, and they would
       # advertise the link's prefix on-link against the router's.
-      if node_vtysh -c 'show ipv6 nd ra-interfaces' | grep -qw enp3s0; then
+      ras=$(node_vtysh -c 'show ipv6 nd ra-interfaces')
+      if grep -qw enp3s0 <<<"$ras"; then
         fail "the node sends router advertisements on enp3s0"
       fi
 
