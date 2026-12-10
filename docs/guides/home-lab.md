@@ -78,8 +78,11 @@ image, announces it to the router over a session on each port, and the control p
 the API's VIP announces the VIP the same way. The router then has two equal paths to each address.
 When a cable or port fails, BFD ends that port's session within about a second, and the router
 forwards over the other port. The nodes take their default gateway from the advertisements, so
-they reach the workstation and the internet before BGP comes up. Traffic between the nodes'
-routed addresses passes through the router, so the cluster depends on the router.
+they reach the workstation and the internet before BGP comes up. Traffic between the nodes
+passes through the router, so the cluster depends on the router. That holds for the ports' fabric
+addresses too: the router advertises the fabric's prefix off-link, with a route to it through
+itself, so a node answers another through the router. The router's firewall tracks connections,
+and drops one whose answers bypass it.
 
 ## Before you begin
 

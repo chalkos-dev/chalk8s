@@ -49,13 +49,20 @@ spec:
 # and its router advertisements: the prefix, from which each node's ports take their addresses,
 # the default route, the resolver and the NAT64 prefix. Installers and installed nodes
 # use the advertised gateway before a BGP session comes up.
+#
+# The prefix is off-link, and a route to it through the router replaces the on-link one: the
+# nodes reach each other's fabric addresses through the router, as they reach the nodes' and the
+# API's addresses. A node that answered another on-link would send the answers past the
+# router, whose firewall drops a connection of which it sees one direction alone. The route
+# also gives the nodes' FRR a route to the router's addresses, without which BGP does not start.
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
 metadata: {name: 20-fabric}
 spec:
   match: {name: fabric}
   network: {address: ["fdc8:a1b2:c3d4:1::1/64", "fdc8:a1b2:c3d4:1::2/64"], ipv6AcceptRA: false, ipv6SendRA: true}
-  ipv6Prefix: {prefix: "fdc8:a1b2:c3d4:1::/64"}
+  ipv6Prefix: {prefix: "fdc8:a1b2:c3d4:1::/64", onLink: false}
+  ipv6RoutePrefix: {route: "fdc8:a1b2:c3d4:1::/64"}
   ipv6SendRA: {dns: ["fdc8:a1b2:c3d4:1::1"]}
   ipv6PREF64Prefix: {prefix: "64:ff9b::/96"}
 ---
