@@ -400,8 +400,10 @@ A request without a certificate, or with one that does not verify against the cl
 time of the request, such as one that expired on a kept connection, gets 401, and the registry
 closes the connection. One that the revocation list or the retired names refuse gets 403, and so
 does a write with a certificate of another role. The message of a refused read starts with `reading
-the registry needs a certificate of the cluster CA, a node's or a client file's`, that of a refused
-write with `writing to the registry needs a client certificate of the admin role`.
+the registry needs a certificate of the cluster CA, a node's or a client file's, or of a reader CA`,
+that of a refused write with `writing to the registry needs a client certificate of the admin role`.
+The registry also serves reads to certificates of the `ClusterRegistry`'s `readerCAs`, the CAs of
+other clusters. Such a certificate never writes, and the node's lists do not apply to it.
 
 An admin pushes images over TLS with an admin client file, as with skopeo, which [Push the
 images](../k8s/cluster-registry.md#push-the-images) shows. The operations `chalkctl k8s

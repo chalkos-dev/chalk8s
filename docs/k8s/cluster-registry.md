@@ -165,8 +165,9 @@ push to the cluster registry.
 
 The registry refuses a push of another role with `writing to the registry needs a client
 certificate of the admin role`, and any request without a certificate of the cluster CA with
-`reading the registry needs a certificate of the cluster CA, a node's or a client file's`. It reads
-the node's trust at every request, so a revoked client file or a rotated cluster CA takes effect at once.
+`reading the registry needs a certificate of the cluster CA, a node's or a client file's, or of a
+reader CA`. It reads the node's trust at every request, so a revoked client file or a rotated cluster
+CA takes effect at once.
 
 ## List the images on every node
 

@@ -4,7 +4,9 @@
 // collects garbage, which runs on request alone: nothing deletes an image on its own. A certificate
 // the node's revocation list or retired names refuse does neither, as chalkd refuses it. The
 // registry reads the node's trust from the files chalkd keeps current at each request, so it
-// follows a rotation of the cluster CA or a revocation without a restart. A Unix socket on the node
+// follows a rotation of the cluster CA or a revocation without a restart. A certificate of a
+// reader CA, another cluster's CA the ClusterRegistry names, a node's or a client's of any role,
+// reads and does nothing else; the node's lists do not apply to it. A Unix socket on the node
 // serves reads without a certificate, to whoever its file mode lets connect.
 package registry
 
@@ -24,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -69,6 +72,8 @@ type Config struct {
 	// certificates verify against, and the revocation list and retired names that refuse
 	// certificates by name as chalkd does. The registry reads it at every request.
 	Trust string
+	// ReaderCAs is a PEM bundle of other clusters' CAs whose certificates may read; empty for none.
+	ReaderCAs string
 }
 
 // Server is the registry, an http.Handler served with TLSConfig.
@@ -84,6 +89,8 @@ type Server struct {
 	cert       tls.Certificate
 	// trust is the directory of the node's public trust.
 	trust string
+	// readers are the reader CAs; nil for none.
+	readers *x509.CertPool
 }
 
 // New is the registry of c. Deletion is on, so explicit deletes work. No blob descriptor cache
@@ -97,6 +104,12 @@ func New(ctx context.Context, c Config) (*Server, error) {
 	// rather than every request after it.
 	if _, err := nodetrust.Load(c.Trust); err != nil {
 		return nil, err
+	}
+	var readers *x509.CertPool
+	if strings.TrimSpace(c.ReaderCAs) != "" {
+		if readers, err = pki.BundlePool(c.ReaderCAs); err != nil {
+			return nil, fmt.Errorf("reader CAs: %w", err)
+		}
 	}
 	cfg := &configuration.Configuration{
 		Storage: configuration.Storage{
@@ -125,7 +138,7 @@ func New(ctx context.Context, c Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Server{app: app, driver: driver, namespace: namespace, storage: c.Storage, cert: *cert, trust: c.Trust}, nil
+	return &Server{app: app, driver: driver, namespace: namespace, storage: c.Storage, cert: *cert, trust: c.Trust, readers: readers}, nil
 }
 
 // TLSConfig serves the node certificate over HTTP/2 or HTTP/1.1 and asks a client for its
@@ -186,11 +199,12 @@ func (s *Server) serveRead(w http.ResponseWriter, r *http.Request) {
 // as the client keeps the connection. On a failure the connection closes, so the client's next one
 // takes a new handshake. pki.ClientRole makes a certificate of the node issuer a node's, whatever
 // its Organization, so no node writes. A certificate the lists refuse, a revoked or retired node's
-// or client's, does nothing.
+// or client's, does nothing. A read whose certificate does not verify against the cluster CAs is
+// verified against the reader CAs, which the lists do not cover; a write never is.
 func (s *Server) client(w http.ResponseWriter, r *http.Request, what string, need pki.Role) (int, error) {
 	needs := what + " the registry needs a client certificate of the admin role"
 	if need == pki.RoleReader {
-		needs = what + " the registry needs a certificate of the cluster CA, a node's or a client file's"
+		needs = what + " the registry needs a certificate of the cluster CA, a node's or a client file's, or of a reader CA"
 	}
 	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
 		return http.StatusUnauthorized, errors.New(needs)
@@ -204,6 +218,11 @@ func (s *Server) client(w http.ResponseWriter, r *http.Request, what string, nee
 		roots.AddCert(ca)
 	}
 	chains, err := pki.VerifyClient(r.TLS.PeerCertificates, roots, time.Now())
+	if err != nil && need == pki.RoleReader && s.readers != nil {
+		if _, rerr := pki.VerifyClient(r.TLS.PeerCertificates, s.readers, time.Now()); rerr == nil {
+			return 0, nil
+		}
+	}
 	if err != nil {
 		w.Header().Set("Connection", "close")
 		return http.StatusUnauthorized, fmt.Errorf("%s; this one does not verify: %w", needs, err)

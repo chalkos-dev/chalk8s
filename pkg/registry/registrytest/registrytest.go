@@ -41,17 +41,29 @@ type Registry struct {
 // test that breaks or holds some requests does.
 func Start(t testing.TB, clusterCA pki.CertKey, ipv6 bool, wrap func(http.Handler) http.Handler, ips ...net.IP) *Registry {
 	t.Helper()
-	return start(t, clusterCA, ipv6, wrap, trustlists.File{}, ips...)
+	return start(t, clusterCA, ipv6, wrap, trustlists.File{}, "", ips...)
+}
+
+// Options are what StartWith serves with.
+type Options struct {
+	// ReaderCAs is the registry's PEM bundle of reader CAs, as the unit loads it.
+	ReaderCAs string
+}
+
+// StartWith is Start on 127.0.0.1 with o.
+func StartWith(t testing.TB, clusterCA pki.CertKey, o Options) *Registry {
+	t.Helper()
+	return start(t, clusterCA, false, nil, trustlists.File{}, o.ReaderCAs)
 }
 
 // StartTrusting is Start on 127.0.0.1 with the lists of the node's trust, which refuse
 // certificates.
 func StartTrusting(t testing.TB, clusterCA pki.CertKey, lists trustlists.File) *Registry {
 	t.Helper()
-	return start(t, clusterCA, false, nil, lists)
+	return start(t, clusterCA, false, nil, lists, "")
 }
 
-func start(t testing.TB, clusterCA pki.CertKey, ipv6 bool, wrap func(http.Handler) http.Handler, lists trustlists.File, ips ...net.IP) *Registry {
+func start(t testing.TB, clusterCA pki.CertKey, ipv6 bool, wrap func(http.Handler) http.Handler, lists trustlists.File, readerCAs string, ips ...net.IP) *Registry {
 	t.Helper()
 	now := time.Now()
 	nodeIssuer, err := pki.NewNodeIssuer(clusterCA, "lab", now)
@@ -65,6 +77,7 @@ func start(t testing.TB, clusterCA pki.CertKey, ipv6 bool, wrap func(http.Handle
 	}
 	dir := t.TempDir()
 	c := Files(t, dir, clusterCA, nodeIssuer, cert, lists)
+	c.ReaderCAs = readerCAs
 	r := &Registry{NodeIssuer: nodeIssuer, Trust: c.Trust, roots: x509.NewCertPool()}
 	r.roots.AppendCertsFromPEM([]byte(clusterCA.Certificate))
 	if r.Server, err = registry.New(context.Background(), c); err != nil {
