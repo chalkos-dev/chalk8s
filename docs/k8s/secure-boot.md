@@ -65,7 +65,7 @@ spec:
   images:
     # chalkbuild sign writes the signed copy of the build here.
     node-metal: {source: {directory: images/node-metal-signed}}
-  secrets: {file: {path: cluster.age}}
+  secrets: {file: {path: cluster.json}}
   files: [cluster/*.yaml]
 ```
 
@@ -81,7 +81,7 @@ which names no node, so it takes the address with `--address`:
 
 ```sh
 chalkctl secureboot enroll --keys keys --address=192.168.1.57 --fingerprint=<fingerprint> \
-  --secrets=cluster.age
+  --secrets=cluster.json
 ```
 
 The machine reboots into the installer, now with Secure Boot on; pick the USB stick in the boot

@@ -224,7 +224,7 @@ spec:
   flavor: router
   images:
     router-metal: {source: {directory: images/router-metal}}
-  secrets: {file: {path: edge.age}}
+  secrets: {file: {path: edge.json}}
   files:
     - router/router.yaml
     - router/secrets.yaml
@@ -248,7 +248,7 @@ spec:
   images:
     node-metal: {source: {directory: images/node-metal}}
     node-bird-metal: {source: {directory: images/node-bird-metal}}
-  secrets: {file: {path: lab.age}}
+  secrets: {file: {path: lab.json}}
   files:
     - cluster/*.yaml
     - bgp/secrets.yaml
