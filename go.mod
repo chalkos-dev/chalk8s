@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	cel.dev/cel-go v0.33.4
-	github.com/chalkos-dev/chalkos v0.31.1
+	github.com/chalkos-dev/chalkos v0.32.0
 	github.com/chalkos-dev/chalkos-router v0.10.0
 	github.com/coreos/go-systemd/v22 v22.7.0
 	github.com/distribution/distribution/v3 v3.1.3
@@ -69,6 +69,7 @@ require (
 	github.com/golang/protobuf v1.5.4 // indirect
 	github.com/google/gnostic-models v0.7.0 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
+	github.com/google/shlex v0.0.0-20191202100458-e7afc7fbc510 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/handlers v1.5.2 // indirect
 	github.com/gorilla/mux v1.8.1 // indirect

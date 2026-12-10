@@ -43,7 +43,7 @@ Every operation takes these flags besides its own:
 | `--cluster`, `-c` | string | the context's cluster unless --file is given, else the only one | Cluster to operate, of those the cluster files name. |
 | `--context` | string | $CHALKOSCONTEXT, else ./chalkos.yaml when it exists and is not the current context's, else the current context | Context to run the command with, of those chalkctl context list shows. |
 | `--file`, `-f` | string | the context's file, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders. |
-| `--identity` | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
+| `--identity` | list of string | the identities [SOPS finds](https://chalkos.dev/operate/secrets/) | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--overwrite` | boolean | `false` | Replace the files of the operation's outputs. |
 | `--runs-dir` | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock, run record and outputs record. |
 | `--secrets` | string | the context's secrets, else the spec.secrets.file.path of the command's Cluster | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
