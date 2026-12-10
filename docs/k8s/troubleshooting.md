@@ -64,6 +64,7 @@ The lines after the state:
 | `vip: holder` or `vip: standby` | On a control plane of a cluster with a VIP, whether it holds it. |
 | `etcd: <role>, cluster <id>` | On a control plane, `voter` or `learner`, `leader` when it leads, and the etcd cluster's ID. |
 | `retired names: <names>` | On a control plane, the retired names its admission policy refuses. |
+| `source address: ...` | On a control plane, the other etcd members it reaches from an address its certificates lack, as [A control plane never becomes an etcd voter](#a-control-plane-never-becomes-an-etcd-voter) describes. |
 | `bgp: ...` | On a node with BGP, its sessions, as [Announce addresses with BGP](bgp.md) describes. |
 
 When `k8s-agent.service` does not answer, the section is one line,
@@ -145,6 +146,43 @@ A joining control plane names its current step, or its last error, after
 
 [A control plane cannot rejoin etcd](ha-control-plane.md#a-control-plane-cannot-rejoin-etcd) lists
 every state that holds a control plane back, with its fix.
+
+## A control plane never becomes an etcd voter
+
+A joining control plane stays at `etcd member <id> catches up`, or its etcd does not start, and
+the join gives up after ten minutes and tries again. The other members' etcd logs
+`rejected connection on peer endpoint` with the joining node's address as `remote-addr` and an
+error such as `tls: "192.168.1.50" does not match any of DNSNames ["localhost" "cp3"]`. When the
+other side answers that address by another path, as through a router's stateful firewall, the
+joining node's kubelet also logs `TLS handshake timeout` against the API server at the VIP.
+
+The node reaches the other control planes from an address its etcd certificate does not name, such
+as a DHCP lease, a SLAAC address or an IPv6 temporary address, and etcd refuses such a peer. The
+node's status names each peer, the source the kernel picks and the node's address:
+
+```text
+source address: reaches etcd peers from an address its certificates lack, which etcd refuses; see https://k8s.chalkos.dev/how-it-works/networking/#nodes-connect-from-their-node-address
+  PEER  ADDRESS       SOURCE        NODE ADDRESS
+  cp2   192.168.1.12  192.168.1.50  192.168.1.11
+```
+
+The same line on a bootstrapped control plane means that it reaches the joining node from such an
+address. etcd still accepts a source that DNS ties to the node's name, so check the other members'
+etcd logs for the rejection before you treat the line as the cause.
+`chalkctl node diag <node> route-get address=<peer address>` shows the route and its source as
+`prefsrc`. Fix the routes in the node's `Network` documents, as
+[Nodes connect from their node address](../how-it-works/networking.md#nodes-connect-from-their-node-address)
+shows for each setup. BGP sets the source of its routes itself.
+
+A bootstrapped control plane takes the fixed documents with `chalkctl config apply`, and the join
+tries again on its own. The joining node refuses every delivery while its etcd member is a
+learner, because a restart of its agent could leave the learner behind; `chalkctl config apply`
+gives up after two minutes with `the node is joining the cluster's etcd`. Take the joining node out
+of etcd, which removes its learner, then reinstall it with the fixed documents in its config:
+
+```sh
+chalkctl k8s etcd-leave --node cp3
+```
 
 ## kubectl logs and exec fail on a node
 

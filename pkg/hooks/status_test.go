@@ -56,6 +56,22 @@ func TestStatusBlocks(t *testing.T) {
 	if got := StatusBlocks(etcdDown).Blocks; got[len(got)-1] != (display.Block{Line: "etcd: unknown: ask etcd at https://127.0.0.1:2379: deadline exceeded", Problem: true}) {
 		t.Errorf("a control plane whose member does not answer: %+v", got)
 	}
+	wrongSource := healthy
+	wrongSource.WrongSources = []agent.WrongSource{
+		{Peer: "cp2", Address: "fd00::12", Source: "fd00::5054:ff:fe12:3456", NodeAddress: "fd00::11"},
+		{Peer: "cp3", Address: "10.0.0.13", Source: "10.0.0.200"},
+	}
+	wantBlock := display.Block{
+		Line:    "source address: reaches etcd peers from an address its certificates lack, which etcd refuses; see " + agent.SourceAddressDocs,
+		Problem: true,
+		Table: &display.Table{
+			Columns: []string{"PEER", "ADDRESS", "SOURCE", "NODE ADDRESS"},
+			Rows:    [][]string{{"cp2", "fd00::12", "fd00::5054:ff:fe12:3456", "fd00::11"}, {"cp3", "10.0.0.13", "10.0.0.200", "-"}},
+		},
+	}
+	if got := StatusBlocks(wrongSource).Blocks; !reflect.DeepEqual(got[len(got)-1], wantBlock) {
+		t.Errorf("a control plane that reaches its peers from another address: %+v", got[len(got)-1])
+	}
 }
 
 // The status hook answers the agent's status as blocks, and an agent that does not answer as a

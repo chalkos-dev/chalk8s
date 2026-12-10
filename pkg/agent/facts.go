@@ -7,6 +7,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/imageref"
 
 	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd"
 	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
 )
 
@@ -109,20 +110,26 @@ func (a *Agent) Facts(ctx context.Context) (Facts, error) {
 
 // etcdFact asks the node's own etcd member what it is.
 func (k *side) etcdFact(ctx context.Context) (EtcdFact, error) {
+	e, _, err := k.etcdMembers(ctx)
+	return e, err
+}
+
+// etcdMembers asks the node's own etcd member what it is and which members it lists.
+func (k *side) etcdMembers(ctx context.Context) (EtcdFact, []etcd.Member, error) {
 	c, err := k.cluster()
 	if err != nil {
-		return EtcdFact{}, err
+		return EtcdFact{}, nil, err
 	}
 	share, err := k.state.ReadSecrets()
 	if err != nil {
-		return EtcdFact{}, err
+		return EtcdFact{}, nil, err
 	}
 	if m, _, err := k.state.ReadMembership(); err != nil || m == knode.MembershipLeft {
-		return EtcdFact{}, err
+		return EtcdFact{}, nil, err
 	}
 	cli, err := k.dialEtcd(c, share)
 	if err != nil {
-		return EtcdFact{}, err
+		return EtcdFact{}, nil, err
 	}
 	defer cli.Close()
 	ctx, cancel := k.etcdRequest(ctx)
@@ -130,11 +137,11 @@ func (k *side) etcdFact(ctx context.Context) (EtcdFact, error) {
 	local := k.localEtcd(c)
 	st, err := cli.Status(ctx, local)
 	if err != nil {
-		return EtcdFact{}, fmt.Errorf("ask etcd at %s: %w", local, err)
+		return EtcdFact{}, nil, fmt.Errorf("ask etcd at %s: %w", local, err)
 	}
-	own, err := cli.Local(ctx, local)
+	own, members, err := cli.Local(ctx, local)
 	if err != nil {
-		return EtcdFact{}, err
+		return EtcdFact{}, nil, err
 	}
 	return EtcdFact{
 		Member:    true,
@@ -143,5 +150,5 @@ func (k *side) etcdFact(ctx context.Context) (EtcdFact, error) {
 		Leader:    st.Leader == st.Header.MemberId,
 		Healthy:   len(st.Errors) == 0,
 		ClusterID: fmt.Sprintf("%016x", st.Header.ClusterId),
-	}, nil
+	}, members, nil
 }

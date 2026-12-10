@@ -88,7 +88,7 @@ func (k *side) etcdHealthy(ctx context.Context, c k8s.Cluster, share kpki.Secret
 	defer cli.Close()
 	ctx, cancel := k.etcdRequest(ctx)
 	defer cancel()
-	own, err := cli.Local(ctx, k.localEtcd(c))
+	own, _, err := cli.Local(ctx, k.localEtcd(c))
 	if err != nil {
 		return fmt.Errorf("the etcd member is not healthy: %w", err)
 	}

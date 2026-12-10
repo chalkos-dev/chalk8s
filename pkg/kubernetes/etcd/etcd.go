@@ -489,20 +489,21 @@ func (cli *Client) OneCluster(ctx context.Context, endpoints []string) ([]string
 	return answered, nil
 }
 
-// Local returns the member that answers at the endpoint, such as a node's own.
-func (cli *Client) Local(ctx context.Context, endpoint string) (Member, error) {
+// Local returns the member that answers at the endpoint, such as a node's own, and the members it
+// lists.
+func (cli *Client) Local(ctx context.Context, endpoint string) (Member, []Member, error) {
 	st, err := cli.Status(ctx, endpoint)
 	if err != nil {
-		return Member{}, fmt.Errorf("ask etcd at %s for its member: %w", endpoint, err)
+		return Member{}, nil, fmt.Errorf("ask etcd at %s for its member: %w", endpoint, err)
 	}
 	members, err := cli.Members(ctx)
 	if err != nil {
-		return Member{}, err
+		return Member{}, nil, err
 	}
 	for _, m := range members {
 		if m.ID == st.Header.MemberId {
-			return m, nil
+			return m, members, nil
 		}
 	}
-	return Member{}, fmt.Errorf("etcd at %s answers as the member %x, which is not one of its members", endpoint, st.Header.MemberId)
+	return Member{}, nil, fmt.Errorf("etcd at %s answers as the member %x, which is not one of its members", endpoint, st.Header.MemberId)
 }

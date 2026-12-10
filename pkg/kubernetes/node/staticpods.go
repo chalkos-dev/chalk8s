@@ -192,7 +192,7 @@ func (s State) pods(in inputs) (map[string][]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the control plane's certificates: %w", err)
 	}
-	initialCluster, err := s.readInitialCluster()
+	initialCluster, err := s.ReadInitialCluster()
 	if err != nil {
 		return nil, err
 	}

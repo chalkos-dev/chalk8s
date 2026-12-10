@@ -15,6 +15,7 @@ import (
 
 	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/nodeip"
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/vip"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/renewal"
@@ -109,6 +110,8 @@ type Hooks struct {
 	Approve func(ctx context.Context, c k8s.Cluster, cfg *rest.Config)
 	// RestartKubelet restarts the node's kubelet.
 	RestartKubelet func(ctx context.Context) error
+	// RouteSource returns the source address the node connects to an address from.
+	RouteSource func(dst netip.Addr) (netip.Addr, error)
 }
 
 // Timing holds the waits and timeouts of the Kubernetes side. A zero field takes its default
@@ -243,6 +246,9 @@ func newSide(o Options) *side {
 	}
 	if h.Approve == nil {
 		h.Approve = k.approveServing
+	}
+	if h.RouteSource == nil {
+		h.RouteSource = nodeip.RouteSource
 	}
 	return k
 }
