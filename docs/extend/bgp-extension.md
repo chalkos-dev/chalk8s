@@ -279,8 +279,9 @@ spec:
 
 `chalkctl validate -c lab` checks each node's documents against the schemas of the image
 the cluster files name. The files hold two clusters, so each chalkctl command names its cluster
-with `-c`, short for `--cluster`, or takes it from `$CHALKOSCLUSTER`. validate reads the built
-image, so build it first:
+with `-c`, short for `--cluster`, or takes it from a chalkctl
+[context](https://chalkos.dev/operate/contexts/), as `chalkctl client new -c lab` writes one.
+validate reads the built image, so build it first:
 
 ```sh
 nix build .#node-bird-metal -o images/node-bird-metal

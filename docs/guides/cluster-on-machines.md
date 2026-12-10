@@ -177,10 +177,11 @@ yourself a client file with the operator role for the others, such as `chalkctl 
 chalkctl client new --name=alice --role=operator --secrets=cluster.age
 ```
 
-chalkctl writes the client file to `~/.config/chalkos/config` and names the date its certificate
-expires. A command that takes a client file reads it from there when you pass no `--secrets`. The
-commands that install a node, deliver its config, bring the cluster up, write a kubeconfig or
-upgrade take `--secrets=cluster.age`.
+chalkctl writes the client into the chalkctl [context](https://chalkos.dev/operate/contexts/)
+`cluster`, named after the cluster, and names the date its certificate expires. Your first context
+becomes the current one. A command that takes a client file reads it from there when you pass no
+`--secrets`. The commands that install a node, deliver its config, bring the cluster up, write a
+kubeconfig or upgrade take `--secrets=cluster.age`.
 
 ### Choose the addresses
 

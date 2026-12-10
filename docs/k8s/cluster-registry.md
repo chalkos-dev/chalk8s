@@ -128,15 +128,11 @@ registries such as registry.k8s.io serve as such lists.
 
 The registry accepts pushes from a client certificate of the admin role, as `chalkctl client new`
 issues one; an operator's client file reads the registry but does not push. skopeo reads a client
-certificate, its key and the CA that verifies the server from a directory, so split an admin
-client file into those three files:
+certificate, its key and the CA that verifies the server from a directory, and `--certs-dir`
+writes an admin client as those three files:
 
 ```sh
-chalkctl client new --name push --role admin --ttl 8h --out admin.json --secrets lab.age
-mkdir -p registry-certs
-jq -r .certificate admin.json >registry-certs/client.cert
-jq -r .key admin.json >registry-certs/client.key
-jq -r .clusterCA admin.json >registry-certs/ca.crt
+chalkctl client new --name push --role admin --ttl 8h --certs-dir registry-certs --secrets lab.age
 ```
 
 `ca.crt` holds the cluster CAs, which issue the node certificates the endpoints serve. Then push
@@ -182,8 +178,7 @@ the registry holds them below the host's name, as it holds container images. cha
 them and checks each part as a node does. It handles chalkos images alone, so skopeo still copies
 the container images.
 
-The steps reuse the `admin.json` client file and the `endpoints` list of
-[Push the images](#push-the-images).
+The steps reuse the `endpoints` list of [Push the images](#push-the-images).
 
 ### Pull the images outside
 
@@ -203,15 +198,14 @@ The tag goes into the directory's name, so the push below names the image by it 
 
 ### Push them to every endpoint
 
-The registry's certificate chains to the cluster CA, and the registry takes pushes from an admin
-certificate alone. `chalkbuild push` takes the CA from a PEM file and the certificate from the
-client file:
+The registry takes pushes from an admin certificate alone. `chalkbuild push --client-file`
+presents the certificate of a client file and verifies the registry by its cluster CA:
 
 ```sh
-jq -r .clusterCA admin.json >cluster-ca.pem
+chalkctl client new --name push --role admin --ttl 8h --out admin.json --secrets lab.age
 for ref in $os_refs; do
   for endpoint in $endpoints; do
-    chalkbuild push --ca cluster-ca.pem --client-file admin.json \
+    chalkbuild push --client-file admin.json \
       "images/os/${ref%%@*}" "$endpoint:5000/${ref%%@*}"
   done
 done
@@ -297,13 +291,12 @@ own cluster CA, which the registry refuses. Add that CA to `readerCAs`, and the 
 its node and client certificates read. They never push, delete or collect garbage, whatever their
 role. The lab's revocation lists do not cover them.
 
-Get each cluster's CA from a short-lived client file:
+`chalkctl context show --ca` prints the cluster CA of a context's client, here of the contexts
+`lab` and `edge` that `chalkctl client new -c lab` and `-c edge` wrote:
 
 ```sh
-chalkctl client new --cluster lab --name ca --role operator --ttl 1h --out lab-ca.json --secrets lab.age
-chalkctl client new --cluster edge --name ca --role operator --ttl 1h --out edge-ca.json --secrets edge.age
-jq -r .clusterCA lab-ca.json    # the ca of edge's Registry documents
-jq -r .clusterCA edge-ca.json   # an entry of lab's readerCAs
+chalkctl context show lab --ca    # the ca of edge's Registry documents
+chalkctl context show edge --ca   # an entry of lab's readerCAs
 ```
 
 Add the edge CA to the lab's `ClusterRegistry` and apply the lab's config. Each serving node
@@ -346,10 +339,12 @@ nodes pull through the lab's registry with their node certificates.
 A PEM copied by hand follows no rotation. A rotation's refresh phase gives the nodes certificates
 of the new CA, so the other cluster's pulls fail from then until its documents name the new CA:
 
-- When the lab's cluster CA rotates, issue `lab-ca.json` again once `chalkctl rotate` reaches its
-  guard. Its `clusterCA` holds the old and the new CA. Put both into the `ca` of edge's `Registry`
+- When the lab's cluster CA rotates, reissue the client of the context `lab` with
+  `chalkctl client new --context lab` once `chalkctl rotate` reaches its guard. `chalkctl context
+  show lab --ca` then prints the old and the new CA. Put both into the `ca` of edge's `Registry`
   documents and apply edge's config. After the finish, put the new CA alone.
-- When the edge cluster's CA rotates, do the same with `edge-ca.json` and the lab's `readerCAs`.
+- When the edge cluster's CA rotates, do the same with the context `edge` and the lab's
+  `readerCAs`.
 
 Hold off upgrades of the edge nodes between a rotation's refresh phase and that delivery.
 

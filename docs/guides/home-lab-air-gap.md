@@ -97,15 +97,11 @@ EOF
 ```
 
 The registry accepts pushes only from a client certificate of the admin role. Issue an admin
-client file for eight hours, split it into the three files skopeo reads, and push every image to
-each control plane:
+certificate for eight hours into `registry-certs`, as the three files skopeo reads, and push every
+image to each control plane:
 
 ```sh
-chalkctl client new -c lab --name push --role admin --ttl 8h --out admin.json
-mkdir -p registry-certs
-jq -r .certificate admin.json >registry-certs/client.cert
-jq -r .key admin.json >registry-certs/client.key
-jq -r .clusterCA admin.json >registry-certs/ca.crt
+chalkctl client new -c lab --name push --role admin --ttl 8h --certs-dir registry-certs
 for ref in $refs; do
   for node in node1 node2 node3; do
     skopeo copy --policy policy.json --all --preserve-digests --dest-cert-dir registry-certs \
@@ -114,8 +110,8 @@ for ref in $refs; do
 done
 ```
 
-The example's `.gitignore` keeps `admin.json` and `registry-certs/` out of git. Check that every
-control plane holds every image:
+The example's `.gitignore` keeps `registry-certs/` out of git. Check that every control plane
+holds every image:
 
 ```sh
 chalkctl k8s registry-list -c lab

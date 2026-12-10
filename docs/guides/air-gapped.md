@@ -142,13 +142,13 @@ chalkbuild pull --layout ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>@sh
 ```
 
 Carry `oci/node-metal` across. Inside the air gap, push it to every control plane with
-[`chalkbuild push`](https://chalkos.dev/reference/cli/chalkbuild_push/), with the cluster CA and the
-admin client file of [Push the images](#push-the-images):
+[`chalkbuild push`](https://chalkos.dev/reference/cli/chalkbuild_push/) and an admin client file,
+whose cluster CA verifies the registry:
 
 ```sh
-jq -r .clusterCA admin.json >cluster-ca.pem
+chalkctl client new --name push --role admin --ttl 8h --out admin.json --secrets cluster.age
 for endpoint in 192.168.1.11 192.168.1.12 192.168.1.13; do
-  chalkbuild push --ca cluster-ca.pem --client-file admin.json oci/node-metal \
+  chalkbuild push --client-file admin.json oci/node-metal \
     "$endpoint:5000/ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>"
 done
 ```
@@ -225,18 +225,17 @@ the control plane's images are not in the registry.
 ## Push the images
 
 Push every image you carried in to every control plane, as
-[Push the images](../k8s/cluster-registry.md#push-the-images) describes. Issue the admin client
-file from `cluster.age`, read the references from the file you carried, and push to the three
-control planes:
+[Push the images](../k8s/cluster-registry.md#push-the-images) describes. Issue an admin
+certificate from `cluster.age` into the directory skopeo reads, read the references from the file
+you carried, and push to the three control planes:
 
 ```sh
-chalkctl client new --name push --role admin --ttl 8h --out admin.json --secrets cluster.age
+chalkctl client new --name push --role admin --ttl 8h --certs-dir registry-certs --secrets cluster.age
 refs=$(cat images/containers/refs)
 endpoints="192.168.1.11 192.168.1.12 192.168.1.13"
 ```
 
-Then split the client file and run the push loop of that section. Check that every endpoint holds
-every image:
+Then run the push loop of that section. Check that every endpoint holds every image:
 
 ```sh
 chalkctl k8s registry-list --cluster cluster
