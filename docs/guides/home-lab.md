@@ -77,9 +77,15 @@ A node's own address is a /128 on its dummy interface `node0`. FRR, the BGP spea
 image, announces it to the router over a session on each port, and the control plane that holds
 the API's VIP announces the VIP the same way. The router then has two equal paths to each address.
 When a cable or port fails, BFD ends that port's session within about a second, and the router
-forwards over the other port. The nodes take their default gateway from the advertisements, so
-they reach the workstation and the internet before BGP comes up. Traffic between the nodes'
-routed addresses passes through the router, so the cluster depends on the router.
+forwards over the other port. The router sends each node a default route over the same
+sessions, which FRR installs with the node's own address as its source: a node reaches the other
+nodes, the API's VIP and the internet from the address its certificates name, which etcd checks
+of its peers. Traffic between the nodes passes through the router, so the cluster depends on the
+router. That holds for the ports' fabric addresses too: the router advertises the fabric's prefix
+off-link, with a route to it through itself, so a node answers another through the router. The
+router's firewall tracks connections, and drops one whose answers bypass it. The advertisements
+also route the tunnel's prefix through the router, so the workstation reaches a node's port
+before BGP comes up.
 
 ## Before you begin
 
@@ -441,8 +447,9 @@ the node takes only once installed, so pass the installer's with `--address`.
 ### Check the node's file
 
 `bgp/fabric.yaml`, which every node gets, configures the ports `fabric-a` and `fabric-b`: a
-`Network` document for each, which takes the default gateway and the resolver from the router's
-advertisements, and a `BGPPeer` for each, a session to one of the router's two addresses.
+`Network` document for each, which takes the resolver and the routes to the fabric and the tunnel
+from the router's advertisements, and a `BGPPeer` for each, a session to one of the router's two
+addresses, which takes the default route.
 `nodes/node1.yaml` holds everything that differs between the nodes:
 
 ```yaml title="nodes/node1.yaml"

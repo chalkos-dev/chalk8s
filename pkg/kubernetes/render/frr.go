@@ -103,7 +103,7 @@ func (s bgpSession) carries(family string) bool {
 
 // extendedNextHop tells whether the session to an IPv6 address carries IPv4 routes with IPv6 next
 // hops, which FRR negotiates on an unnumbered session by itself. It does so on a session bound to
-// an interface alone, on whose link FRR's router advertisements offer no default router.
+// an interface alone.
 func (s bgpSession) extendedNextHop() bool {
 	return s.address.Is6() && len(s.spec.Interfaces) == 1
 }
@@ -182,8 +182,10 @@ func kubernetesFRRConfig(node string, speakers []bgpDocument[bgpSpeaker], peers 
 		return "", err
 	}
 	sessions := make([]bgpSession, 0, len(peers))
-	// links are the interfaces the sessions run on, unnumbered or bound.
+	// links are the interfaces the sessions run on, unnumbered or bound; unnumbered tells whether
+	// a session is unnumbered.
 	var links []string
+	unnumbered := false
 	for _, p := range peers {
 		session, err := bgpSessionOf(p)
 		if err != nil {
@@ -191,6 +193,7 @@ func kubernetesFRRConfig(node string, speakers []bgpDocument[bgpSpeaker], peers 
 		}
 		sessions = append(sessions, session)
 		links = append(links, session.spec.Interfaces...)
+		unnumbered = unnumbered || !session.address.IsValid()
 	}
 	b.WriteString(bgpLists)
 	for i, iface := range s.Export.Interfaces {
@@ -200,16 +203,35 @@ func kubernetesFRRConfig(node string, speakers []bgpDocument[bgpSpeaker], peers 
 		fmt.Fprintf(&b, "route-map export permit %d\n match interface %s\nexit\n", 10*(i+1), iface)
 	}
 	b.WriteString(bgpImports)
-	// FRR sends router advertisements on the links of unnumbered sessions, which find the
-	// neighbour by them, and of extended next hops; a lifetime of 0 keeps any host on the link
-	// from taking the node as its default router.
-	if links = slices.Compact(slices.Sorted(slices.Values(links))); len(links) > 0 {
+	// The routes BGP installs take the Node's address of their family as their source, so that
+	// the node reaches other nodes and the API's VIP from the address its certificates and the
+	// kubelet name, and the answers come back to it. Without, the kernel takes the address of the
+	// route's interface, which etcd refuses for a peer. The address is the node's own, such as
+	// one on node0, which it holds before FRR starts.
+	for _, src := range bgpSources(nodes) {
+		family, ip := "ipv6", "ipv6"
+		if src.Is4() {
+			family, ip = "ipv4", "ip"
+		}
+		fmt.Fprintf(&b, "route-map source-%s permit 10\n set src %s\nexit\n%s protocol bgp route-map source-%s\n!\n", family, src, ip, family)
+	}
+	// bgpd turns router advertisements on for the links of unnumbered sessions, which find the
+	// neighbour by them, and of extended next hops, which need none. They carry the prefixes of
+	// the link's addresses as on-link, against a router that advertises them off-link so that
+	// the hosts' traffic goes through it both ways. Without unnumbered sessions, no bgp
+	// ipv6-auto-ra, ahead of the neighbours that turn them on, keeps the node from sending any;
+	// with one, a lifetime of 0 keeps the hosts on the links from taking the node as their
+	// default router.
+	if links = slices.Compact(slices.Sorted(slices.Values(links))); unnumbered {
 		for _, iface := range links {
 			fmt.Fprintf(&b, "interface %s\n ipv6 nd ra-lifetime 0\nexit\n", iface)
 		}
 		b.WriteString("!\n")
 	}
 	fmt.Fprintf(&b, "router bgp %d\n bgp router-id %s\n no bgp default ipv4-unicast\n", s.ASN, routerID)
+	if !unnumbered {
+		b.WriteString(" no bgp ipv6-auto-ra\n")
+	}
 	for _, p := range sessions {
 		g := p.group
 		fmt.Fprintf(&b, " neighbor %s peer-group\n neighbor %s remote-as %d\n", g, g, p.spec.ASN)
@@ -275,6 +297,31 @@ func bgpRouterID(s bgpSpeaker, nodes []bgpDocument[bgpNode]) (netip.Addr, error)
 		}
 	}
 	return netip.Addr{}, bgpInternalf("the BGPSpeaker gives no routerID, and the Node no IPv4 address")
+}
+
+// bgpSources are the Node's first address of each family, IPv4 first: the sources of the
+// routes BGP installs.
+func bgpSources(nodes []bgpDocument[bgpNode]) []netip.Addr {
+	var v4, v6 netip.Addr
+	for _, n := range nodes {
+		for _, text := range n.Spec.NodeIP.Addresses {
+			a, err := netip.ParseAddr(text)
+			switch {
+			case err != nil:
+			case a.Is4() && !v4.IsValid():
+				v4 = a
+			case a.Is6() && !v6.IsValid():
+				v6 = a
+			}
+		}
+	}
+	var out []netip.Addr
+	for _, a := range []netip.Addr{v4, v6} {
+		if a.IsValid() {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // bgpSessionOf takes a BGPPeer, guarding what frr.conf writes of it unquoted: its name in the

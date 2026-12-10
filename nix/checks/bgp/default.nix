@@ -1,8 +1,8 @@
 # The VM check bgp: a numbered BGP session over networkd's SLAAC state, a noprefixroute address
 # and a subnet route of protocol ra, which zebra sees as a kernel route rather than a connected
 # one. The config chalkos-k8s render frr renders, with disable-connected-check, establishes the
-# session, installs the peer's default route, announces the node's address and withdraws the
-# route when the link goes down. In one VM of 1 GiB, the node's FRR runs in the host's network
+# session, installs the peer's default route with the node's address as its source, announces the
+# node's address, sends no router advertisements and withdraws the route when the link goes down. In one VM of 1 GiB, the node's FRR runs in the host's network
 # namespace and the router's in a namespace of its own, each with zebra and bgpd alone.
 {
   pkgs,
@@ -23,6 +23,7 @@ let
     builtins.toJSON {
       node.name = "node";
       documents = {
+        Node = [ (doc "Node" "default" { nodeIP.addresses = [ "fdc8:a1b2:c3d4:ff::11" ]; }) ];
         BGPSpeaker = [
           (doc "BGPSpeaker" "bgp" {
             asn = 65001;
@@ -123,27 +124,44 @@ let
 
       # Each namespace has its own zebra and bgpd, with sockets and logs of its own.
       daemons=${frr}/libexec/frr
-      "$daemons/zebra" -u root -g root -f /dev/null -i /run/node/zebra.pid -z /run/node/zserv.api \
+      # The node's mgmtd holds zebra's part of the config, such as the source of the routes BGP
+      # installs, and hands it to zebra, as on a node. Its sockets lie in the path space node, so
+      # the router's zebra does not take its config.
+      cp ${rendered}/frr.conf /run/node/frr.conf
+      mkdir -p /run/frr/node /var/lib/frr/node
+      "$daemons/mgmtd" -N node -u root -g root -i /run/node/mgmtd.pid \
+        --vty_socket /run/node --log stdout >/run/node/mgmtd.log 2>&1 &
+      retry 100 "the node's mgmtd did not start" test -S /run/node/mgmtd.vty
+      node_vtysh -b -d mgmtd
+      "$daemons/zebra" -N node -u root -g root -f /dev/null -i /run/node/zebra.pid -z /run/node/zserv.api \
         --vty_socket /run/node --log stdout >/run/node/zebra.log 2>&1 &
       on_router "$daemons/zebra" -u root -g root -f /dev/null -i /run/router/zebra.pid -z /run/router/zserv.api \
         --vty_socket /run/router --log stdout >/run/router/zebra.log 2>&1 &
       retry 100 "the node's zebra did not start" test -S /run/node/zserv.api
       retry 100 "the router's zebra did not start" test -S /run/router/zserv.api
       start_node() {
-        "$daemons/bgpd" -u root -g root -f /run/node/frr.conf -i /run/node/bgpd.pid -z /run/node/zserv.api \
+        "$daemons/bgpd" -N node -u root -g root -f /run/node/frr.conf -i /run/node/bgpd.pid -z /run/node/zserv.api \
           --vty_socket /run/node --log stdout >>/run/node/bgpd.log 2>&1 &
       }
       on_router "$daemons/bgpd" -u root -g root -f ${routerConfig} -i /run/router/bgpd.pid -z /run/router/zserv.api \
         --vty_socket /run/router --log stdout >/run/router/bgpd.log 2>&1 &
 
-      cp ${rendered}/frr.conf /run/node/frr.conf
       start_node
       established() { node_vtysh -c 'show bgp neighbors fdc8:a1b2:c3d4:1::2' | grep -q 'BGP state = Established'; }
       default_route() { ip -j -6 route show default | jq -e 'any(.[]; .protocol == "bgp")' >/dev/null; }
       announced() { on_router ip -j -6 route show fdc8:a1b2:c3d4:ff::11/128 | jq -e 'any(.[]; .protocol == "bgp")' >/dev/null; }
       retry 300 "the rendered config did not establish BGP over the RA route" established
       retry 100 "BGP did not install the default route" default_route
+      # The route takes the node's address as its source, so the node reaches the others from it.
+      ip -j -6 route show default proto bgp | jq -e 'any(.[]; .prefsrc == "fdc8:a1b2:c3d4:ff::11")' >/dev/null ||
+        fail "BGP's default route does not take the node's address as its source"
       retry 100 "the router did not learn the node's address" announced
+      # The node sends no router advertisements on enp3s0: the session needs none, and they would
+      # advertise the link's prefix on-link against the router's.
+      ras=$(node_vtysh -c 'show ipv6 nd ra-interfaces')
+      if grep -qw enp3s0 <<<"$ras"; then
+        fail "the node sends router advertisements on enp3s0"
+      fi
 
       ip link set enp3s0 down
       withdrawn() { ! default_route; }

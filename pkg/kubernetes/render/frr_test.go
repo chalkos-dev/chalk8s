@@ -163,10 +163,12 @@ end
 }
 
 // An IPv4 peer carries IPv4 alone; an IPv6 peer bound to an interface carries both with extended
-// next hops and keeps the interface's router advertisements from offering a default router; an
+// next hops, and without unnumbered sessions bgpd sends no router advertisements, which would
+// advertise the interface's prefixes on-link; an
 // IPv6 peer without an interface, a second switch on eth0's subnet, carries IPv6 alone, without
 // extended next hops; a password is a placeholder; a speaker without a router ID takes the Node's
-// first IPv4 address.
+// first IPv4 address; the routes BGP installs take the Node's address of their family as their
+// source.
 func TestKubernetesFRRAddresses(t *testing.T) {
 	got := renderedFile(t, []string{"frr"}, kubernetesInput(t, map[string]any{
 		"Node":       []any{doc("default", map[string]any{"nodeIP": map[string]any{"addresses": []string{"2001:db8::11", "192.0.2.11"}}})},
@@ -178,8 +180,7 @@ func TestKubernetesFRRAddresses(t *testing.T) {
 		},
 	}), "frr.conf")
 	for _, want := range []string{
-		"exit\n!\ninterface eth0\n ipv6 nd ra-lifetime 0\nexit\n!\nrouter bgp 65001\n",
-		" bgp router-id 192.0.2.11\n",
+		"\nrouter bgp 65001\n bgp router-id 192.0.2.11\n no bgp default ipv4-unicast\n no bgp ipv6-auto-ra\n neighbor peer-tor-b peer-group\n",
 		" neighbor peer-tor-v4 remote-as 65000\n neighbor peer-tor-v4 disable-connected-check\n neighbor peer-tor-v4 timers connect 10\n neighbor 192.0.2.1 peer-group peer-tor-v4\n",
 		" neighbor peer-tor-v6 password @secret_bgp.password@\n neighbor peer-tor-v6 bfd\n neighbor peer-tor-v6 disable-connected-check\n neighbor peer-tor-v6 timers connect 10\n neighbor peer-tor-v6 capability extended-nexthop\n neighbor 2001:db8::1 peer-group peer-tor-v6\n neighbor 2001:db8::1 interface eth0\n",
 		" neighbor peer-tor-b disable-connected-check\n neighbor peer-tor-b timers connect 10\n neighbor 2001:db8::2 peer-group peer-tor-b\n",
@@ -192,6 +193,13 @@ func TestKubernetesFRRAddresses(t *testing.T) {
 			t.Errorf("frr.conf lacks:\n%s\nin:\n%s", want, got)
 		}
 	}
+	if want := "route-map import-none deny 10\nexit\n!\nroute-map source-ipv4 permit 10\n set src 192.0.2.11\nexit\nip protocol bgp route-map source-ipv4\n!\n" +
+		"route-map source-ipv6 permit 10\n set src 2001:db8::11\nexit\nipv6 protocol bgp route-map source-ipv6\n!\nrouter bgp"; !strings.Contains(got, want) {
+		t.Errorf("frr.conf lacks the Node's addresses as the sources of BGP's routes:\n%s\nin:\n%s", want, got)
+	}
+	if strings.Contains(got, "\ninterface ") {
+		t.Errorf("frr.conf configures router advertisements without unnumbered sessions:\n%s", got)
+	}
 	ipv4, ipv6, _ := strings.Cut(got, " address-family ipv6")
 	if strings.Contains(got, "peer-tor-v4 capability") || strings.Contains(ipv6, "peer-tor-v4") {
 		t.Errorf("the IPv4 peer has extended next hops or IPv6 routes:\n%s", got)
@@ -201,7 +209,8 @@ func TestKubernetesFRRAddresses(t *testing.T) {
 	}
 }
 
-// An interface that sessions of several peers run on takes one interface block.
+// An interface that sessions of several peers run on takes one interface block; with an
+// unnumbered session, bgpd sends router advertisements, on the bound sessions' links too.
 func TestKubernetesFRRInterfacesOnce(t *testing.T) {
 	got := renderedFile(t, []string{"frr"}, kubernetesInput(t, map[string]any{
 		"BGPSpeaker": speaker(map[string]any{"asn": 65001, "routerID": "0.0.0.11", "export": map[string]any{"interfaces": []string{"node0"}}}),
@@ -211,7 +220,7 @@ func TestKubernetesFRRInterfacesOnce(t *testing.T) {
 			doc("c", map[string]any{"asn": 65000, "address": nil, "interfaces": []string{"eth1", "eth0"}, "password": nil, "bfd": true, "import": "default"}),
 		},
 	}), "frr.conf")
-	if want := "!\ninterface eth0\n ipv6 nd ra-lifetime 0\nexit\ninterface eth1\n ipv6 nd ra-lifetime 0\nexit\n!\nrouter bgp"; !strings.Contains(got, want) || strings.Count(got, "\ninterface eth1\n") != 1 {
+	if want := "!\ninterface eth0\n ipv6 nd ra-lifetime 0\nexit\ninterface eth1\n ipv6 nd ra-lifetime 0\nexit\n!\nrouter bgp"; !strings.Contains(got, want) || strings.Count(got, "\ninterface eth1\n") != 1 || strings.Contains(got, "ipv6-auto-ra") {
 		t.Errorf("frr.conf lacks:\n%s\nonce in:\n%s", want, got)
 	}
 }

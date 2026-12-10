@@ -164,7 +164,7 @@ in
           across = "list";
           hint = "list each interface once";
         };
-        description = "Interfaces of the sessions, each named by a Network document's [Match] Name=. Without `address`, an unnumbered session on each, to the neighbour's IPv6 link-local address, which carries IPv4 and IPv6 routes; with `address`, the one interface its session is bound to. FRR sends router advertisements on these interfaces, which find the neighbour of an unnumbered session, with a router lifetime of 0, so no host on the link takes the node as its default router.";
+        description = "Interfaces of the sessions, each named by a Network document's [Match] Name=. Without `address`, an unnumbered session on each, to the neighbour's IPv6 link-local address, which carries IPv4 and IPv6 routes; with `address`, the one interface its session is bound to. While the node has an unnumbered session, FRR sends router advertisements on these interfaces, which find the neighbour of an unnumbered session, with a router lifetime of 0, so no host on the link takes the node as its default router; without one, it sends none.";
         rules = [
           (configured {
             what = "FRR runs sessions on interfaces the node configures";
