@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.12.3...v0.13.0) (2026-12-10)
+
+
+### Features
+
+* **status:** warn when a control plane reaches its peers from another address ([#74](https://github.com/chalkos-dev/chalkos-k8s/issues/74)) ([1c3a2a9](https://github.com/chalkos-dev/chalkos-k8s/commit/1c3a2a930f0bb30ef98c424a146eca0558f61c7a))
+
 ## [0.12.3](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.12.2...v0.12.3) (2026-12-10)
 
 
