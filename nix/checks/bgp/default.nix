@@ -1,8 +1,8 @@
 # The VM check bgp: a numbered BGP session over networkd's SLAAC state, a noprefixroute address
 # and a subnet route of protocol ra, which zebra sees as a kernel route rather than a connected
 # one. The config chalkos-k8s render frr renders, with disable-connected-check, establishes the
-# session, installs the peer's default route, announces the node's address and withdraws the
-# route when the link goes down. In one VM of 1 GiB, the node's FRR runs in the host's network
+# session, installs the peer's default route, announces the node's address, sends no router
+# advertisements and withdraws the route when the link goes down. In one VM of 1 GiB, the node's FRR runs in the host's network
 # namespace and the router's in a namespace of its own, each with zebra and bgpd alone.
 {
   pkgs,
@@ -144,6 +144,11 @@ let
       retry 300 "the rendered config did not establish BGP over the RA route" established
       retry 100 "BGP did not install the default route" default_route
       retry 100 "the router did not learn the node's address" announced
+      # The node sends no router advertisements on enp3s0: the session needs none, and they would
+      # advertise the link's prefix on-link against the router's.
+      if node_vtysh -c 'show ipv6 nd ra-interfaces' | grep -qw enp3s0; then
+        fail "the node sends router advertisements on enp3s0"
+      fi
 
       ip link set enp3s0 down
       withdrawn() { ! default_route; }

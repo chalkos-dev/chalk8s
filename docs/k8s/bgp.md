@@ -406,8 +406,10 @@ of FRR.
 - To carry IPv4 routes over a session to an IPv6 address, name the peer's interface. A session to
   an IPv6 address alone carries IPv6.
 - FRR runs one session per neighbour address, and one unnumbered session per interface.
-- On the interfaces of unnumbered and bound sessions, FRR's router advertisements carry a router
-  lifetime of 0, so no host on the link takes the node as its default router.
+- A node with an unnumbered session sends router advertisements on the interfaces of its
+  unnumbered and bound sessions, with a router lifetime of 0, so no host on the link takes the node
+  as its default router. They also advertise the prefixes of the interfaces' addresses as on-link.
+  A node without unnumbered sessions sends no router advertisements.
 - The node's firewall does not accept BGP's TCP port 179, so the node opens every session and
   the neighbour accepts it. A neighbour that only opens sessions itself never reaches the node.
 - `BGPPeer` exists in `router.chalkos.dev` too, with other fields. An image carries one flavor, so
