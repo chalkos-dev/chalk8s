@@ -152,8 +152,9 @@ every state that holds a control plane back, with its fix.
 A joining control plane stays at `etcd member <id> catches up`, or its etcd does not start, and
 the join gives up after ten minutes and tries again. The other members' etcd logs
 `rejected connection on peer endpoint` with the joining node's address as `remote-addr` and an
-error such as `tls: "192.168.1.50" does not match any of DNSNames ["localhost" "cp3"]`, and
-kubelets that talk to the joining node's API server log `TLS handshake timeout`.
+error such as `tls: "192.168.1.50" does not match any of DNSNames ["localhost" "cp3"]`. When the
+other side answers that address by another path, as through a router's stateful firewall, the
+joining node's kubelet also logs `TLS handshake timeout` against the API server at the VIP.
 
 The node reaches the other control planes from an address its etcd certificate does not name, such
 as a DHCP lease, a SLAAC address or an IPv6 temporary address, and etcd refuses such a peer. The

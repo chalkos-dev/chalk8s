@@ -150,8 +150,11 @@ resolves to the address. A DNS server that registers the host names of DHCP clie
 routers do, can make the node's name resolve to its lease.
 
 etcd is the component that checks. The API server and the kubelet do not look at the source
-address, but they fail with it: a joining control plane's API server waits for its etcd member,
-so the kubelet's requests to that API server time out.
+address, but a wrong one can still break their connections. When the node sends from an address
+that the other side answers by another path, as through a router whose stateful firewall sees
+only one direction, the node's kubelet times out on its TLS handshakes with the API server at the
+VIP, which a bootstrapped control plane serves. A joining control plane runs no API server of its
+own until its etcd member is a voter.
 
 With BGP, the node needs nothing more. The routes FRR installs take the `Node`'s address of their
 family as their source, as [Announce addresses with BGP](../k8s/bgp.md) describes. On an L2
