@@ -53,6 +53,7 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/render"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/units"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/vxlan"
+	"github.com/chalkos-dev/chalkos/pkg/refusals"
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
@@ -74,8 +75,27 @@ const usage = `usage:
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
+		printRefusal(err)
 		fmt.Fprintln(os.Stderr, "chalkos-k8s:", err)
 		os.Exit(1)
+	}
+}
+
+// printRefusal prints a renderer's refusal on standard output in the format of refusals, so chalkd
+// reports what the renderer refuses rather than that it failed. The message quotes values of the
+// documents, which hold no secret's value.
+func printRefusal(err error) {
+	r, ok := errors.AsType[*refusals.Error](err)
+	if !ok {
+		return
+	}
+	x := r.Refusal
+	x.Message = refusals.Printable(x.Message)
+	if x.Check() != nil {
+		return
+	}
+	if data, err := refusals.Encode([]refusals.Refusal{x}); err == nil {
+		_, _ = os.Stdout.Write(data)
 	}
 }
 
