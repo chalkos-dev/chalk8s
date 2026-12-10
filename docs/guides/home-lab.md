@@ -166,14 +166,34 @@ chalkctl gen secrets -c edge \
   --recipient "$(cat ~/.ssh/id_ed25519.pub)" --recipient <backup-key>
 chalkctl gen secrets -c lab \
   --recipient "$(cat ~/.ssh/id_ed25519.pub)" --recipient <backup-key>
-chalkctl client new -c edge --name=alice --role=operator --out ~/.config/chalkos/edge.json
+chalkctl client new -c edge --name=alice --role=operator
 chalkctl client new -c lab --name=alice --role=operator
 ```
 
 `gen secrets` writes `edge.age` and `lab.age` and their public halves, which the `Cluster`
-documents of `chalkos.yaml` name, so the commands of this tutorial do not name them. The lab's
-client file goes to `~/.config/chalkos/config`, where chalkctl reads it by default. The router's
-commands that take a client file name the edge's with `--config`.
+documents of `chalkos.yaml` name, so the commands of this tutorial do not name them. `client new`
+writes each client into a chalkctl [context](https://chalkos.dev/operate/contexts/) named after
+its cluster, `edge` and `lab`. Both contexts name this directory's `chalkos.yaml`, and a command
+with `-c edge` or `-c lab` takes the client of that cluster's context.
+
+#### Switch between edge and lab
+
+The first context, `edge`, is the current one. `chalkctl context use lab` makes `lab` current, so
+the lab's commands run without `-c`, and `--context edge` runs one command on the router:
+
+```sh
+chalkctl context use lab
+chalkctl status node1
+chalkctl status router --context edge
+```
+
+To see the current context in your prompt, add this to `~/.bashrc` or `~/.zshrc`; zsh also needs
+`setopt PROMPT_SUBST`:
+
+```sh
+chalkos_ps1() { local c; c=$(chalkctl context current 2>/dev/null) && [ -n "$c" ] && printf '[%s] ' "$c"; }
+PS1='$(chalkos_ps1)'"$PS1"
+```
 
 ### Choose your own prefix
 
@@ -338,11 +358,11 @@ starts: its boot manager lists the stick.
 
 ### Check the router
 
-`chalkctl status` reaches the router at its address in the cluster files, with the edge's client
-file:
+`chalkctl status` reaches the router at its address in the cluster files, with the client of the
+context `edge`:
 
 ```sh
-chalkctl status router -c edge --config ~/.config/chalkos/edge.json
+chalkctl status router --context edge
 ```
 
 Its router section lists the NAT64 `nat64` with its sessions and bindings. The `addresses`
@@ -350,7 +370,7 @@ diagnostic shows the renamed ports, `wan` with its lease and `fabric` with `fdc8
 and `::2`, and `wg0` with `fdc8:a1b2:c3d4:f0::1`:
 
 ```sh
-chalkctl node diag router -c edge --config ~/.config/chalkos/edge.json addresses \
+chalkctl node diag router --context edge addresses \
   | jq -r "$ports"
 ```
 
@@ -513,7 +533,7 @@ two routes on each session, its own address and the VIP, and the other nodes one
 kernel holds each route with two next hops, one per port:
 
 ```sh
-chalkctl router routes -c edge --config ~/.config/chalkos/edge.json --node router \
+chalkctl router routes --context edge --node router \
   --prefix fdc8:a1b2:c3d4:ff::/64 --protocol bgp
 ```
 
@@ -583,12 +603,9 @@ nix flake update chalkos-k8s
 nix develop
 nix build .#router-metal -o images/router-metal
 nix build .#node-metal -o images/node-metal
-chalkctl upgrade -c lab --secrets=lab.age
-chalkctl upgrade router -c edge --secrets=edge.age
+chalkctl upgrade -c lab
+chalkctl upgrade router --context edge
 ```
-
-The upgrades name the secrets file, because `chalkctl upgrade` otherwise takes the lab's operator
-client file, which the edge refuses.
 
 `./vm.sh shutdown <vm>` shuts a VM down, and `./vm.sh start <vm>` starts it again; start the router
 first. `./vm.sh cleanup` deletes the VMs with their disks, firmware variables and TPMs, and both
@@ -623,7 +640,7 @@ These steps change:
   own:
 
     ```sh
-    chalkctl node diag router -c edge --config ~/.config/chalkos/edge.json neighbours \
+    chalkctl node diag router --context edge neighbours \
       | jq -r '.[] | select(.dev == "fabric" and (.dst | startswith("fe80::")))
           | [.lladdr, (.dst | ltrimstr("fe80::") | split(":") | [range(4 - length) | "0"] + .
             | "fdc8:a1b2:c3d4:1:" + join(":"))] | @tsv'
@@ -669,7 +686,7 @@ reach the node at its own address. Reach it at a port's address of the fabric, s
 The router's home lab guide covers both:
 [a name that does not resolve](https://router.chalkos.dev/guides/home-lab/#a-name-does-not-resolve-or-a-connection-to-the-internet-fails)
 and [a tunnel without a handshake](https://router.chalkos.dev/guides/home-lab/#the-tunnel-has-no-handshake).
-Run its diagnostics with `-c edge --config ~/.config/chalkos/edge.json`.
+Run its diagnostics with `--context edge`.
 
 ### The bring-up waits for a node
 

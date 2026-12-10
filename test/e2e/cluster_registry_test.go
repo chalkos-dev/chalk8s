@@ -88,33 +88,25 @@ func (c *kubernetesCluster) registry(t *testing.T) {
 }
 
 // pushToClusterRegistry pushes the busybox layout CHALKLAB_K8S_IMAGES lists to cp1's cluster
-// registry as clusterRegistryImage, with the certificate of a new admin client file, and returns
-// its digest. It verifies cp1's node certificate by the client file's cluster CA, for the endpoint
+// registry as clusterRegistryImage, with the certificate of a new admin client, and returns its
+// digest. It verifies cp1's node certificate by the client's cluster CA, for the endpoint
 // 192.168.100.11, which it reaches through the forwarded port.
 func (c *kubernetesCluster) pushToClusterRegistry(t *testing.T) string {
 	t.Helper()
-	file := filepath.Join(t.TempDir(), "admin.json")
-	if out, err := labtest.Chalkctl(t, "client", "new", "--name", "e2e-registry", "--role", "admin", "--out", file, "--secrets", os.Getenv("CHALKLAB_SECRETS")); err != nil {
+	dir := filepath.Join(t.TempDir(), "certs")
+	if out, err := labtest.Chalkctl(t, "client", "new", "--name", "e2e-registry", "--role", "admin", "--certs-dir", dir, "--secrets", os.Getenv("CHALKLAB_SECRETS")); err != nil {
 		t.Fatalf("client new: %v\n%s", err, out)
 	}
-	data, err := os.ReadFile(file)
+	pair, err := tls.LoadX509KeyPair(filepath.Join(dir, "client.cert"), filepath.Join(dir, "client.key"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var client struct {
-		Certificate string `json:"certificate"`
-		Key         string `json:"key"`
-		ClusterCA   string `json:"clusterCA"`
-	}
-	if err := json.Unmarshal(data, &client); err != nil {
-		t.Fatal(err)
-	}
-	pair, err := tls.X509KeyPair([]byte(client.Certificate), []byte(client.Key))
+	ca, err := os.ReadFile(filepath.Join(dir, "ca.crt"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	roots := x509.NewCertPool()
-	roots.AppendCertsFromPEM([]byte(client.ClusterCA))
+	roots.AppendCertsFromPEM(ca)
 	transport := &http.Transport{TLSClientConfig: &tls.Config{Certificates: []tls.Certificate{pair}, RootCAs: roots, ServerName: "192.168.100.11"}}
 
 	index, err := layout.ImageIndexFromPath(busyboxLayout(t))

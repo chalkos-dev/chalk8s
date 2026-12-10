@@ -47,7 +47,7 @@ func TestKubernetesBGP(t *testing.T) {
 	// chalkctl runs a command on the node of cluster with the cluster's client file.
 	chalkctl := func(cluster string, args ...string) (string, error) {
 		client := filepath.Join(l.State, "chalkctl-"+cluster+".json")
-		return labtest.Chalkctl(t, append(args, "--file", state, "--cluster", cluster, "--config", client)...)
+		return labtest.Chalkctl(t, append(args, "--file", state, "--cluster", cluster, "--client", client)...)
 	}
 	nodes := map[string]struct {
 		cluster string

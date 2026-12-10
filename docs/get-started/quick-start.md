@@ -202,23 +202,22 @@ installing w1 in place
 w1 is installed and reboots
 chalkctl recovery-key w1 prints the key that unlocks it when its TPM fails
 
-the lab lab runs cp1, w1; next:
-  export CHALKOSCONFIG=/home/alice/.local/state/chalklab/lab/chalkctl.json
-  export CHALKOSFILE=/home/alice/.local/state/chalklab/lab/chalkos.yaml
-  chalkctl status cp1
-  chalklab status
-  chalklab destroy
+the lab lab runs cp1, w1
+context lab is now current, but ./chalkos.yaml beats it in this directory; try chalkctl status --context lab
+chalklab status shows the lab, and chalklab destroy removes it with its contexts.
 The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a
 copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
-  chalkctl upgrade --image <signed dir>
+  chalkctl upgrade --image <signed dir> --context lab
 ```
 
 The output follows the life of a node:
 
 1. chalklab creates Secure Boot keys for this lab, enrols them in the firmware of the virtual
    machines and signs a copy of the image for each node with them. It writes an admin client file,
-   `chalkctl.json`, and the lab's cluster files, `chalkos.yaml` in the lab's state.
+   `chalkctl.json`, and the lab's cluster files, `chalkos.yaml` in the lab's state. It registers
+   the chalkctl [context](https://chalkos.dev/operate/contexts/) `lab`, which names both, and makes
+   it the current context.
 2. Each virtual machine boots its image in maintenance mode, where chalkd prints its certificate's
    fingerprint on the serial console. chalklab reads it there and runs `chalkctl install` with
    `--fingerprint`, so chalkctl talks only to that chalkd.
@@ -226,13 +225,12 @@ The output follows the life of a node:
    config and certificates and reboots it. It delivers no Kubernetes materials, so after the reboot
    both nodes wait for their cluster.
 
-Export the client file and the lab's cluster files, as `chalklab create` printed. chalkctl reads
-the client file that `$CHALKOSCONFIG` names when a command passes neither `--config` nor
-`--secrets`, and the cluster files that `$CHALKOSFILE` names when it passes no `--file`:
+The `chalkos.yaml` in this directory names the nodes at their addresses on the lab network, and
+cluster files in the working directory beat the current context. Name the context for this shell,
+so chalkctl reads the lab's cluster files and client file:
 
 ```sh
-export CHALKOSCONFIG=~/.local/state/chalklab/lab/chalkctl.json
-export CHALKOSFILE=~/.local/state/chalklab/lab/chalkos.yaml
+export CHALKOSCONTEXT=lab
 ```
 
 Each virtual machine has two network cards. One is on the lab network, a switch that connects only
@@ -440,13 +438,14 @@ and removes the lab's state, its disks and keys included:
 ```console
 $ chalklab destroy
 removed the lab in /home/alice/.local/state/chalklab/lab
+deleted the context lab
 ```
 
-The exported variables still name the removed lab's files, so clear them before chalkctl or kubectl
-reads another cluster:
+`chalklab destroy` also deletes the context `lab`. The exported variables still name the removed
+lab and its kubeconfig, so clear them before chalkctl or kubectl reads another cluster:
 
 ```sh
-unset KUBECONFIG CHALKOSCONFIG CHALKOSFILE
+unset KUBECONFIG CHALKOSCONTEXT
 ```
 
 The files and the image stay, so `chalklab create` makes the same virtual machines again. The
