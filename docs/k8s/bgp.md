@@ -204,7 +204,7 @@ Validate the files and deliver them to each node, such as cp1:
 
 ```sh
 chalkctl validate
-chalkctl config apply cp1 --secrets=lab.age
+chalkctl config apply cp1 --secrets=lab.json
 ```
 
 `chalkctl status k1` lists the speaker's BGP sessions in the node's `bgp:` block, a problem
@@ -308,7 +308,7 @@ A delivery that changes the `BGPSpeaker`, a `BGPPeer` or a password reloads `frr
 dry run adds the dummy interface `lb0` to `k1`'s export interfaces:
 
 ```console
-$ chalkctl config apply k1 --secrets=lab.age --dry-run
+$ chalkctl config apply k1 --secrets=lab.json --dry-run
 k1: config 2 added, 0 removed, 1 changed
 ~ BGPSpeaker "bgp"
     spec.export.interfaces[1]: (none) → "lb0"

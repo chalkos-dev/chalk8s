@@ -92,7 +92,7 @@ the node is on. [Configure the cluster](configure.md) shows `nodeIP`. Deliver th
 documents, or reboot the node once the network is right:
 
 ```sh
-chalkctl config apply w1 --secrets=lab.age
+chalkctl config apply w1 --secrets=lab.json
 ```
 
 Three other preparation failures name the addresses:
@@ -277,7 +277,7 @@ This node's document lists other families, or the same ones in another order, so
 etcd nor the kubelet.
 
 Set `ipFamilies` back to the families after `created with`, in that order, and deliver the config
-with `chalkctl config apply cp1 --secrets=lab.age`. A node whose running config holds the
+with `chalkctl config apply cp1 --secrets=lab.json`. A node whose running config holds the
 changed families refuses that change back. Take it out of etcd with
 `chalkctl k8s etcd-leave --node cp1 --through-others` and reinstall it, as
 [A control plane lost its pinned address](ha-control-plane.md#a-control-plane-lost-its-pinned-address)
@@ -298,7 +298,7 @@ When it expired too, the kubelet cannot reach the API server. Deliver the node's
 with fresh leaf certificates:
 
 ```sh
-chalkctl config apply w1 --materials --secrets=lab.age
+chalkctl config apply w1 --materials --secrets=lab.json
 ```
 
 chalkctl issues the certificate from the Kubernetes CA in the secrets file.

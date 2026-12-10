@@ -57,7 +57,7 @@ flowchart TD
 The rounded step is where you act. Start the rotation:
 
 ```sh
-chalkctl rotate lab/cas --secrets=lab.age
+chalkctl rotate lab/cas --secrets=lab.json
 ```
 
 In accept, each control plane in turn takes both CAs and restarts its components on its new files.
@@ -86,8 +86,8 @@ A rotation on a cluster with a recorded kubeconfig and one pod of its own stops 
 here with the file paths shortened:
 
 ```console
-$ chalkctl rotate lab/cas --secrets=lab.age
-lab.age records rotation lab/cas; …
+$ chalkctl rotate lab/cas --secrets=lab.json
+lab.json records rotation lab/cas; …
 lab/cas: the accept phase
   cp1: hooks[0] restart-addons on cp1: OK "restarted 4 workloads"
   cp1: gate components-current on cp1: OK "its components are current"
@@ -95,14 +95,14 @@ lab/cas: the accept phase
   w1 applied the accept phase
 lab/cas: every node applied the accept phase
 lab/cas: 1 output derives from ca, which issues from its new value now; refresh it before the finish:
-  chalkctl run k8s kubeconfig --cluster lab --user admin --validity 8h --kubeconfig /home/op/lab/admin.kubeconfig --overwrite --secrets lab.age
+  chalkctl run k8s kubeconfig --cluster lab --user admin --validity 8h --kubeconfig /home/op/lab/admin.kubeconfig --overwrite --secrets lab.json
 lab/cas: the switch phase
   …
 lab/cas: every node applied the refresh phase
 rotation lab/cas: the finish waits for 2 guards:
   podsTrustCA (pods-trust-ca on cp1): DENIED NEEDS_RESTART "restart the pods that started before the rotation, which trust the old Kubernetes CA alone and lose the API server at the finish (1 pod): default/report-7c9f5d-x2lq"
   outputs: 1 output derived from ca was issued by the old value, which the finish stops trusting; refresh it:
-    chalkctl run k8s kubeconfig --cluster lab --user admin --validity 8h --kubeconfig /home/op/lab/admin.kubeconfig --overwrite --secrets lab.age
+    chalkctl run k8s kubeconfig --cluster lab --user admin --validity 8h --kubeconfig /home/op/lab/admin.kubeconfig --overwrite --secrets lab.json
 chalkctl rotate lab/cas --resume finishes the rotation once they pass; --finish-now finishes it now.
 ```
 
@@ -110,7 +110,7 @@ Run the commands the `outputs` guard prints, and restart the pods `podsTrustCA` 
 with `kubectl rollout restart` on their Deployment. Then finish:
 
 ```sh
-chalkctl rotate lab/cas --resume --secrets=lab.age
+chalkctl rotate lab/cas --resume --secrets=lab.json
 ```
 
 After the finish, chalkctl lists the kubeconfigs again: each still trusts the old CA besides the
@@ -180,7 +180,7 @@ The API server encrypts Secrets in etcd with this key, named `chalkos-<time>` af
 generated:
 
 ```sh
-chalkctl rotate lab/encryptionKey --secrets=lab.age
+chalkctl rotate lab/encryptionKey --secrets=lab.json
 ```
 
 In the refresh, a control plane rewrites every encrypted object, so the API server stores it under
@@ -253,7 +253,7 @@ Then check that a new kubeconfig reaches the API server:
 kubectl --kubeconfig=admin.kubeconfig get nodes
 ```
 
-`chalkctl runs outputs --cluster lab --secrets=lab.age` shows each recorded kubeconfig as current.
+`chalkctl runs outputs --cluster lab --secrets=lab.json` shows each recorded kubeconfig as current.
 
 ## If something goes wrong
 
