@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.12.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.11.0...v0.12.0) (2026-12-10)
+
+
+### Features
+
+* **registry:** let nodes of other clusters read from the cluster registry ([#61](https://github.com/chalkos-dev/chalkos-k8s/issues/61)) ([483d5e4](https://github.com/chalkos-dev/chalkos-k8s/commit/483d5e4a79ef1b67b1a6b74e73641160d8304e82))
+* **registry:** serve chalkos OS images from the cluster registry ([#63](https://github.com/chalkos-dev/chalkos-k8s/issues/63)) ([8decfeb](https://github.com/chalkos-dev/chalkos-k8s/commit/8decfebd8f2f8a12052e160a68cbffd72c7d4cd8))
+
+
+### Dependencies
+
+* update chalkos to v0.30.0 ([#64](https://github.com/chalkos-dev/chalkos-k8s/issues/64)) ([35da0eb](https://github.com/chalkos-dev/chalkos-k8s/commit/35da0ebdea087a4c8d33252e76800c39b154f9be))
+
 ## [0.11.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.10.0...v0.11.0) (2026-12-09)
 
 
