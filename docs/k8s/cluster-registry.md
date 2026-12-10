@@ -291,10 +291,13 @@ own cluster CA, which the registry refuses. Add that CA to `readerCAs`, and the 
 its node and client certificates read. They never push, delete or collect garbage, whatever their
 role. The lab's revocation lists do not cover them.
 
-`chalkctl context show --ca` prints the cluster CA of a context's client, here of the contexts
-`lab` and `edge` that `chalkctl client new -c lab` and `-c edge` wrote:
+`chalkctl context show --ca` prints the cluster CA of a context's client. A workstation without
+the contexts `lab` and `edge` issues itself a reader client of each cluster first, which
+`chalkctl client new` writes into a context named after the cluster:
 
 ```sh
+chalkctl client new --name alice --role reader --secrets lab.age
+chalkctl client new --name alice --role reader --secrets edge.age
 chalkctl context show lab --ca    # the ca of edge's Registry documents
 chalkctl context show edge --ca   # an entry of lab's readerCAs
 ```
