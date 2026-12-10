@@ -151,9 +151,9 @@ every state that holds a control plane back, with its fix.
 
 A joining control plane stays at `etcd member <id> catches up`, or its etcd does not start, and
 the join gives up after ten minutes and tries again. The other members' etcd logs
-`rejected connection` from the joining node, with an error such as
-`tls: "192.168.1.50" does not match any of DNSNames`, and kubelets that talk to the joining node's
-API server log `TLS handshake timeout`.
+`rejected connection on peer endpoint` with the joining node's address as `remote-addr` and an
+error such as `tls: "192.168.1.50" does not match any of DNSNames ["localhost" "cp3"]`, and
+kubelets that talk to the joining node's API server log `TLS handshake timeout`.
 
 The node reaches the other control planes from an address its etcd certificate does not name, such
 as a DHCP lease, a SLAAC address or an IPv6 temporary address, and etcd refuses such a peer. The
@@ -166,11 +166,22 @@ source address: reaches etcd peers from an address its certificates lack, which 
 ```
 
 The same line on a bootstrapped control plane means that it reaches the joining node from such an
-address. `chalkctl node diag <node> route-get address=<peer address>` shows the route and its
-source as `prefsrc`. Fix the routes in the node's `Network` documents, as
+address. etcd still accepts a source that DNS ties to the node's name, so check the other members'
+etcd logs for the rejection before you treat the line as the cause.
+`chalkctl node diag <node> route-get address=<peer address>` shows the route and its source as
+`prefsrc`. Fix the routes in the node's `Network` documents, as
 [Nodes connect from their node address](../how-it-works/networking.md#nodes-connect-from-their-node-address)
-shows for each setup, and deliver them; the join tries again on its own. BGP sets the source of
-its routes itself.
+shows for each setup. BGP sets the source of its routes itself.
+
+A bootstrapped control plane takes the fixed documents with `chalkctl config apply`, and the join
+tries again on its own. The joining node refuses every delivery while its etcd member is a
+learner, because a restart of its agent could leave the learner behind; `chalkctl config apply`
+gives up after two minutes with `the node is joining the cluster's etcd`. Take the joining node out
+of etcd, which removes its learner, then reinstall it with the fixed documents in its config:
+
+```sh
+chalkctl k8s etcd-leave --node cp3
+```
 
 ## kubectl logs and exec fail on a node
 

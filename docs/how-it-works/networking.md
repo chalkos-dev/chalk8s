@@ -133,13 +133,21 @@ removes its member through the other members.
 ## Nodes connect from their node address
 
 A control plane must reach the other control planes from an address its etcd certificate names,
-because etcd accepts a peer's connection only from such an address. The certificate names the
-node's addresses, its static addresses from the `network.address` and `address` keys of its
-`Network` documents, and the loopback addresses. It names no DHCP lease, SLAAC address or IPv6
-temporary address, because the node cannot know those when the certificate is issued. The kernel
-picks a connection's source address from the route it takes, so a route whose source is a dynamic
-address makes the other members refuse the node. etcd on the receiving side logs
-`rejected connection` with an error such as `tls: "192.168.1.50" does not match any of DNSNames`.
+because etcd checks a peer's source address against the certificate the peer presents. The
+certificate names the node's addresses, its static addresses from the `network.address` and
+`address` keys of its `Network` documents, and the loopback addresses. A node address the node
+picked from a DHCP lease or by SLAAC is among them, because the preparation issues the certificate
+at every boot after it picks the addresses. Other dynamic addresses are not: a lease or SLAAC
+address beside a static node address, or an IPv6 temporary address, because the node cannot know
+those when the certificate is issued. The kernel picks a connection's source address from the
+route it takes, so a route whose source is such an address makes the other members refuse the
+node. etcd on the receiving side logs `rejected connection on peer endpoint` with an error such
+as `tls: "192.168.1.50" does not match any of DNSNames ["localhost" "cp3"]`.
+
+etcd accepts an address the certificate lacks when DNS ties it to one of the certificate's names,
+`localhost` and the node's name: the address's reverse lookup gives such a name, or the name
+resolves to the address. A DNS server that registers the host names of DHCP clients, as many home
+routers do, can make the node's name resolve to its lease.
 
 etcd is the component that checks. The API server and the kubelet do not look at the source
 address, but they fail with it: a joining control plane's API server waits for its etcd member,
