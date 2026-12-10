@@ -1,6 +1,6 @@
 ---
 title: "Serve images from the cluster registry"
-description: "Serve container images from the cluster's own nodes to a cluster that cannot reach their registries"
+description: "Serve container images and chalkos OS images from the cluster's own nodes to a cluster that cannot reach their registries"
 ---
 
 # Serve images from the cluster registry
@@ -11,7 +11,8 @@ each node whose address the `ClusterRegistry` document lists, and containerd on 
 there first for the images of the hosts the document mirrors. This page writes the document, copies
 the cluster's images with skopeo, pushes them with an admin client file, and lists, deletes and
 collects them with the operations `chalkctl k8s registry-list`, `registry-delete` and
-`registry-gc`. The guides [Build an air-gapped cluster](../guides/air-gapped.md) and
+`registry-gc`. The registry serves the nodes' chalkos OS images too, to chalkd and chalkctl, and
+lets the nodes of another cluster read them. The guides [Build an air-gapped cluster](../guides/air-gapped.md) and
 [Run the home lab without internet access](../guides/home-lab-air-gap.md) use these steps.
 
 A cluster that reaches the registries, or a mirror on its network that holds every image, needs no
@@ -27,7 +28,7 @@ The examples come from a lab cluster whose control planes `cp1`, `cp2` and `cp3`
   `ClusterRegistry`, the registry and its operations.
 - The workstation has the cluster's secrets file, which issues an admin client file for pushing.
 - The workstation reaches every endpoint on the registry's port, TCP 5000 by default.
-- skopeo, jq and yq are on the workstation, and the workstation reaches the images' registries or
+- chalkbuild, skopeo, jq and yq are on the workstation, and the workstation reaches the images' registries or
   holds the copies that [Copy the cluster's images](#copy-the-clusters-images) made on a machine
   that reaches them.
 
@@ -64,6 +65,10 @@ the control plane <node> serves the cluster registry, but the ClusterRegistry's 
 ```
 
 `port` is 5000 by default and must be 1024 or above, because the registry runs without privileges.
+
+`readerCAs` lists the CAs of other clusters whose nodes and client files may read from the
+registry, as [Let another cluster read the images](#let-another-cluster-read-the-images) describes.
+It is empty by default.
 
 A serving node runs `k8s-registry.service` as the user `k8s-registry`, keeps its images in
 `/var/lib/k8s-registry` and opens the port with the firewall table `inet k8s-registry`. containerd
@@ -168,6 +173,185 @@ certificate of the admin role`, and any request without a certificate of the clu
 `reading the registry needs a certificate of the cluster CA, a node's or a client file's, or of a
 reader CA`. It reads the node's trust at every request, so a revoked client file or a rotated cluster
 CA takes effect at once.
+
+## Serve the cluster's OS images
+
+chalkd pulls an upgrade's image from the cluster registry as it pulls from any mirror. The images
+keep their canonical references, such as `ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal`, and
+the registry holds them below the host's name, as it holds container images. chalkbuild copies
+them and checks each part as a node does. It handles chalkos images alone, so skopeo still copies
+the container images.
+
+The steps reuse the `admin.json` client file and the `endpoints` list of
+[Push the images](#push-the-images).
+
+### Pull the images outside
+
+On a machine that reaches ghcr.io, pull each image by its tag and digest into an OCI layout with
+[`chalkbuild pull --layout`](https://chalkos.dev/reference/cli/chalkbuild_pull/). The layout keeps
+the manifest as the registry serves it, so the digest stays the published one:
+
+```sh
+os_refs="ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>@sha256:<digest>"
+for ref in $os_refs; do
+  chalkbuild pull --layout "$ref" "images/os/${ref%%@*}"
+done
+```
+
+The tag goes into the directory's name, so the push below names the image by it and
+`chalkctl k8s registry-list` lists the tag.
+
+### Push them to every endpoint
+
+The registry's certificate chains to the cluster CA, and the registry takes pushes from an admin
+certificate alone. `chalkbuild push` takes the CA from a PEM file and the certificate from the
+client file:
+
+```sh
+jq -r .clusterCA admin.json >cluster-ca.pem
+for ref in $os_refs; do
+  for endpoint in $endpoints; do
+    chalkbuild push --ca cluster-ca.pem --client-file admin.json \
+      "images/os/${ref%%@*}" "$endpoint:5000/${ref%%@*}"
+  done
+done
+```
+
+`chalkbuild push` prints each image's reference by digest, which is the published digest. An
+image you build yourself goes the same way, from the layout `chalkbuild oci` writes; its digest is
+its own. chalkbuild takes IPv6 endpoints in brackets, such as
+`[fdc8:a1b2:c3d4:ff::11]:5000/ghcr.io/…`, so it needs no names in `/etc/hosts`.
+
+### Point the nodes at the registry
+
+Two kinds of documents send chalkd to the cluster registry. A `Mirror` of `ghcr.io` lists the
+endpoints. Each endpoint's path, `/v2/ghcr.io`, names the API root below which the registry keeps
+ghcr.io's images. A `Registry` for each endpoint verifies the endpoint by the cluster CAs and
+presents the node's certificate:
+
+```yaml title="cluster/os-images.yaml"
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Mirror
+metadata: {name: ghcr}
+spec:
+  registry: ghcr.io
+  endpoints:
+    - https://192.168.1.11:5000/v2/ghcr.io
+    - https://192.168.1.12:5000/v2/ghcr.io
+    - https://192.168.1.13:5000/v2/ghcr.io
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: cp1-registry}
+spec:
+  host: "192.168.1.11:5000"
+  ca: cluster
+  clientCertificate: cluster
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: cp2-registry}
+spec:
+  host: "192.168.1.12:5000"
+  ca: cluster
+  clientCertificate: cluster
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: cp3-registry}
+spec:
+  host: "192.168.1.13:5000"
+  ca: cluster
+  clientCertificate: cluster
+```
+
+Every node gets the file. chalkctl reads the image through the same documents: a command with
+`--secrets` presents an admin certificate from the secrets file, and the others present the
+certificate of the client file, as
+[Know what `cluster` means for each reader](https://chalkos.dev/operate/registries/#know-what-cluster-means-for-each-reader)
+describes. Name the image by its digest in the cluster files,
+`node-metal: {source: {oci: "ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal@sha256:<digest>"}}`,
+check the files and deliver them:
+
+```sh
+chalkctl validate --cluster lab
+chalkctl config apply --cluster lab --secrets lab.age
+```
+
+Stage the image on one node to check the pull, and look for the source in chalkd's log:
+
+```sh
+chalkctl upgrade --cluster lab cp1 --until stage --secrets lab.age
+chalkctl logs cp1 --unit chalkd.service | grep 'pulled from'
+```
+
+The line ends in `pulled from ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal@sha256:<digest>`,
+the canonical reference, whichever endpoint served the image. chalkd tries the endpoints in the
+order of the `Mirror`, then ghcr.io itself. A pull that fails at every endpoint names each one it
+passed over. `chalkctl node activate cp1`, or a full `chalkctl upgrade`, goes on from there.
+
+### Let another cluster read the images
+
+The nodes of another cluster, such as edge routers of a cluster `edge`, hold certificates of their
+own cluster CA, which the registry refuses. Add that CA to `readerCAs`, and the registry lets
+its node and client certificates read. They never push, delete or collect garbage, whatever their
+role. The lab's revocation lists do not cover them.
+
+Get each cluster's CA from a short-lived client file:
+
+```sh
+chalkctl client new --cluster lab --name ca --role operator --ttl 1h --out lab-ca.json --secrets lab.age
+chalkctl client new --cluster edge --name ca --role operator --ttl 1h --out edge-ca.json --secrets edge.age
+jq -r .clusterCA lab-ca.json    # the ca of edge's Registry documents
+jq -r .clusterCA edge-ca.json   # an entry of lab's readerCAs
+```
+
+Add the edge CA to the lab's `ClusterRegistry` and apply the lab's config. Each serving node
+restarts its registry with the new list:
+
+```yaml title="cluster/cluster-registry.yaml"
+apiVersion: k8s.chalkos.dev/v1alpha1
+kind: ClusterRegistry
+metadata: {name: cluster}
+spec:
+  mirrors: [docker.io, ghcr.io, registry.k8s.io]
+  endpoints: [192.168.1.11, 192.168.1.12, 192.168.1.13]
+  readerCAs:
+    - |
+      -----BEGIN CERTIFICATE-----
+      MIIB…
+      -----END CERTIFICATE-----
+```
+
+The edge cluster's nodes get the same `Mirror` as the lab's. Their `Registry` documents give the
+lab's CA as PEM in `ca`, because the edge nodes' own cluster CAs do not verify the lab's
+registry:
+
+```yaml
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: lab-cp1}
+spec:
+  host: "192.168.1.11:5000"
+  ca: |
+    -----BEGIN CERTIFICATE-----
+    MIIB…
+    -----END CERTIFICATE-----
+  clientCertificate: cluster
+```
+
+`lab-cp2` and `lab-cp3` follow for the other endpoints. Apply the edge cluster's config, and its
+nodes pull through the lab's registry with their node certificates.
+
+A PEM copied by hand follows no rotation. A rotation's refresh phase gives the nodes certificates
+of the new CA, so the other cluster's pulls fail from then until its documents name the new CA:
+
+- When the lab's cluster CA rotates, issue `lab-ca.json` again once `chalkctl rotate` reaches its
+  guard. Its `clusterCA` holds the old and the new CA. Put both into the `ca` of edge's `Registry`
+  documents and apply edge's config. After the finish, put the new CA alone.
+- When the edge cluster's CA rotates, do the same with `edge-ca.json` and the lab's `readerCAs`.
+
+Hold off upgrades of the edge nodes between a rotation's refresh phase and that delivery.
 
 ## List the images on every node
 
@@ -278,7 +462,11 @@ hosts. The images stay in `/var/lib/k8s-registry`.
 - containerd mirrors per host, so every image of a mirrored host is looked for in the cluster
   registry first.
 - An endpoint is a node's static address, which its node certificate names, so a VIP cannot be one.
-- chalkd does not pull OS images from the cluster registry.
+- chalkd and chalkctl read OS images from the cluster registry only through the `Mirror` and
+  `Registry` documents of [Serve the cluster's OS images](#serve-the-clusters-os-images); nothing
+  writes them from the `ClusterRegistry`.
+- A PEM `ca` in another cluster's `Registry` documents, and the entries of `readerCAs`, follow no
+  rotation by themselves.
 
 ## If something goes wrong
 
