@@ -179,7 +179,9 @@ with `-c edge` or `-c lab` takes the client of that cluster's context.
 #### Switch between edge and lab
 
 The first context, `edge`, is the current one. `chalkctl context use lab` makes `lab` current, so
-the lab's commands run without `-c`, and `--context edge` runs one command on the router:
+the lab's commands run without `-c`, and `--context edge` runs one command on the router. The two
+`status` commands reach the router and node1 only once both are installed, at the end of
+[Install the nodes](#install-the-nodes):
 
 ```sh
 chalkctl context use lab
