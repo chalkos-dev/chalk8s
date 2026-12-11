@@ -25,6 +25,7 @@ jobs:
       actions: read
       contents: read
       issues: write
+      pull-requests: read
 
   # vulnix matches the packages of each release image's NixOS system, its runtime closure, against
   # the National Vulnerability Database's CVEs, which it downloads, every night. It reports what it
