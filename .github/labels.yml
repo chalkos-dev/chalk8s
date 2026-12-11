@@ -38,3 +38,6 @@
 - name: vm
   color: "1d76db"
   description: Runs every VM check
+- name: ci-failure
+  color: "b60205"
+  description: CI failed on main or in the nightly run

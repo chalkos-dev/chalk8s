@@ -72,6 +72,29 @@ repository:
         comment: >-
           Runs each week and on each push to main, in .github/workflows/scorecard.yml, and
           publishes its results at https://scorecard.dev/viewer/?uri=github.com/chalkos-dev/chalkos-k8s.
+      - name: govulncheck
+        type: SCA
+        rulesets: [default]
+        integration:
+          adhoc: true
+          ci: true
+          release: false
+        results: {}
+        comment: >-
+          Checks the Go code for known vulnerabilities that it calls, on every pull request, every
+          push to main and every night, in the govulncheck job of .github/workflows/ci.yml.
+      - name: vulnix
+        type: SCA
+        rulesets: [default]
+        integration:
+          adhoc: true
+          ci: false
+          release: false
+        results: {}
+        comment: >-
+          Matches the packages of each release image's NixOS system against the CVEs of the
+          National Vulnerability Database every night, in the vulnix job of
+          .github/workflows/nightly.yml, and reports them in the run's summary.
       - name: Renovate
         type: SCA
         rulesets: [default]

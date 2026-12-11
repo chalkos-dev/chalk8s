@@ -58,8 +58,23 @@ Every change reaches `main` through a pull request, which a squash merge puts on
 commit, with the template's checklist filled in. The pull request's title becomes that commit's
 subject, and release-please writes the changelog from it, so the title is a Conventional Commit
 too. CI checks the title and every commit's sign-off and runs `nix flake check` on every pull
-request. chalkos-k8s has no end-to-end tiers behind labels yet, so a pull request needs no `e2e`
-label.
+request. It runs the checks that boot VMs when the pull request's labels name them: `e2e` runs
+every end-to-end check of `nix/e2e.nix` except the nightly-only ones, and `e2e:<check>` one, such
+as `e2e:ha`; `vm` runs every VM check of `nix/checks`.
+
+Every pull request that is not a draft also runs `nix run .#govulncheck`, which checks the Go code
+against the Go vulnerability database and fails when the code calls a function with a known
+vulnerability. Run it the same way before you push a dependency change. On the release pull
+request, the job `release-pr` checks that the pull request holds one commit, release-please's, on
+the tip of `main`. Do not press Update branch on it: release-please rebuilds it after each push to
+`main`.
+
+A push to `main` runs `nix flake check` and govulncheck. The nightly run does the same, since the
+vulnerability database changes without a push, and runs every end-to-end check. A failure opens
+the issue labelled `ci-failure`, or comments on the open one. The nightly run also scans the
+release images' packages with vulnix and opens an issue labelled `security` for a CVE with a CVSS
+v3 score of 7 or more. Matches that do not apply go in `.github/vulnix-whitelist.toml` with their
+reason, or in chalkos's whitelist when the package comes from chalkos.
 
 ## Dependencies
 
