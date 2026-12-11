@@ -135,13 +135,17 @@ Each node passes the descriptor's phases around its reboot, as `chalkctl node re
 
 1. `beforeReboot`: on a control plane, the gate `etcd-quorum` asks another control plane whether
    enough of the other voters are healthy to make a majority of all voters. Then the actions run
-   on a control plane: `etcd-move-leader` hands etcd's leadership away from a control plane that
-   leads, when another voter exists, and `drain` cordons the node and evicts its pods.
+   on a control plane: `etcd-restart-reserve` takes etcd's restart reservation in the name of a
+   control plane that is an etcd member, `etcd-move-leader` hands etcd's leadership away from a
+   control plane that leads, when another voter exists, and `drain` cordons the node and evicts
+   its pods.
 2. The node activates its new image and reboots into it.
 3. `ready`: the gate `node-ready` waits on the node until its Node is Ready, and chalkctl waits
    until the node's boot is found healthy, its health hook `node-health` included.
-4. `afterReboot`: the action `uncordon` makes the node schedulable again on a control plane. It is
-   a completion action, so it runs also after a stopped run.
+4. `afterReboot`: the action `uncordon` makes the node schedulable again on a control plane, and
+   on a control plane `etcd-restart-release` releases etcd's restart reservation once the node's
+   member is a healthy voter again. Both are completion actions, so they run also after a stopped
+   run.
 
 Between the waves, the engine checks the cluster's health: etcd's voters healthy, no learner, a
 leader, every API server ready and every Node Ready, settled for a minute. A node's own reboot
@@ -185,6 +189,66 @@ down while one reboots. The gate is disruptive then: chalkctl refuses the run in
 `--allow-disruption` accepts it, and the gate passes without its hook. A lab's single control plane
 always needs the flag.
 
+## One etcd member restarts at a time
+
+The quorum gate looks at etcd as it is at that moment. A certificate renewal on another control
+plane restarts that node's etcd member too, and it could start while the rebooting node drains.
+So every planned restart of an etcd member takes one reservation in etcd first, the key
+`/chalkos/k8s/etcd-restart`, and only one node holds it at a time. A rollout's reboot and a renewal
+of the control plane's certificates, which
+[Certificates](certificates.md#a-control-plane-issues-its-certificates-at-every-boot) describes, both take it.
+
+Right after the quorum gate passes, the action `etcd-restart-reserve` runs on a control plane and
+reserves the restart in the rebooting node's name. It checks the quorum again, with every member
+whose node holds the reservation counted as down, and takes the reservation only while no other
+node holds it. While another node holds it, the action answers RETRY and is asked again until the
+run's `--timeout`. While the rebooting node holds it, renewals on the other control planes wait,
+and the `etcd-quorum` gate of any other reboot counts the holder's member as unhealthy.
+
+The reservation lives on an etcd lease of 30 minutes. That covers the longest drain, 10 minutes,
+the hand-off of etcd's leadership and the VIPs, and the shutdown and boot of a real machine with
+its firmware. No agent renews it during the reboot, so a node that never comes back holds the
+other restarts back for 30 minutes at most. Then the lease expires and the others go on.
+[`chalkctl k8s etcd-restart-unlock`](../reference/operations.md#etcd-restart-unlock) deletes it
+sooner, while the holder and lease it names hold it.
+
+Once the node is back, after its ready gate, the completion action `etcd-restart-release` deletes
+the reservation, while the node still holds it, as soon as the node's etcd member is a healthy
+voter again. Until then it answers RETRY. The next control plane's gate can then pass at once,
+without waiting for the lease. A renewal releases its own reservation once its member serves the
+renewed certificate and is a healthy voter, and never one a reboot took. A renewal also marks its
+restart in etcd, under `/chalkos/k8s/etcd-restart-renewal`, for five minutes, including when its
+node holds the reservation for a reboot already. While that mark is there, `etcd-restart-release`
+answers RETRY with `waiting for the renewal of cp2's certificates to restart its etcd member`,
+because the kubelet may not have restarted the member on the renewed certificate yet. The agent
+deletes the mark once the member serves that certificate and is a healthy voter. A run that stops or fails
+after its first action and before the reboot runs the same action, which releases the reservation right away. A run that stops while
+the node reboots, or after its gate and before any action, leaves the lease to expire.
+
+The hook reads etcd's members to decide whether the node's reboot restarts one. A control plane
+that is no etcd member reserves nothing, and workers never run the actions. With fewer than three voters, etcd
+loses its quorum with any member, so a reservation would protect nothing: the reboot goes on
+without one, as a renewal does.
+
+Before a reboot, `chalkctl k8s etcd-restart-lock` shows who holds the reservation:
+
+```console
+$ chalkctl k8s etcd-restart-lock
+etcd-restart-lock etcd-restart-lock on cp1                       OK  cp2 holds etcd's restart reservation since 2026-12-11T09:14:05Z, for 27m13s more at most (lease 694d7b2c1e0a5f13 of 30m0s)
+```
+
+A reboot of cp1 while cp2 holds it waits at the gate with a message that names cp2:
+
+```text
+cp1: beforeReboot gate etcd-quorum on cp2: RETRY 5s "without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs; cp2: it holds etcd's restart reservation"
+```
+
+The gate gives up after its timeout of one minute, and the run stops. A renewal holds the
+reservation until its etcd member is a healthy voter and serves the renewed certificate, usually a
+minute or two and five minutes at most, and another reboot until its member is a healthy voter
+again. Once
+`etcd-restart-lock` shows no holder, run the same command again.
+
 ## A control plane's agent drains each node
 
 Drains run on a control plane's agent, through the hook `drain`, because an operator's client file
@@ -215,7 +279,7 @@ explains.
 ## A stopped run leaves its nodes cordoned
 
 A run stops at the first node that fails. A node that rolled back stays cordoned for an operator to
-look at. A run also stops when a drain fails, when a control plane would take etcd's quorum with
+look at, and keeps etcd's restart reservation until its lease expires. A run also stops when a drain fails, when a control plane would take etcd's quorum with
 it, or when a node does not come back healthy and Ready in time. The engine records where the run
 stopped, and `--resume` continues it, as [Runs, fencing and
 resuming](https://chalkos.dev/operate/runs/) describes. Running the same command again continues

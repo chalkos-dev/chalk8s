@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
@@ -242,17 +243,27 @@ func (k *side) checkControlPlane(ctx context.Context, c k8s.Cluster, share kpki.
 	return staticPodsOnFiles(ctx, cs, n.Name, want)
 }
 
-// servesFile checks that the TLS server at addr presents the certificate the file holds. The
-// server is not verified: its certificate is only compared with the file, and nothing is sent.
+// servesFile checks that the TLS server at addr presents the certificate the file holds.
 func servesFile(ctx context.Context, addr, file string) error {
+	want, err := readCertificate(file)
+	if err != nil {
+		return fmt.Errorf("has no certificate: %v", err)
+	}
+	return servesCertificate(ctx, addr, want)
+}
+
+// readCertificate reads the certificate the file holds.
+func readCertificate(file string) (*x509.Certificate, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
-		return fmt.Errorf("has no certificate: %v", err)
+		return nil, err
 	}
-	want, err := pki.ParseCertificate(data)
-	if err != nil {
-		return fmt.Errorf("has no certificate: %v", err)
-	}
+	return pki.ParseCertificate(data)
+}
+
+// servesCertificate checks that the TLS server at addr presents want. The server is not
+// verified: its certificate is only compared with want, and nothing is sent.
+func servesCertificate(ctx context.Context, addr string, want *x509.Certificate) error {
 	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 3 * time.Second}, Config: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}}
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {

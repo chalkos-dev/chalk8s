@@ -29,6 +29,14 @@ func TestQuorum(t *testing.T) {
 		}
 		return m
 	}
+	reserved := func(m []Member, name string) []Member {
+		for i := range m {
+			if m[i].Name == name {
+				m[i].Unhealthy = "it holds etcd's restart reservation"
+			}
+		}
+		return m
+	}
 	learner := voters("cp1", "cp2", "cp3")
 	learner[2].Learner = true
 	for name, tc := range map[string]struct {
@@ -39,7 +47,8 @@ func TestQuorum(t *testing.T) {
 		message string
 	}{
 		"three healthy":                {voters("cp1", "cp2", "cp3"), QuorumArgs{"cp1", true}, hookv1.RunResponse_RESULT_OK, 0, "without cp1 etcd has 2 healthy voters of 3"},
-		"three, one other down":        {down(voters("cp1", "cp2", "cp3"), "cp3"), QuorumArgs{"cp1", true}, hookv1.RunResponse_RESULT_RETRY, 5 * time.Second, "without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs"},
+		"three, one other down":        {down(voters("cp1", "cp2", "cp3"), "cp3"), QuorumArgs{"cp1", true}, hookv1.RunResponse_RESULT_RETRY, 5 * time.Second, "without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs; cp3: context deadline exceeded"},
+		"three, one other reserved":    {reserved(voters("cp1", "cp2", "cp3"), "cp2"), QuorumArgs{"cp1", true}, hookv1.RunResponse_RESULT_RETRY, 5 * time.Second, "without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs; cp2: it holds etcd's restart reservation"},
 		"four healthy":                 {voters("cp1", "cp2", "cp3", "cp4"), QuorumArgs{"cp1", true}, hookv1.RunResponse_RESULT_OK, 0, "without cp1 etcd has 3 healthy voters of 4"},
 		"four, one other down":         {down(voters("cp1", "cp2", "cp3", "cp4"), "cp4"), QuorumArgs{"cp1", true}, hookv1.RunResponse_RESULT_RETRY, 5 * time.Second, "without cp1 etcd has 2 healthy voters of 4, fewer than the 3 its quorum needs"},
 		"the rebooting one down":       {down(voters("cp1", "cp2", "cp3"), "cp1"), QuorumArgs{"cp1", true}, hookv1.RunResponse_RESULT_OK, 0, "without cp1 etcd has 2 healthy voters of 3"},

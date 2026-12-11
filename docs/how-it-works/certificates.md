@@ -140,13 +140,23 @@ preparation from writing the directory at the same time.
 
 The restart takes the node's etcd member down for a moment. Before it, while the renewal holds the
 lock on the certificates, it makes the same check as the rollout's `etcd-quorum` gate, that the
-other voters keep a healthy quorum without this member. Then it reserves the restart in etcd for
-five minutes, which leaves the kubelet time to notice the changed manifests and stop the member.
-Meanwhile other control planes hold their own renewals, and the gate counts the member as
-unhealthy. A renewal tried again while its node holds the reservation renews it for another five
-minutes. When the reservation cannot be read, both the renewal and the gate wait. A renewal that
-has to wait is tried again with the agent's usual backoff, from one minute up to an hour, and
-chalkd logs:
+other voters keep a healthy quorum without this member. Then it takes etcd's restart reservation,
+the key `/chalkos/k8s/etcd-restart`, for five minutes, which leaves the kubelet time to notice the
+changed manifests and stop the member. A rollout's reboot of a control plane takes the same
+reservation for its drain and reboot, as
+[Upgrades](upgrades.md#one-etcd-member-restarts-at-a-time) describes, so one reservation covers
+every planned restart of an etcd member. While a node holds it, other control planes hold their
+renewals and reboots, and the gate counts the holder's member as unhealthy. A renewal tried again
+while its node holds the reservation renews it for another five minutes, and never shortens a
+longer reservation the node holds for its reboot. Once the renewal wrote the certificates and the
+static pods, and not before, the agent checks once a minute whether the restart is over: its etcd
+member serves the certificate the renewal wrote and is a healthy voter. Then it deletes the
+reservation, as long as it is still on the lease the renewal took, which leaves a reservation that
+a reboot took in the node's name since alone. It also deletes the renewal's mark, which keeps a
+reboot's completion from releasing the reservation while the restart may still be ahead. A renewal's reservation thus lasts
+about a minute or two, and five minutes when the agent cannot release it. When the reservation cannot be read, both the renewal and the gate wait. A renewal
+that has to wait is tried again with the agent's usual backoff, from one minute up to an hour,
+and chalkd logs:
 
 ```text
 Kubernetes control-plane certificates: renewal failing: waiting for etcd's quorum: without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs; expires 2027-11-02T09:14:05Z; trying again in 1m0s

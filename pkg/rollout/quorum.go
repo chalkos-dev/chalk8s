@@ -6,6 +6,7 @@ package rollout
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/chalkos-dev/chalkos/pkg/hook"
@@ -75,6 +76,7 @@ func Quorum(members []Member, reservationError string, a QuorumArgs) hook.Result
 // its quorum, and why.
 func KeepsQuorum(members []Member, a QuorumArgs) (retry time.Duration, message string) {
 	voters, healthy, own := 0, 0, false
+	var down []string
 	for _, m := range members {
 		switch {
 		case m.Learner:
@@ -83,6 +85,8 @@ func KeepsQuorum(members []Member, a QuorumArgs) (retry time.Duration, message s
 			own = true
 		case m.Unhealthy == "":
 			healthy++
+		default:
+			down = append(down, fmt.Sprintf("; %s: %s", memberName(m), m.Unhealthy))
 		}
 		voters++
 	}
@@ -97,7 +101,7 @@ func KeepsQuorum(members []Member, a QuorumArgs) (retry time.Duration, message s
 		}
 		return 0, fmt.Sprintf("etcd has %s, and without %s fewer than the %d its quorum needs", strs.Count(voters, "voter"), a.Node, quorum)
 	case healthy < quorum:
-		return unhealthyRetry, fmt.Sprintf("without %s etcd has %s of %d, fewer than the %d its quorum needs", a.Node, strs.Count(healthy, "healthy voter"), voters, quorum)
+		return unhealthyRetry, fmt.Sprintf("without %s etcd has %s of %d, fewer than the %d its quorum needs%s", a.Node, strs.Count(healthy, "healthy voter"), voters, quorum, strings.Join(down, ""))
 	}
 	return 0, fmt.Sprintf("without %s etcd has %s of %d", a.Node, strs.Count(healthy, "healthy voter"), voters)
 }

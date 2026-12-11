@@ -12,7 +12,8 @@ import (
 
 // The budgets of the etcd hooks, each the hook's timeout, which its request to the agent ends
 // before (askWithin):
-//   - etcdMembersTimeout: the agent's members, health and leader, under one request to etcd;
+//   - etcdMembersTimeout: the agent's members, health and leader, under one request to etcd, or
+//     its read or deletion of etcd's restart reservation;
 //   - removeTimeout: the agent's two requests to etcd, the members and the removal;
 //   - leaveTimeout: a leave, the removal of the node's member and the stop of its control plane
 //     and etcd.
@@ -83,6 +84,32 @@ func (h *Hooks) etcdRemoveMember(ctx context.Context, _ hook.Call, a RemoveMembe
 		return failed[hook.None](err)
 	}
 	return hook.OK(hook.None{}, "removed the etcd member %s (%s)", m.Name, m.ID)
+}
+
+// etcdRestartLock shows etcd's restart reservation: who holds it, since when and for how long
+// at most.
+func (h *Hooks) etcdRestartLock(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[agent.RestartLock] {
+	var l agent.RestartLock
+	if err := askWithin(ctx, etcdMembersTimeout, h.o.Socket, http.MethodGet, "/etcd/restart", nil, &l); err != nil {
+		return failed[agent.RestartLock](err)
+	}
+	if l.Holder == "" {
+		return hook.OK(l, "no one holds etcd's restart reservation")
+	}
+	return hook.OK(l, "%s holds etcd's restart reservation since %s, for %s more at most (lease %s of %s)", l.Holder, l.Since.Format(time.RFC3339), l.TTL, l.LeaseID, l.Lease)
+}
+
+// etcdRestartUnlock deletes etcd's restart reservation while the holder it names holds it, as
+// after its holder was lost.
+func (h *Hooks) etcdRestartUnlock(ctx context.Context, _ hook.Call, a agent.RestartUnlockArgs) hook.Result[agent.RestartUnlocked] {
+	var u agent.RestartUnlocked
+	if err := askWithin(ctx, etcdMembersTimeout, h.o.Socket, http.MethodPost, "/etcd/restart/unlock", a, &u); err != nil {
+		return failed[agent.RestartUnlocked](err)
+	}
+	if !u.Deleted {
+		return hook.OK(u, "no one holds etcd's restart reservation")
+	}
+	return hook.OK(u, "deleted etcd's restart reservation of %s", u.Holder)
 }
 
 // failed answers an error of the agent: DENIED with its reason when it refused, RETRY otherwise,

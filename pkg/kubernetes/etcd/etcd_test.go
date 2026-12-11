@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	clientv3 "go.etcd.io/etcd/client/v3"
+
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd/etcdtest"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/poll"
@@ -590,5 +592,192 @@ func TestRemoveHandsOffTheLeadership(t *testing.T) {
 				t.Errorf("logged %q, want %q", logged, tc.log)
 			}
 		})
+	}
+}
+
+// A reservation is its holder's until it expires or is released: another holder gets the
+// holder's name, its holder renews it, a shorter one never cuts it short, Release deletes it for
+// its holder alone, and Unreserve the holder it names alone.
+func TestReservation(t *testing.T) {
+	ca := etcdtest.NewCA(t)
+	m := etcdtest.StartNew(t, ca, "m1")
+	cli := dial(t, ca, m)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	const key = "/test/reservation"
+	if r, err := cli.Reservation(ctx, key); err != nil || r != (Reservation{}) {
+		t.Fatalf("Reservation() of none = %+v, %v", r, err)
+	}
+	if holder, err := cli.Reserve(ctx, key, "a", 30*time.Minute); err != nil || holder != "a" {
+		t.Fatalf("Reserve(a) = %q, %v", holder, err)
+	}
+	if holder, err := cli.Reserve(ctx, key, "b", time.Minute); err != nil || holder != "a" {
+		t.Errorf("Reserve(b) = %q, %v; want a's", holder, err)
+	}
+	if holder, err := cli.Reserve(ctx, key, "a", 5*time.Minute); err != nil || holder != "a" {
+		t.Errorf("Reserve(a) for less = %q, %v", holder, err)
+	}
+	r, err := cli.Reservation(ctx, key)
+	if err != nil || r.Holder != "a" || r.Granted != 30*time.Minute || r.TTL <= 5*time.Minute {
+		t.Errorf("Reservation() after a shorter one = %+v, %v; want a's of 30m", r, err)
+	}
+	if released, err := cli.Release(ctx, key, "b", ""); err != nil || released {
+		t.Errorf("Release(b) = %v, %v", released, err)
+	}
+	if released, err := cli.Release(ctx, key, "a", ""); err != nil || !released {
+		t.Errorf("Release(a) = %v, %v", released, err)
+	}
+	if holder, err := cli.Reserved(ctx, key); err != nil || holder != "" {
+		t.Errorf("Reserved() after the release = %q, %v", holder, err)
+	}
+	if holder, err := cli.Reserve(ctx, key, "b", time.Minute); err != nil || holder != "b" {
+		t.Errorf("Reserve(b) after the release = %q, %v", holder, err)
+	}
+	if deleted, holder, err := cli.Unreserve(ctx, key, "a", 0, ""); err != nil || deleted || holder != "b" {
+		t.Errorf("Unreserve(a) of b's = %v, %q, %v; want b's kept", deleted, holder, err)
+	}
+	if deleted, holder, err := cli.Unreserve(ctx, key, "b", 0, ""); err != nil || !deleted || holder != "b" {
+		t.Errorf("Unreserve(b) = %v, %q, %v; want b's deleted", deleted, holder, err)
+	}
+	if deleted, holder, err := cli.Unreserve(ctx, key, "b", 0, ""); err != nil || deleted || holder != "" {
+		t.Errorf("Unreserve(b) of none = %v, %q, %v", deleted, holder, err)
+	}
+}
+
+// Unreserve with a lease deletes the reservation only while it is on that lease, and the mark
+// only while its holder is the one named.
+func TestUnreserveLease(t *testing.T) {
+	ca := etcdtest.NewCA(t)
+	m := etcdtest.StartNew(t, ca, "m1")
+	cli := dial(t, ca, m)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	const key, mark = "/test/reservation", "/test/mark"
+	_, first, err := cli.ReserveLease(ctx, key, "a", 5*time.Minute, mark)
+	if err != nil || first == 0 {
+		t.Fatalf("ReserveLease(a) = %d, %v", first, err)
+	}
+	_, second, err := cli.ReserveLease(ctx, key, "a", 30*time.Minute, "")
+	if err != nil || second == 0 {
+		t.Fatalf("ReserveLease(a) for longer = %d, %v", second, err)
+	}
+	if deleted, holder, err := cli.Unreserve(ctx, key, "a", first, mark); err != nil || deleted || holder != "a" {
+		t.Errorf("Unreserve(a) on the lease before = %v, %q, %v; want kept", deleted, holder, err)
+	}
+	if holder, err := cli.Reserved(ctx, mark); err != nil || holder != "a" {
+		t.Errorf("mark after a refused Unreserve = %q, %v", holder, err)
+	}
+	if deleted, _, err := cli.Unreserve(ctx, key, "a", second, mark); err != nil || !deleted {
+		t.Errorf("Unreserve(a) on its lease = %v, %v", deleted, err)
+	}
+	if holder, err := cli.Reserved(ctx, mark); err != nil || holder != "" {
+		t.Errorf("mark after the Unreserve = %q, %v", holder, err)
+	}
+}
+
+// racingKV takes a turn before the first transaction it passes on, as another client that writes
+// between a read and the transaction that depends on it.
+type racingKV struct {
+	clientv3.KV
+	turn func()
+}
+
+func (r *racingKV) Txn(ctx context.Context) clientv3.Txn {
+	if turn := r.turn; turn != nil {
+		r.turn = nil
+		turn()
+	}
+	return r.KV.Txn(ctx)
+}
+
+// A reservation the same holder took for longer between ReserveLease's read and its write keeps
+// its lease: ReserveLease reads it again rather than cutting it short.
+func TestReserveLeaseKeepsConcurrentLongerLease(t *testing.T) {
+	ca := etcdtest.NewCA(t)
+	m := etcdtest.StartNew(t, ca, "m1")
+	cli := dial(t, ca, m)
+	other := dial(t, ca, m)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	const key, mark = "/test/reservation", "/test/mark"
+	cli.KV = &racingKV{KV: cli.KV, turn: func() {
+		if holder, err := other.Reserve(ctx, key, "a", 30*time.Minute); err != nil || holder != "a" {
+			t.Errorf("concurrent Reserve(a) = %q, %v", holder, err)
+		}
+	}}
+	holder, lease, err := cli.ReserveLease(ctx, key, "a", 5*time.Minute, mark)
+	if err != nil || holder != "a" || lease == 0 {
+		t.Fatalf("ReserveLease(a) = %q, %d, %v", holder, lease, err)
+	}
+	r, err := cli.Reservation(ctx, key)
+	if err != nil || r.Holder != "a" || r.Granted != 30*time.Minute || r.Lease == lease {
+		t.Errorf("Reservation() = %+v, %v; want a's of 30m", r, err)
+	}
+	// The mark is on the lease ReserveLease granted.
+	resp, err := cli.Get(ctx, mark)
+	if err != nil || len(resp.Kvs) != 1 || string(resp.Kvs[0].Value) != "a" || resp.Kvs[0].Lease != lease {
+		t.Errorf("mark = %v, %v; want a's on lease %x", resp, err, lease)
+	}
+}
+
+// Release with a mark leaves the reservation while the mark is there; ReleaseLease deletes the
+// mark while it is on its lease, also when the reservation moved to another one.
+func TestReleaseWithMark(t *testing.T) {
+	ca := etcdtest.NewCA(t)
+	m := etcdtest.StartNew(t, ca, "m1")
+	cli := dial(t, ca, m)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	const key, mark = "/test/reservation", "/test/mark"
+	if holder, err := cli.Reserve(ctx, key, "a", 30*time.Minute); err != nil || holder != "a" {
+		t.Fatalf("Reserve(a) = %q, %v", holder, err)
+	}
+	// A shorter reservation with a mark keeps the reservation's lease and marks it.
+	_, lease, err := cli.ReserveLease(ctx, key, "a", 5*time.Minute, mark)
+	if err != nil || lease == 0 {
+		t.Fatalf("ReserveLease(a) with a mark = %d, %v", lease, err)
+	}
+	if r, err := cli.Reservation(ctx, key); err != nil || r.Granted != 30*time.Minute {
+		t.Errorf("Reservation() after the mark = %+v, %v; want a's of 30m", r, err)
+	}
+	if released, err := cli.Release(ctx, key, "a", mark); err != nil || released {
+		t.Errorf("Release(a) while marked = %v, %v", released, err)
+	}
+	if released, err := cli.ReleaseLease(ctx, key, "a", lease, mark); err != nil || released {
+		t.Errorf("ReleaseLease of the mark's lease = %v, %v; want the reservation kept", released, err)
+	}
+	if holder, err := cli.Reserved(ctx, mark); err != nil || holder != "" {
+		t.Errorf("mark after ReleaseLease = %q, %v", holder, err)
+	}
+	if released, err := cli.Release(ctx, key, "a", mark); err != nil || !released {
+		t.Errorf("Release(a) once unmarked = %v, %v", released, err)
+	}
+}
+
+// ReleaseLease deletes a reservation only while it is on the lease ReserveLease granted: one its
+// holder moved to a longer lease since stays.
+func TestReleaseLease(t *testing.T) {
+	ca := etcdtest.NewCA(t)
+	m := etcdtest.StartNew(t, ca, "m1")
+	cli := dial(t, ca, m)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	const key = "/test/reservation"
+	_, short, err := cli.ReserveLease(ctx, key, "a", 5*time.Minute, "")
+	if err != nil || short == 0 {
+		t.Fatalf("ReserveLease(a) = %d, %v", short, err)
+	}
+	if _, kept, err := cli.ReserveLease(ctx, key, "a", time.Minute, ""); err != nil || kept != 0 {
+		t.Errorf("ReserveLease(a) for less granted %d, %v", kept, err)
+	}
+	_, long, err := cli.ReserveLease(ctx, key, "a", 30*time.Minute, "")
+	if err != nil || long == 0 || long == short {
+		t.Fatalf("ReserveLease(a) for longer = %d, %v", long, err)
+	}
+	if released, err := cli.ReleaseLease(ctx, key, "a", short, ""); err != nil || released {
+		t.Errorf("ReleaseLease of the moved lease = %v, %v", released, err)
+	}
+	if released, err := cli.ReleaseLease(ctx, key, "a", long, ""); err != nil || !released {
+		t.Errorf("ReleaseLease of its lease = %v, %v", released, err)
 	}
 }

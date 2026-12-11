@@ -47,6 +47,33 @@ func TestEtcdHooks(t *testing.T) {
 		t.Errorf("etcd-leave: %v, asked %v", r, left)
 	}
 
+	since := time.Date(2026, 12, 11, 9, 14, 5, 0, time.UTC)
+	var unlocked map[string]any
+	locked := serveAgent(t, map[string]any{
+		"GET /etcd/restart": agent.RestartLock{Holder: "cp2", Since: since, TTL: "27m13s", Lease: "30m0s", LeaseID: "694d7b2c1e0a5f13"},
+		"POST /etcd/restart/unlock": func(body map[string]any) any {
+			unlocked = body
+			return agent.RestartUnlocked{Deleted: true, Holder: "cp2"}
+		},
+	})
+	if r := run(t, locked, "etcd-restart-lock"); !ok(r) || r.GetMessage() != "cp2 holds etcd's restart reservation since 2026-12-11T09:14:05Z, for 27m13s more at most (lease 694d7b2c1e0a5f13 of 30m0s)" {
+		t.Errorf("etcd-restart-lock: %v", r)
+	}
+	unlock := map[string]any{"holder": "cp2", "lease": "694d7b2c1e0a5f13"}
+	if r := runWith(t, locked, "etcd-restart-unlock", unlock); !ok(r) || r.GetMessage() != "deleted etcd's restart reservation of cp2" || unlocked["holder"] != "cp2" || unlocked["lease"] != "694d7b2c1e0a5f13" {
+		t.Errorf("etcd-restart-unlock: %v, asked %v", r, unlocked)
+	}
+	free := serveAgent(t, map[string]any{
+		"GET /etcd/restart":         agent.RestartLock{},
+		"POST /etcd/restart/unlock": agent.RestartUnlocked{},
+	})
+	if r := run(t, free, "etcd-restart-lock"); !ok(r) || r.GetMessage() != "no one holds etcd's restart reservation" {
+		t.Errorf("etcd-restart-lock of none: %v", r)
+	}
+	if r := runWith(t, free, "etcd-restart-unlock", unlock); !ok(r) || r.GetMessage() != "no one holds etcd's restart reservation" {
+		t.Errorf("etcd-restart-unlock of none: %v", r)
+	}
+
 	refusing := serveAgent(t, map[string]any{
 		"POST /etcd/leave": &agent.Refusal{Reason: agent.ReasonQuorum, Message: "the voters left keep no quorum"},
 	})
@@ -60,12 +87,13 @@ func TestEtcdHooks(t *testing.T) {
 
 // The hooks that ask the agent declare their budgets, and each ends its request to the agent
 // before its budget, with room for the agent's requests to etcd or the API server: one for
-// status, etcd-members, api-servers, node-ready, components-current, uncordon, etcd-move-leader
-// and vip-release, two for etcd-remove-member, etcd-quorum and etcd-health.
+// status, etcd-members, api-servers, node-ready, components-current, uncordon, etcd-move-leader,
+// vip-release and the etcd-restart hooks, two for etcd-remove-member, etcd-quorum and etcd-health.
 func TestHookBudgets(t *testing.T) {
 	want := map[string]int{"status": 1, "etcd-members": 1, "etcd-remove-member": 2, "etcd-leave": 2,
 		"etcd-quorum": 2, "etcd-health": 2, "api-servers": 1, "node-ready": 1, "components-current": 1,
 		"drain": 2, "uncordon": 1, "etcd-move-leader": 1, "vip-release": 1, "revoke": 1,
+		"etcd-restart-reserve": 1, "etcd-restart-release": 1, "etcd-restart-lock": 1, "etcd-restart-unlock": 1,
 		"renew-kubelet-serving": 1, "restart-addons": 2, "reencrypt-secrets": 2, "token-secrets": 1, "encrypted-current": 2, "pods-trust-ca": 1, "tokens-current": 1}
 	for _, h := range New(Options{}).Handlers() {
 		requests, ok := want[h.Name()]
