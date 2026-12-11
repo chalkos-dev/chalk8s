@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.14.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.13.2...v0.14.0) (2026-12-11)
+
+
+### Features
+
+* **rollout:** hold etcd's restart reservation while a control plane reboots ([#94](https://github.com/chalkos-dev/chalkos-k8s/issues/94)) ([87de24d](https://github.com/chalkos-dev/chalkos-k8s/commit/87de24d38af7e2d0acd07bfebe3b3912d0649790))
+
+
+### Bug Fixes
+
+* **agent:** hold etcd restarts back on an unknown reservation ([#93](https://github.com/chalkos-dev/chalkos-k8s/issues/93)) ([43d6c33](https://github.com/chalkos-dev/chalkos-k8s/commit/43d6c33b4c1b775b3df2c7be5469e5b55aa9e8f1))
+* **agent:** keep etcd's quorum when renewing control-plane certificates ([#91](https://github.com/chalkos-dev/chalkos-k8s/issues/91)) ([a072c5b](https://github.com/chalkos-dev/chalkos-k8s/commit/a072c5b687911aa88a1c19bee76c8ea928807963))
+
+
+### Dependencies
+
+* update chalkos to v0.33.1 ([#96](https://github.com/chalkos-dev/chalkos-k8s/issues/96)) ([8c6b87a](https://github.com/chalkos-dev/chalkos-k8s/commit/8c6b87aeaf135803a425a68ddbdb7fc26a1712bd))
+* update chalkos-router to v0.12.1 ([#97](https://github.com/chalkos-dev/chalkos-k8s/issues/97)) ([8291775](https://github.com/chalkos-dev/chalkos-k8s/commit/829177554611385b60b57d983dbd4b15e51bc538))
+
 ## [0.13.2](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.13.1...v0.13.2) (2026-12-11)
 
 
