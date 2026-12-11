@@ -126,24 +126,11 @@ VIP per family, and the endpoint's first address must be one of the VIPs. Check 
 
 ## Announce the VIP over BGP
 
-The default mode of the VIP, `l2`, needs the control planes on one layer-2 segment: the holder
-announces the VIP there with gratuitous ARP and unsolicited neighbour advertisements. When the
-control planes sit on different links, or the nodes announce their addresses to a fabric over BGP,
-set `spec.vip.mode` to `routed`:
-
-```yaml title="cluster/cluster.yaml"
-apiVersion: k8s.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: default}
-spec:
-  endpoint: {endpointRef: {name: api, port: apiserver}}
-  vip: {endpointRef: {name: api}, mode: routed}
-  # images as above
-```
-
-The holder then adds the VIP to an interface that each control plane's `Node` names in
-`spec.vip.interface`, and the node's BGP speaker announces it.
-[Announce the VIP](bgp.md#announce-the-vip) sets up the interface and the speaker.
+The default mode of the VIP, `l2`, needs the control planes on one layer-2 segment. When they sit
+on different links, or the nodes announce their addresses to a fabric over BGP, set
+`spec.vip.mode` to `routed` in the `Cluster` and name an interface in each control plane's `Node`,
+as [Announce the VIP](bgp.md#announce-the-vip) describes. The election stays the same, and the
+holder's BGP speaker announces the VIP instead of gratuitous ARP and neighbour advertisements.
 
 ## Install the three and bring the cluster up
 
