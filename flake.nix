@@ -1,5 +1,5 @@
 {
-  description = "chalkos-k8s: the Kubernetes flavor of chalkos, a network OS built from NixOS modules";
+  description = "chalkos-k8s: the Kubernetes flavor of chalkos, which builds API-driven, immutable Linux distributions from NixOS modules";
 
   # chalkos pinned to a release, and its nixpkgs, which chalkos-k8s's images and programs build
   # with. chalkos-router, the router flavor, pinned to a release too: its FRR module and its Go
