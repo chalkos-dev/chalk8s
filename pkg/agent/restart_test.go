@@ -3,7 +3,9 @@ package agent
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -168,9 +170,8 @@ func TestReserveRestartWithoutReservation(t *testing.T) {
 	}
 }
 
-// restartedOnRenewal makes the node's etcd member serve the certificate the renewal wrote, as
-// once the kubelet started it again: the file takes the certificate the test member serves.
-func restartedOnRenewal(t *testing.T, s *testNode) {
+// servedCertificate is the certificate the node's etcd member serves.
+func servedCertificate(t *testing.T, s *testNode) *x509.Certificate {
 	t.Helper()
 	u, err := url.Parse(s.k.o.LocalEtcd)
 	if err != nil {
@@ -181,9 +182,100 @@ func restartedOnRenewal(t *testing.T, s *testNode) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: conn.ConnectionState().PeerCertificates[0].Raw})
+	return conn.ConnectionState().PeerCertificates[0]
+}
+
+// restartedOnRenewal makes the node's etcd member serve the certificate the renewal wrote, as
+// once the kubelet started it again: the renewal's certificate becomes the one the test member
+// serves.
+func restartedOnRenewal(t *testing.T, s *testNode) {
+	t.Helper()
+	cert := servedCertificate(t, s)
+	s.k.mu.Lock()
+	defer s.k.mu.Unlock()
+	if s.k.renewal.lease == 0 {
+		t.Fatal("no renewal's restart to release")
+	}
+	s.k.renewal.cert = cert
+}
+
+// restartMarked is the holder of the mark of a renewal's restart.
+func restartMarked(t *testing.T, cli *etcd.Client) string {
+	t.Helper()
+	holder, err := cli.Reserved(context.Background(), etcdRestartMark)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return holder
+}
+
+// A renewal hands its reservation to the watcher only once it wrote the certificates: a tick
+// between the reservation and the write, while the member still serves the certificate on disk
+// and is a healthy voter, leaves the reservation.
+func TestRenewalReleasesNothingBeforeItWrites(t *testing.T) {
+	t.Parallel()
+	s, cli, _ := memberNode(t, "cp2", "cp3")
+	ctx := context.Background()
+	// The member serves the certificate on disk, as before any renewal.
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: servedCertificate(t, s).Raw})
 	if err := os.WriteFile(filepath.Join(s.k.state.PKI, kpki.FileEtcdServer), cert, 0o600); err != nil {
 		t.Fatal(err)
+	}
+	stop := errors.New("stopped before the write")
+	err := s.k.state.RenewControlPlane(ctx, time.Now(), func(ctx context.Context) error {
+		if lease, err := s.k.mayRestartEtcd(ctx); err != nil || lease == 0 {
+			t.Fatalf("reserve the renewal's restart: %d, %v", lease, err)
+		}
+		s.k.releaseRenewal(ctx)
+		return stop
+	})
+	if !errors.Is(err, stop) {
+		t.Fatalf("renewal: %v", err)
+	}
+	if got := restartReserved(t, cli); got != "n1" {
+		t.Errorf("restart reserved by %q after a tick before the write, want n1", got)
+	}
+	if got := restartMarked(t, cli); got != "n1" {
+		t.Errorf("restart marked by %q after a tick before the write, want n1", got)
+	}
+}
+
+// A reboot's completion leaves the reservation while a renewal of the same node marked a restart
+// that may still be ahead, whether the renewal or the reboot reserved first, and releases it
+// once the renewal's watcher saw the member restarted on the renewed certificate.
+func TestReleaseRestartWaitsForRenewal(t *testing.T) {
+	t.Parallel()
+	for _, rebootFirst := range []bool{false, true} {
+		s, cli, _ := memberNode(t, "cp2", "cp3")
+		a := agentOf(s)
+		ctx := context.Background()
+		if rebootFirst {
+			if res, err := a.ReserveRestart(ctx, "n1"); err != nil || !res.Reserved {
+				t.Fatalf("reserve n1's reboot: %+v, %v", res, err)
+			}
+		}
+		if renewed, err := renewLeaves(t, s); err != nil || !renewed {
+			t.Fatalf("renewal: renewed %v, %v", renewed, err)
+		}
+		if !rebootFirst {
+			if res, err := a.ReserveRestart(ctx, "n1"); err != nil || !res.Reserved {
+				t.Fatalf("reserve n1's reboot: %+v, %v", res, err)
+			}
+		}
+		if released, err := a.ReleaseRestart(ctx, "n1"); err == nil || !strings.Contains(err.Error(), "waiting for the renewal of n1's certificates") || released {
+			t.Errorf("reboot first %v: completion while the renewal's restart is ahead: released %v, %v", rebootFirst, released, err)
+		}
+		if got := restartReserved(t, cli); got != "n1" {
+			t.Errorf("reboot first %v: restart reserved by %q, want n1", rebootFirst, got)
+		}
+		restartedOnRenewal(t, s)
+		s.k.releaseRenewal(ctx)
+		if got := restartMarked(t, cli); got != "" {
+			t.Errorf("reboot first %v: restart marked by %q once etcd restarted", rebootFirst, got)
+		}
+		if released, err := a.ReleaseRestart(ctx, "n1"); err != nil || !released {
+			t.Errorf("reboot first %v: completion once the renewal's restart is over: released %v, %v", rebootFirst, released, err)
+		}
 	}
 }
 
@@ -206,7 +298,10 @@ func TestRenewalReleasesReservation(t *testing.T) {
 	if got := restartReserved(t, cli); got != "" {
 		t.Errorf("restart reserved by %q once etcd restarted", got)
 	}
-	if s.k.renewalLease != 0 {
+	if got := restartMarked(t, cli); got != "" {
+		t.Errorf("restart marked by %q once etcd restarted", got)
+	}
+	if s.k.renewal.lease != 0 {
 		t.Error("the renewal's lease is still to be released")
 	}
 }
@@ -234,7 +329,7 @@ func TestRenewalKeepsReservationWhileUnhealthy(t *testing.T) {
 	if got := restartReserved(t, cp2); got != "n1" {
 		t.Errorf("restart reserved by %q while n1's member is down, want n1", got)
 	}
-	if s.k.renewalLease == 0 {
+	if s.k.renewal.lease == 0 {
 		t.Error("the renewal gave up releasing its reservation")
 	}
 }
@@ -255,8 +350,8 @@ func TestRenewalLeavesRebootReservation(t *testing.T) {
 		if renewed, err := renewLeaves(t, s); err != nil || !renewed {
 			t.Fatalf("renewal: renewed %v, %v", renewed, err)
 		}
-		if rebootFirst && s.k.renewalLease != 0 {
-			t.Error("the renewal took the reboot's reservation for its own")
+		if r, err := cli.Reservation(ctx, etcdRestartKey); err != nil || rebootFirst && r.Lease == s.k.renewal.lease {
+			t.Errorf("the renewal took the reboot's reservation for its own: %+v, %v", r, err)
 		}
 		if !rebootFirst {
 			if res, err := a.ReserveRestart(ctx, "n1"); err != nil || !res.Reserved {

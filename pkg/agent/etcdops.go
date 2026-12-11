@@ -38,6 +38,8 @@ const (
 	ReasonMemberSilent = "MEMBER_SILENT"
 	// ReasonRefused: etcd refused the change.
 	ReasonRefused = "REFUSED"
+	// ReasonOtherHolder: etcd's restart reservation is not the one an unlock names.
+	ReasonOtherHolder = "OTHER_HOLDER"
 	// ReasonNoNode: the cluster has no Node of the name, or the name is none.
 	ReasonNoNode = "NO_NODE"
 	// ReasonEmptyDirVolumes: a drain would delete the data of pods' emptyDir volumes.
@@ -50,7 +52,7 @@ const (
 var Reasons = []string{
 	ReasonNotControlPlane, ReasonNotEtcdMember, ReasonLeftEtcd, ReasonUnknownMember, ReasonOwnMember,
 	ReasonQuorum, ReasonEtcdSplit, ReasonMemberSilent, ReasonRefused, ReasonNoNode, ReasonEmptyDirVolumes,
-	ReasonDrainFailed, ReasonRevokedListFull,
+	ReasonDrainFailed, ReasonRevokedListFull, ReasonOtherHolder,
 }
 
 // Refusal is an answer of the agent that asking again does not change, which the hooks answer

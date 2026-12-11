@@ -50,9 +50,9 @@ type side struct {
 	started     bool
 	// stopped is set once chalkd stops; no loop starts after it.
 	stopped bool
-	// renewalLease is the lease of the restart reservation the last renewal of the control
-	// plane's certificates took, until releaseRenewal released it; 0 when there is none.
-	renewalLease int64
+	// renewal is the restart the last renewal of the control plane's certificates reserved, once
+	// it wrote them, until releaseRenewal released it; the zero renewalRestart when there is none.
+	renewal renewalRestart
 	// split says why the node's etcd and the other control planes' belong to different clusters.
 	split string
 	// reload asks the running loop to start again.

@@ -36,7 +36,7 @@ func TestConform(t *testing.T) {
 			{Hook: "etcd-leave", Args: map[string]any{"throughOthers": false, "leader": ""}, Want: "RESULT_RETRY"},
 			{Hook: "etcd-remove-member", Args: map[string]any{"member": "cp2", "ignoreQuorum": false, "leader": ""}, Want: "RESULT_RETRY"},
 			{Hook: "etcd-restart-lock", Want: "RESULT_RETRY"},
-			{Hook: "etcd-restart-unlock", Want: "RESULT_RETRY"},
+			{Hook: "etcd-restart-unlock", Args: map[string]any{"holder": "cp2", "lease": ""}, Want: "RESULT_RETRY"},
 			{Hook: "plan", Args: map[string]any{"nodes": map[string]any{}, "flags": map[string]any{"allowDowngrade": false, "deleteEmptyDir": false}}, Want: "RESULT_OK"},
 			{Hook: "etcd-quorum", Args: map[string]any{"node": "cp1", "reboot": true}, Want: "RESULT_RETRY"},
 			{Hook: "etcd-health", Want: "RESULT_OK"},

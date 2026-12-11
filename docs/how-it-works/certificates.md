@@ -148,10 +148,12 @@ reservation for its drain and reboot, as
 every planned restart of an etcd member. While a node holds it, other control planes hold their
 renewals and reboots, and the gate counts the holder's member as unhealthy. A renewal tried again
 while its node holds the reservation renews it for another five minutes, and never shortens a
-longer reservation the node holds for its reboot. Once a minute the agent checks whether the
-restart is over: its etcd member serves the renewed certificate and is a healthy voter. Then it
-deletes the reservation, as long as it is still on the lease the renewal took, which leaves a
-reservation that a reboot took in the node's name since alone. A renewal's reservation thus lasts
+longer reservation the node holds for its reboot. Once the renewal wrote the certificates and the
+static pods, and not before, the agent checks once a minute whether the restart is over: its etcd
+member serves the certificate the renewal wrote and is a healthy voter. Then it deletes the
+reservation, as long as it is still on the lease the renewal took, which leaves a reservation that
+a reboot took in the node's name since alone. It also deletes the renewal's mark, which keeps a
+reboot's completion from releasing the reservation while the restart may still be ahead. A renewal's reservation thus lasts
 about a minute or two, and five minutes when the agent cannot release it. When the reservation cannot be read, both the renewal and the gate wait. A renewal
 that has to wait is tried again with the agent's usual backoff, from one minute up to an hour,
 and chalkd logs:

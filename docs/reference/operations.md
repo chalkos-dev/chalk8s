@@ -26,7 +26,7 @@ declare them.
 | [`etcd-leave`](#etcd-leave) | Takes a control plane out of the cluster's etcd | the control plane `--node` names | an admin client file or the secrets file |
 | [`etcd-remove-member`](#etcd-remove-member) | Removes a member from etcd through another control plane | the first other control plane by name that answers | an admin client file or the secrets file |
 | [`etcd-restart-lock`](#etcd-restart-lock) | Shows which control plane holds etcd's restart reservation | the first control plane by name that answers | a reader client file or the secrets file |
-| [`etcd-restart-unlock`](#etcd-restart-unlock) | Deletes etcd's restart reservation, whoever holds it | the first control plane by name that answers | an admin client file or the secrets file |
+| [`etcd-restart-unlock`](#etcd-restart-unlock) | Deletes etcd's restart reservation of the holder it names | the first control plane by name that answers | an admin client file or the secrets file |
 | [`registry-list`](#registry-list) | Lists the images of the cluster registry | every node | a reader client file or the secrets file |
 | [`registry-delete`](#registry-delete) | Deletes an image from the cluster registry | every node | an admin client file or the secrets file |
 | [`registry-gc`](#registry-gc) | Frees the space of blobs no image references | every node | an admin client file or the secrets file |
@@ -190,11 +190,12 @@ chalkctl k8s etcd-restart-lock [--lock FILE] [flags]
 ```
 
 Shows etcd's restart reservation, which a control plane takes before a planned restart of its
-etcd member: a renewal of its certificates, until the member is a healthy voter again or for five
-minutes at most, or a rollout's reboot, until it is back or for 30 minutes at most.
+etcd member: a renewal of its certificates, until the member is a healthy voter and serves the
+renewed certificate, or for five minutes at most, or a rollout's reboot, until the member is a
+healthy voter again, or until its lease expires after 30 minutes.
 [Upgrades](../how-it-works/upgrades.md#one-etcd-member-restarts-at-a-time) explains it. The answer
 names the holder, when its lease was granted, how long the reservation lasts at most, and the
-lease's length. A holder that takes the reservation again moves it to a new lease, so the time is
+lease's ID and length. A holder that takes the reservation again moves it to a new lease, so the time is
 that of its latest reservation.
 
 | Flag | Type | Default | Description |
@@ -203,7 +204,7 @@ that of its latest reservation.
 
 ```console
 $ chalkctl k8s etcd-restart-lock --cluster lab
-etcd-restart-lock etcd-restart-lock on cp1                       OK  cp2 holds etcd's restart reservation since 2026-12-11T09:14:05Z, for 27m13s more at most (a lease of 30m0s)
+etcd-restart-lock etcd-restart-lock on cp1                       OK  cp2 holds etcd's restart reservation since 2026-12-11T09:14:05Z, for 27m13s more at most (lease 694d7b2c1e0a5f13 of 30m0s)
 ```
 
 Without a holder the control plane answers `no one holds etcd's restart reservation`.
@@ -211,10 +212,11 @@ Without a holder the control plane answers `no one holds etcd's restart reservat
 ## etcd-restart-unlock
 
 ```sh
-chalkctl k8s etcd-restart-unlock [--unlocked FILE] [flags]
+chalkctl k8s etcd-restart-unlock --holder NODE [--lease ID] [--unlocked FILE] [flags]
 ```
 
-Deletes etcd's restart reservation, whoever holds it, and names the holder it deleted. The holder
+Deletes etcd's restart reservation while the holder `--holder` names holds it, on the lease
+`--lease` names when given, as [`etcd-restart-lock`](#etcd-restart-lock) shows them. The holder
 need not answer, so the operation also frees a reservation whose node is gone. Use it when a node
 that holds the reservation will not come back, so renewals and reboots of the other control planes
 need not wait for the lease to expire. Delete it only when the holder's etcd member is not about to
@@ -223,14 +225,18 @@ etcd then loses its quorum.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
+| `--holder` | string | — | The holder whose reservation to delete, as etcd-restart-lock shows it. |
+| `--lease` | string | — | The ID of the reservation's lease, as etcd-restart-lock shows it; any lease when empty. |
 | `--unlocked` | string | standard output | File to write the result to, - for standard output. |
 
 ```console
-$ chalkctl k8s etcd-restart-unlock --cluster lab
+$ chalkctl k8s etcd-restart-unlock --cluster lab --holder cp2 --lease 694d7b2c1e0a5f13
 etcd-restart-unlock etcd-restart-unlock on cp1                   OK  deleted etcd's restart reservation of cp2
 ```
 
-Without a holder the control plane answers `no one held etcd's restart reservation`.
+When another holder or lease holds the reservation, as when the one you looked at expired and
+another control plane reserved since, the control plane answers DENIED `OTHER_HOLDER`, names the
+holder, and deletes nothing. Without a holder it answers `no one holds etcd's restart reservation`.
 
 ## registry-list
 

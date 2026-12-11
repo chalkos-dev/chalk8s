@@ -513,55 +513,63 @@ func (cli *Client) Local(ctx context.Context, endpoint string) (Member, []Member
 // there renews the reservation for ttl from now, unless it lasts longer already: a short
 // reservation never cuts a long one of the same holder short.
 func (cli *Client) Reserve(ctx context.Context, key, value string, ttl time.Duration) (string, error) {
-	holder, _, err := cli.ReserveLease(ctx, key, value, ttl)
+	holder, _, err := cli.ReserveLease(ctx, key, value, ttl, "")
 	return holder, err
 }
 
-// ReserveLease is Reserve, and also returns the lease it granted the reservation, 0 when it
-// granted none: when another value holds the key, or the caller's reservation lasts longer
-// already.
-func (cli *Client) ReserveLease(ctx context.Context, key, value string, ttl time.Duration) (string, int64, error) {
-	if r, err := cli.Reservation(ctx, key); err != nil {
-		return "", 0, err
-	} else if r.Holder == value && r.TTL >= ttl {
-		return value, 0, nil
+// ReserveLease is Reserve, and also returns the lease it granted, 0 when it granted none: when
+// another value holds the key, or the caller's reservation lasts longer already and there is no
+// mark. A mark, unless "", is a key ReserveLease also puts value at on the lease it grants, for
+// ttl, whenever the reservation is the caller's after, also when the reservation keeps its longer
+// lease: it records that the caller reserved for ttl within a reservation of its own. The write
+// takes place only while the reservation is as ReserveLease read it, so a reservation that
+// changed meanwhile, as when the same holder reserved for longer, is read again.
+func (cli *Client) ReserveLease(ctx context.Context, key, value string, ttl time.Duration, mark string) (string, int64, error) {
+	for {
+		r, err := cli.Reservation(ctx, key)
+		switch {
+		case err != nil:
+			return "", 0, err
+		case r.Holder != "" && r.Holder != value:
+			return r.Holder, 0, nil
+		}
+		keep := r.Holder == value && r.TTL >= ttl
+		if keep && mark == "" {
+			return value, 0, nil
+		}
+		lease, err := cli.Grant(ctx, int64(ttl/time.Second))
+		if err != nil {
+			return "", 0, err
+		}
+		var puts []clientv3.Op
+		if !keep {
+			// A reservation that was the caller's already moves to the new lease; the one before
+			// ends with its ttl.
+			puts = append(puts, clientv3.OpPut(key, value, clientv3.WithLease(lease.ID)))
+		}
+		if mark != "" {
+			puts = append(puts, clientv3.OpPut(mark, value, clientv3.WithLease(lease.ID)))
+		}
+		// A key that is not there compares with a revision of 0.
+		resp, err := cli.Txn(ctx).If(clientv3.Compare(clientv3.ModRevision(key), "=", r.Revision)).Then(puts...).Commit()
+		if err == nil && resp.Succeeded {
+			return value, int64(lease.ID), nil
+		}
+		// An unused lease that is not revoked ends with its ttl.
+		_, _ = cli.Revoke(ctx, lease.ID)
+		if err != nil {
+			return "", 0, err
+		}
 	}
-	lease, err := cli.Grant(ctx, int64(ttl/time.Second))
-	if err != nil {
-		return "", 0, err
-	}
-	put := clientv3.OpPut(key, value, clientv3.WithLease(lease.ID))
-	resp, err := cli.Txn(ctx).
-		If(clientv3.Compare(clientv3.CreateRevision(key), "=", 0)).
-		Then(put).
-		Else(clientv3.OpTxn([]clientv3.Cmp{clientv3.Compare(clientv3.Value(key), "=", value)}, []clientv3.Op{put}, []clientv3.Op{clientv3.OpGet(key)})).
-		Commit()
-	if err != nil {
-		return "", 0, err
-	}
-	if resp.Succeeded {
-		return value, int64(lease.ID), nil
-	}
-	// The reservation was the caller's already and moved to the new lease; the one before ends
-	// with its ttl.
-	other := resp.Responses[0].GetResponseTxn()
-	if other.Succeeded {
-		return value, int64(lease.ID), nil
-	}
-	// An unused lease that is not revoked ends with its ttl.
-	_, _ = cli.Revoke(ctx, lease.ID)
-	// The key may have expired since the comparison.
-	if kvs := other.Responses[0].GetResponseRange().Kvs; len(kvs) > 0 {
-		return string(kvs[0].Value), 0, nil
-	}
-	return "", 0, nil
 }
 
 // Reservation is a reservation Reserve took: its holder, "" when there is none, how long it lasts
-// still, and how long its lease was granted for.
+// still, how long its lease was granted for, the lease, and the revision of its last change.
 type Reservation struct {
 	Holder       string
 	TTL, Granted time.Duration
+	Lease        int64
+	Revision     int64
 }
 
 // Reservation reads the reservation at key with its lease; the zero Reservation when there is
@@ -572,7 +580,7 @@ func (cli *Client) Reservation(ctx context.Context, key string) (Reservation, er
 		return Reservation{}, err
 	}
 	kv := resp.Kvs[0]
-	r := Reservation{Holder: string(kv.Value)}
+	r := Reservation{Holder: string(kv.Value), Lease: kv.Lease, Revision: kv.ModRevision}
 	if kv.Lease == 0 {
 		return r, nil
 	}
@@ -585,12 +593,14 @@ func (cli *Client) Reservation(ctx context.Context, key string) (Reservation, er
 	return r, nil
 }
 
-// Release deletes the reservation at key while value holds it, and reports whether it did.
-func (cli *Client) Release(ctx context.Context, key, value string) (bool, error) {
-	resp, err := cli.Txn(ctx).
-		If(clientv3.Compare(clientv3.Value(key), "=", value)).
-		Then(clientv3.OpDelete(key)).
-		Commit()
+// Release deletes the reservation at key while value holds it and there is no key unless, as
+// ReserveLease's mark, and reports whether it did. unless "" is no condition.
+func (cli *Client) Release(ctx context.Context, key, value, unless string) (bool, error) {
+	cmps := []clientv3.Cmp{clientv3.Compare(clientv3.Value(key), "=", value)}
+	if unless != "" {
+		cmps = append(cmps, clientv3.Compare(clientv3.CreateRevision(unless), "=", 0))
+	}
+	resp, err := cli.Txn(ctx).If(cmps...).Then(clientv3.OpDelete(key)).Commit()
 	if err != nil {
 		return false, err
 	}
@@ -598,27 +608,48 @@ func (cli *Client) Release(ctx context.Context, key, value string) (bool, error)
 }
 
 // ReleaseLease deletes the reservation at key while value holds it on lease, which ReserveLease
-// granted, and reports whether it did. A reservation that moved to another lease since, as when
-// the holder reserved again for longer, stays.
-func (cli *Client) ReleaseLease(ctx context.Context, key, value string, lease int64) (bool, error) {
-	resp, err := cli.Txn(ctx).
-		If(clientv3.Compare(clientv3.Value(key), "=", value), clientv3.Compare(clientv3.LeaseValue(key), "=", clientv3.LeaseID(lease))).
-		Then(clientv3.OpDelete(key)).
-		Commit()
+// granted, and the mark, unless "", while it is on lease, and reports whether it deleted the
+// reservation. A reservation that moved to another lease since, as when the holder reserved again
+// for longer, stays.
+func (cli *Client) ReleaseLease(ctx context.Context, key, value string, lease int64, mark string) (bool, error) {
+	ops := []clientv3.Op{clientv3.OpTxn(
+		[]clientv3.Cmp{clientv3.Compare(clientv3.Value(key), "=", value), clientv3.Compare(clientv3.LeaseValue(key), "=", clientv3.LeaseID(lease))},
+		[]clientv3.Op{clientv3.OpDelete(key)}, nil)}
+	if mark != "" {
+		ops = append(ops, clientv3.OpTxn(
+			[]clientv3.Cmp{clientv3.Compare(clientv3.LeaseValue(mark), "=", clientv3.LeaseID(lease))},
+			[]clientv3.Op{clientv3.OpDelete(mark)}, nil))
+	}
+	resp, err := cli.Txn(ctx).Then(ops...).Commit()
 	if err != nil {
 		return false, err
 	}
-	return resp.Succeeded, nil
+	return resp.Responses[0].GetResponseTxn().Succeeded, nil
 }
 
-// Unreserve deletes the reservation at key whoever holds it, and returns the holder it deleted,
-// "" when there was none.
-func (cli *Client) Unreserve(ctx context.Context, key string) (string, error) {
-	resp, err := cli.Delete(ctx, key, clientv3.WithPrevKV())
-	if err != nil || len(resp.PrevKvs) == 0 {
-		return "", err
+// Unreserve deletes the reservation at key while value holds it, on lease unless that is 0, and
+// the mark, unless "", while value is there too. It returns whether it deleted the reservation,
+// and the holder at key otherwise, "" when there is none.
+func (cli *Client) Unreserve(ctx context.Context, key, value string, lease int64, mark string) (bool, string, error) {
+	cmps := []clientv3.Cmp{clientv3.Compare(clientv3.Value(key), "=", value)}
+	if lease != 0 {
+		cmps = append(cmps, clientv3.Compare(clientv3.LeaseValue(key), "=", clientv3.LeaseID(lease)))
 	}
-	return string(resp.PrevKvs[0].Value), nil
+	ops := []clientv3.Op{clientv3.OpDelete(key)}
+	if mark != "" {
+		ops = append(ops, clientv3.OpTxn([]clientv3.Cmp{clientv3.Compare(clientv3.Value(mark), "=", value)}, []clientv3.Op{clientv3.OpDelete(mark)}, nil))
+	}
+	resp, err := cli.Txn(ctx).If(cmps...).Then(ops...).Else(clientv3.OpGet(key)).Commit()
+	if err != nil {
+		return false, "", err
+	}
+	if resp.Succeeded {
+		return true, value, nil
+	}
+	if kvs := resp.Responses[0].GetResponseRange().Kvs; len(kvs) > 0 {
+		return false, string(kvs[0].Value), nil
+	}
+	return false, "", nil
 }
 
 // Reserved returns the value at key, "" when there is none.

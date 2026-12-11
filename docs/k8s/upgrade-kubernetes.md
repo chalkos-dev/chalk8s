@@ -216,7 +216,9 @@ takes etcd's restart reservation first, so only one member restarts at a time. T
 the member of the node that holds the reservation as unhealthy and names it:
 `without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs; cp2: it holds
 etcd's restart reservation`. A renewal holds the reservation until its member is a healthy voter
-again, five minutes at most, and a rebooting control plane until it is back, or for 30 minutes at most when it does not come back.
+and serves the renewed certificate, five minutes at most. A rebooting control plane holds it until
+its member is a healthy voter again; while the member stays down or a learner, the reservation
+stays until its lease expires, 30 minutes after the reboot took it.
 `chalkctl k8s etcd-restart-lock` shows the holder and how long the reservation lasts.
 [Upgrades](../how-it-works/upgrades.md#one-etcd-member-restarts-at-a-time) explains the
 reservation.

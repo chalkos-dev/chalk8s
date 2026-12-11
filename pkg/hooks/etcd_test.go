@@ -48,24 +48,29 @@ func TestEtcdHooks(t *testing.T) {
 	}
 
 	since := time.Date(2026, 12, 11, 9, 14, 5, 0, time.UTC)
+	var unlocked map[string]any
 	locked := serveAgent(t, map[string]any{
-		"GET /etcd/restart":         agent.RestartLock{Holder: "cp2", Since: since, TTL: "27m13s", Lease: "30m0s"},
-		"POST /etcd/restart/unlock": agent.RestartLock{Holder: "cp2"},
+		"GET /etcd/restart": agent.RestartLock{Holder: "cp2", Since: since, TTL: "27m13s", Lease: "30m0s", LeaseID: "694d7b2c1e0a5f13"},
+		"POST /etcd/restart/unlock": func(body map[string]any) any {
+			unlocked = body
+			return agent.RestartUnlocked{Deleted: true, Holder: "cp2"}
+		},
 	})
-	if r := run(t, locked, "etcd-restart-lock"); !ok(r) || r.GetMessage() != "cp2 holds etcd's restart reservation since 2026-12-11T09:14:05Z, for 27m13s more at most (a lease of 30m0s)" {
+	if r := run(t, locked, "etcd-restart-lock"); !ok(r) || r.GetMessage() != "cp2 holds etcd's restart reservation since 2026-12-11T09:14:05Z, for 27m13s more at most (lease 694d7b2c1e0a5f13 of 30m0s)" {
 		t.Errorf("etcd-restart-lock: %v", r)
 	}
-	if r := run(t, locked, "etcd-restart-unlock"); !ok(r) || r.GetMessage() != "deleted etcd's restart reservation of cp2" {
-		t.Errorf("etcd-restart-unlock: %v", r)
+	unlock := map[string]any{"holder": "cp2", "lease": "694d7b2c1e0a5f13"}
+	if r := runWith(t, locked, "etcd-restart-unlock", unlock); !ok(r) || r.GetMessage() != "deleted etcd's restart reservation of cp2" || unlocked["holder"] != "cp2" || unlocked["lease"] != "694d7b2c1e0a5f13" {
+		t.Errorf("etcd-restart-unlock: %v, asked %v", r, unlocked)
 	}
 	free := serveAgent(t, map[string]any{
 		"GET /etcd/restart":         agent.RestartLock{},
-		"POST /etcd/restart/unlock": agent.RestartLock{},
+		"POST /etcd/restart/unlock": agent.RestartUnlocked{},
 	})
 	if r := run(t, free, "etcd-restart-lock"); !ok(r) || r.GetMessage() != "no one holds etcd's restart reservation" {
 		t.Errorf("etcd-restart-lock of none: %v", r)
 	}
-	if r := run(t, free, "etcd-restart-unlock"); !ok(r) || r.GetMessage() != "no one held etcd's restart reservation" {
+	if r := runWith(t, free, "etcd-restart-unlock", unlock); !ok(r) || r.GetMessage() != "no one holds etcd's restart reservation" {
 		t.Errorf("etcd-restart-unlock of none: %v", r)
 	}
 

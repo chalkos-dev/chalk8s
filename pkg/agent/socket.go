@@ -229,8 +229,13 @@ func (a *Agent) Serve(ctx context.Context, path string) error {
 		answer(w, l, err)
 	})
 	mux.HandleFunc("POST /etcd/restart/unlock", func(w http.ResponseWriter, r *http.Request) {
-		holder, err := a.RestartUnlock(r.Context())
-		answer(w, RestartLock{Holder: holder}, err)
+		var req RestartUnlockArgs
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			answer(w, nil, err)
+			return
+		}
+		res, err := a.RestartUnlock(r.Context(), req)
+		answer(w, res, err)
 	})
 	mux.HandleFunc("POST /retire", func(w http.ResponseWriter, r *http.Request) {
 		var req RetireRequest

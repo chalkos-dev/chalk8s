@@ -96,20 +96,20 @@ func (h *Hooks) etcdRestartLock(ctx context.Context, _ hook.Call, _ hook.None) h
 	if l.Holder == "" {
 		return hook.OK(l, "no one holds etcd's restart reservation")
 	}
-	return hook.OK(l, "%s holds etcd's restart reservation since %s, for %s more at most (a lease of %s)", l.Holder, l.Since.Format(time.RFC3339), l.TTL, l.Lease)
+	return hook.OK(l, "%s holds etcd's restart reservation since %s, for %s more at most (lease %s of %s)", l.Holder, l.Since.Format(time.RFC3339), l.TTL, l.LeaseID, l.Lease)
 }
 
-// etcdRestartUnlock deletes etcd's restart reservation whoever holds it, as after its holder was
-// lost.
-func (h *Hooks) etcdRestartUnlock(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[agent.RestartLock] {
-	var l agent.RestartLock
-	if err := askWithin(ctx, etcdMembersTimeout, h.o.Socket, http.MethodPost, "/etcd/restart/unlock", nil, &l); err != nil {
-		return failed[agent.RestartLock](err)
+// etcdRestartUnlock deletes etcd's restart reservation while the holder it names holds it, as
+// after its holder was lost.
+func (h *Hooks) etcdRestartUnlock(ctx context.Context, _ hook.Call, a agent.RestartUnlockArgs) hook.Result[agent.RestartUnlocked] {
+	var u agent.RestartUnlocked
+	if err := askWithin(ctx, etcdMembersTimeout, h.o.Socket, http.MethodPost, "/etcd/restart/unlock", a, &u); err != nil {
+		return failed[agent.RestartUnlocked](err)
 	}
-	if l.Holder == "" {
-		return hook.OK(l, "no one held etcd's restart reservation")
+	if !u.Deleted {
+		return hook.OK(u, "no one holds etcd's restart reservation")
 	}
-	return hook.OK(l, "deleted etcd's restart reservation of %s", l.Holder)
+	return hook.OK(u, "deleted etcd's restart reservation of %s", u.Holder)
 }
 
 // failed answers an error of the agent: DENIED with its reason when it refused, RETRY otherwise,

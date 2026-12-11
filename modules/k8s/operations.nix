@@ -9,8 +9,8 @@
 #   - etcd-remove-member removes the member --member, by name or ID, through another control
 #     plane, as for a control plane that is gone;
 #   - etcd-restart-lock shows etcd's restart reservation, which a renewal or a reboot of a control
-#     plane holds, and etcd-restart-unlock deletes it whoever holds it, as after its holder was
-#     lost.
+#     plane holds, and etcd-restart-unlock deletes it while the holder --holder, on the lease
+#     --lease when given, holds it, as after its holder was lost.
 {
   chalkosLib,
   config,
@@ -157,9 +157,17 @@ in
         ];
       };
       etcd-restart-unlock = chalkosLib.operation {
-        help = "Delete etcd's restart reservation, whoever holds it";
+        help = "Delete etcd's restart reservation of a holder, as after the holder was lost";
+        args = {
+          holder = str "The holder whose reservation to delete, as etcd-restart-lock shows it.";
+          lease = str "The ID of the reservation's lease, as etcd-restart-lock shows it; any lease when empty.";
+        };
         steps = [
           (hooks.etcd-restart-unlock.on (on.anyOf (cel "role.coordinator")) {
+            args = {
+              holder = cel "args.holder";
+              lease = cel "args.lease";
+            };
             output = {
               name = "unlocked";
               type = "text";

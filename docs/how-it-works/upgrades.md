@@ -210,13 +210,18 @@ the hand-off of etcd's leadership and the VIPs, and the shutdown and boot of a r
 its firmware. No agent renews it during the reboot, so a node that never comes back holds the
 other restarts back for 30 minutes at most. Then the lease expires and the others go on.
 [`chalkctl k8s etcd-restart-unlock`](../reference/operations.md#etcd-restart-unlock) deletes it
-sooner.
+sooner, while the holder and lease it names hold it.
 
 Once the node is back, after its ready gate, the completion action `etcd-restart-release` deletes
 the reservation, while the node still holds it, as soon as the node's etcd member is a healthy
 voter again. Until then it answers RETRY. The next control plane's gate can then pass at once,
-without waiting for the lease. A renewal releases its own reservation the same way, once its
-member restarted and is a healthy voter, and never one a reboot took. A run that stops or fails
+without waiting for the lease. A renewal releases its own reservation once its member serves the
+renewed certificate and is a healthy voter, and never one a reboot took. A renewal also marks its
+restart in etcd, under `/chalkos/k8s/etcd-restart-renewal`, for five minutes, including when its
+node holds the reservation for a reboot already. While that mark is there, `etcd-restart-release`
+answers RETRY with `waiting for the renewal of cp2's certificates to restart its etcd member`,
+because the kubelet may not have restarted the member on the renewed certificate yet. The agent
+deletes the mark once the member serves that certificate and is a healthy voter. A run that stops or fails
 after its first action and before the reboot runs the same action, which releases the reservation right away. A run that stops while
 the node reboots, or after its gate and before any action, leaves the lease to expire.
 
@@ -229,7 +234,7 @@ Before a reboot, `chalkctl k8s etcd-restart-lock` shows who holds the reservatio
 
 ```console
 $ chalkctl k8s etcd-restart-lock
-etcd-restart-lock etcd-restart-lock on cp1                       OK  cp2 holds etcd's restart reservation since 2026-12-11T09:14:05Z, for 27m13s more at most (a lease of 30m0s)
+etcd-restart-lock etcd-restart-lock on cp1                       OK  cp2 holds etcd's restart reservation since 2026-12-11T09:14:05Z, for 27m13s more at most (lease 694d7b2c1e0a5f13 of 30m0s)
 ```
 
 A reboot of cp1 while cp2 holds it waits at the gate with a message that names cp2:
@@ -239,8 +244,9 @@ cp1: beforeReboot gate etcd-quorum on cp2: RETRY 5s "without cp1 etcd has 1 heal
 ```
 
 The gate gives up after its timeout of one minute, and the run stops. A renewal holds the
-reservation until its etcd member is a healthy voter again, usually a minute or two and five
-minutes at most, and another reboot until it is back. Once
+reservation until its etcd member is a healthy voter and serves the renewed certificate, usually a
+minute or two and five minutes at most, and another reboot until its member is a healthy voter
+again. Once
 `etcd-restart-lock` shows no holder, run the same command again.
 
 ## A control plane's agent drains each node

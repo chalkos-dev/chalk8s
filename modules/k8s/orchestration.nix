@@ -147,8 +147,9 @@ in
           completion = true;
           args.node = cel "target.name";
         })
-        # Once the node's etcd member is a healthy voter again; also when the run stops or fails
-        # before the reboot. A node that never comes back keeps it until its lease expires.
+        # Once the node's etcd member is a healthy voter again, and no renewal of the node's
+        # certificates has a restart of the member ahead; also when the run stops or fails before
+        # the reboot. A node that never comes back keeps it until its lease expires.
         (hooks.etcd-restart-release.on anyControlPlane {
           when = cel "role.coordinator";
           completion = true;
