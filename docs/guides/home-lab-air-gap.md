@@ -63,24 +63,17 @@ The cluster runs the eight images of the `images` block of the `Cluster` documen
 
 They are the API server, the controller-manager, the scheduler, kube-proxy, etcd, CoreDNS and the
 pod sandbox from `registry.k8s.io`, and flannel from `ghcr.io`. FRR and the cluster registry run
-from the nodes' image. Copy each image by its digest into a directory of its own below
-`images/containers/`, which the example's `.gitignore` keeps out of git. The example's
-`policy.json` is the trust policy that skopeo needs; it accepts any image, because the digests pin
-them:
+from the nodes' image. List them in `refs`, and add the images of your workloads, each with its
+digest:
 
 ```sh
 refs=$(yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml)
-for ref in $refs; do
-  name="${ref%%@*}"    # registry/repository:tag
-  dir="images/containers/$name"
-  rm -rf "$dir" && mkdir -p "$dir"
-  skopeo copy --policy policy.json --all --preserve-digests "docker://${name%:*}@${ref#*@}" "dir:$dir"
-done
 ```
 
-Add the images of your workloads to `refs`, each with its digest.
-[Copy the cluster's images](../k8s/cluster-registry.md#copy-the-clusters-images) explains each
-part of the command.
+Then copy each into a directory of its own below `images/containers/` with the `for` loop of
+[Copy the cluster's images](../k8s/cluster-registry.md#copy-the-clusters-images), which explains
+the command. The example's `.gitignore` keeps `images/` out of git, and its `policy.json` is the
+trust policy that skopeo needs.
 
 ## Push the images to the cluster registry
 
@@ -96,21 +89,17 @@ fdc8:a1b2:c3d4:ff::13 node3
 EOF
 ```
 
-The registry accepts pushes only from a client certificate of the admin role. Issue an admin
-certificate for eight hours into `registry-certs`, as the three files skopeo reads, and push every
-image to each control plane:
+The registry accepts pushes only from a client certificate of the admin role. Issue one for eight
+hours into `registry-certs`, as the three files skopeo reads, and name the control planes as the
+push's endpoints:
 
 ```sh
 chalkctl client new -c lab --name push --role admin --ttl 8h --certs-dir registry-certs
-for ref in $refs; do
-  for node in node1 node2 node3; do
-    skopeo copy --policy policy.json --all --preserve-digests --dest-cert-dir registry-certs \
-      "dir:images/containers/${ref%%@*}" "docker://$node:5000/${ref%%@*}"
-  done
-done
+endpoints="node1 node2 node3"
 ```
 
-The example's `.gitignore` keeps `registry-certs/` out of git. Check that every control plane
+Push every image of `refs` to each endpoint with the `for` loop of
+[Push the images](../k8s/cluster-registry.md#push-the-images). The example's `.gitignore` keeps `registry-certs/` out of git. Check that every control plane
 holds every image:
 
 ```sh

@@ -306,30 +306,22 @@ minutes, and the files still name the new address: run `config apply` again with
 ## Install the controller
 
 The controller's release publishes `install.yaml`, which installs the controller in the namespace
-`chalkos-system` and names its image by tag and digest. Download it, and copy that image and
-busybox, which the checks below run, into the cluster registry, as
-[Copy the container images](home-lab-air-gap.md#copy-the-container-images) and
-[Push the images to the cluster registry](home-lab-air-gap.md#push-the-images-to-the-cluster-registry)
-do for the cluster's images:
+`chalkos-system` and names its image by tag and digest. Download it, and list that image and
+busybox, which the checks below run, in `refs`:
 
 ```sh
 curl -fsSLO https://github.com/chalkos-dev/chalkos-controller/releases/download/v0.6.1/install.yaml
 refs="$(yq 'select(.kind == "Deployment") | .spec.template.spec.containers[].image' install.yaml)
 docker.io/library/busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
-for ref in $refs; do
-  name="${ref%%@*}"
-  rm -rf "images/containers/$name" && mkdir -p "images/containers/$name"
-  skopeo copy --policy policy.json --all --preserve-digests "docker://${name%:*}@${ref#*@}" "dir:images/containers/$name"
-  for node in node1 node2 node3; do
-    skopeo copy --policy policy.json --all --preserve-digests --dest-cert-dir registry-certs \
-      "dir:images/containers/$name" "docker://$node:5000/$name"
-  done
-done
+endpoints="node1 node2 node3"
 ```
 
-`registry-certs` holds the admin certificate of the air-gapped lab's pushes. It expires after
-8 hours; issue it again as that guide does. `chalkctl k8s registry-list -c lab` then lists the
-controller's image on every node:
+Copy and push them with the `for` loops of
+[Copy the cluster's images](../k8s/cluster-registry.md#copy-the-clusters-images) and
+[Push the images](../k8s/cluster-registry.md#push-the-images), as the air-gapped lab did for the
+cluster's images. `registry-certs` holds that lab's admin certificate, which expires after 8 hours;
+[issue it again](home-lab-air-gap.md#push-the-images-to-the-cluster-registry) when it has.
+`chalkctl k8s registry-list -c lab` then lists the controller's image on every node:
 
 ```console
 $ chalkctl k8s registry-list -c lab | grep -E 'NODE|chalkos-controller|busybox'
