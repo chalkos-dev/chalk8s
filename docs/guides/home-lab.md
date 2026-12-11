@@ -15,17 +15,12 @@ two failures: a node keeps its address when one of its cables is pulled, and the
 stays up when one control plane goes down. Plan an afternoon; most of it goes into the first image
 builds and the installs.
 
-The same files run on real machines; [On real hardware](#on-real-hardware) lists what changes. The
-lab builds its own images and installer with Nix. They carry no Bootstrap CA: a machine that waits
-for its install accepts any chalkctl, and you check the machine by the certificate fingerprint on
-its console.
+The same files run on real machines; [On real hardware](#on-real-hardware) lists what changes.
 
 !!! info "An advanced IPv6 and BGP setup"
 
-    The lab shows chalkos-router and the BGP speaker of chalkos-k8s together; a home network does
-    not need a BGP fabric, NAT64 or a tunnel. [Build a cluster on real machines](cluster-on-machines.md)
-    builds a cluster on one IPv4 network without a router of its own, and explains the steps the
-    two guides share in more depth.
+    The lab shows chalkos-router and the BGP speaker of chalkos-k8s together. For a cluster on one
+    IPv4 network without a router of its own, follow [Build a cluster on real machines](cluster-on-machines.md).
 
 ## What you build
 
@@ -69,23 +64,16 @@ You replace it with a random /48 of your own in [Choose your own prefix](#choose
 | The router on the WAN network | `192.168.246.2`, the network's static lease for the router's `wan` port |
 
 The fabric carries IPv6 alone. The router's advertisements give every port on the fabric an address
-by SLAAC, a default gateway, the resolver and the NAT64 prefix. The resolver answers every name
-with addresses in `64:ff9b::/96`, and the NAT64 carries connections to them to the IPv4 internet,
-out of the router's `wan` port.
+by SLAAC, a default gateway, the resolver and the NAT64 prefix, and route the fabric's and the
+tunnel's prefixes through the router. The resolver's DNS64 and the NAT64 carry connections to the
+IPv4 internet out of the router's `wan` port.
 
 A node's own address is a /128 on its dummy interface `node0`. FRR, the BGP speaker of the nodes'
-image, announces it to the router over a session on each port, and the control plane that holds
-the API's VIP announces the VIP the same way. The router then has two equal paths to each address.
-When a cable or port fails, BFD ends that port's session within about a second, and the router
-forwards over the other port. The router sends each node a default route over the same
-sessions, which FRR installs with the node's own address as its source: a node reaches the other
-nodes, the API's VIP and the internet from the address its certificates name, which etcd checks
-of its peers. Traffic between the nodes passes through the router, so the cluster depends on the
-router. That holds for the ports' fabric addresses too: the router advertises the fabric's prefix
-off-link, with a route to it through itself, so a node answers another through the router. The
-router's firewall tracks connections, and drops one whose answers bypass it. The advertisements
-also route the tunnel's prefix through the router, so the workstation reaches a node's port
-before BGP comes up.
+image, announces it and, on the VIP's holder, the VIP to the router over a session on each port,
+so the router has two paths to each address and BFD drops a failed one within about a second. The
+router sends each node a default route with the node's own address as its source, as
+[Take the default route from the peers](../k8s/bgp.md#take-the-default-route-from-the-peers)
+explains. All traffic between the nodes passes through the router, so the cluster depends on it.
 
 ## Before you begin
 
@@ -105,10 +93,9 @@ You need:
 
 ## Prepare the files
 
-The example is part of the chalkos-k8s repository. Copy it into a repository of your own, and put
-it under git, because Nix reads a flake from the files git tracks. Nix copies those files into the
-Nix store, which every user of the workstation reads, so first keep the two files out of git that
-will hold the router's WireGuard key and the BGP password:
+Copy the example into a git repository of your own, since Nix reads a flake from the files git
+tracks. Nix copies those files into the world-readable Nix store, so first keep out of git the two
+files that will hold the router's WireGuard key and the BGP password:
 
 ```sh
 git clone https://github.com/chalkos-dev/chalkos-k8s
@@ -132,8 +119,7 @@ Run every later command in `homelab`. The example's files explain themselves in 
 | `vm.sh` | Creates and runs the VMs; `./vm.sh help` lists its commands. |
 
 The files hold two clusters, so every chalkctl command of this tutorial names its cluster with
-`-c`, short for `--cluster`: `edge` for the router, `lab` for the nodes. chalkctl reaches the
-nodes through the router, so bring `edge` up first.
+`-c`: `edge` for the router, `lab` for the nodes.
 
 ### Get the tools
 
@@ -147,12 +133,8 @@ nix develop
 ```
 
 Run every later command of this tutorial in that shell, so that chalkctl and the images come from
-the same chalkos revision. `vm.sh` uses your workstation's libvirt, which the shell leaves on the
-path.
-
-The diagnostic `addresses`, which shows a machine's ports, prints JSON, as `ip -json address show`
-does. Keep a jq filter in the shell that turns it into a line per port, with the port's name, MAC
-address, state and addresses beyond the link:
+the same chalkos revision. The diagnostic `addresses` prints a machine's ports as JSON, as
+`ip -json address show` does. Keep a jq filter in the shell that prints a line per port:
 
 ```sh
 ports='.[] | [.ifname, .address, .operstate,
@@ -173,12 +155,10 @@ chalkctl client new -c edge --name=alice --role=operator
 chalkctl client new -c lab --name=alice --role=operator
 ```
 
-`gen secrets` writes `edge.json` and `lab.json` and their public halves, which the `Cluster`
-documents of `chalkos.yaml` name, so the commands of this tutorial do not name them. The example's
-`.gitignore` keeps the secrets files out of git. `client new` writes each client into a chalkctl
-[context](https://chalkos.dev/operate/contexts/) named after its cluster, `edge` and `lab`. Both
-contexts name this directory's `chalkos.yaml`, and a command with `-c edge` or `-c lab` takes the
-client of that cluster's context.
+`gen secrets` writes `edge.json` and `lab.json`, which `chalkos.yaml` names and `.gitignore`
+keeps out of git. `client new` writes each client into a chalkctl
+[context](https://chalkos.dev/operate/contexts/) named after its cluster, which `-c edge` or
+`-c lab` then uses.
 
 !!! info "The secrets files are in plain text"
 
@@ -186,26 +166,10 @@ client of that cluster's context.
     cluster's private keys, so a real deployment encrypts it with age or SOPS, as
     [Manage secrets](https://chalkos.dev/operate/secrets/) describes.
 
-#### Switch between edge and lab
-
 The first context, `edge`, is the current one. `chalkctl context use lab` makes `lab` current, so
-the lab's commands run without `-c`, and `--context edge` runs one command on the router. The two
-`status` commands reach the router and node1 only once both are installed, at the end of
-[Install the nodes](#install-the-nodes):
-
-```sh
-chalkctl context use lab
-chalkctl status node1
-chalkctl status router --context edge
-```
-
-To see the current context in your prompt, add this to `~/.bashrc` or `~/.zshrc`; zsh also needs
-`setopt PROMPT_SUBST`:
-
-```sh
-chalkos_ps1() { local c; c=$(chalkctl context current 2>/dev/null) && [ -n "$c" ] && printf '[%s] ' "$c"; }
-PS1='$(chalkos_ps1)'"$PS1"
-```
+the lab's commands run without `-c`, and `--context edge` runs one command on the router.
+[Show the context in your prompt](https://chalkos.dev/operate/contexts/#show-the-context-in-your-prompt)
+puts the current context in your shell's prompt.
 
 ### Choose your own prefix
 
@@ -246,8 +210,7 @@ Replace the example's with a random one in both:
 sed -i "s/example-password/$(openssl rand -hex 16)/" router/secrets.yaml bgp/secrets.yaml
 ```
 
-The two files now hold real secrets in plain text. `.gitignore` keeps them out of git and the Nix
-store; chalkctl reads them from the working tree. Keep a backup of them with the secrets files.
+Keep a backup of the two files with the secrets files; chalkctl reads them from the working tree.
 
 ## Build the images and the installer
 
@@ -260,15 +223,11 @@ nix build .#node-metal -o images/node-metal
 nix build .#installer -o images/installer
 ```
 
-The first build takes a while. The router's image carries chalkos-router and no Kubernetes; the
-nodes' image carries the k8s flavor and FRR. `images/installer/` holds the installer's builds,
-among them the raw image `chalkos-installer.raw`, which `vm.sh` plugs into a VM as a USB stick.
-The installer holds no config of a node: it takes addresses on every Ethernet port, by DHCP and
-from router advertisements.
-
-The nodes' image declares the cluster's Kubernetes CAs and keys.
-[`chalkctl secrets sync`](https://chalkos.dev/reference/cli/chalkctl_secrets_sync/) generates them
-from the built images, and `chalkctl install` refuses an image whose materials the file lacks:
+The first build takes a while. `images/installer/` holds the raw image `chalkos-installer.raw`,
+which `vm.sh` plugs into a VM as a USB stick; the installer takes addresses on every Ethernet port,
+by DHCP and from router advertisements. The nodes' image declares the cluster's Kubernetes CAs and
+keys, which [`chalkctl secrets sync`](https://chalkos.dev/reference/cli/chalkctl_secrets_sync/)
+generates into the secrets files:
 
 ```sh
 chalkctl secrets sync -c edge
@@ -280,9 +239,8 @@ chalkctl secrets sync -c lab
 !!! info "Secure Boot"
 
     The guide installs the lab without Secure Boot. To use it, follow
-    [Install with Secure Boot](../k8s/secure-boot.md#in-the-home-lab) from here: it signs the
-    builds, creates the VMs with `--secure-boot` and enrols the keys before each install. Turning
-    Secure Boot on after the install makes a node ask for its recovery key at every boot.
+    [Install with Secure Boot](../k8s/secure-boot.md#in-the-home-lab) from here, before the
+    installs: turning it on later makes a node ask for its recovery key at every boot.
 
 Create the lab's networks and VMs:
 
@@ -290,10 +248,8 @@ Create the lab's networks and VMs:
 ./vm.sh create --nodes 3
 ```
 
-`vm.sh` uses system libvirt and checks first that it has OVMF and swtpm. It defines and starts the
-two networks, and defines the router and the nodes, switched off, each with UEFI firmware, a TPM
-2.0, an empty disk and virtio network ports. The MACs and the disk serials are those the example's
-files select:
+`vm.sh` starts the two networks and defines the VMs, switched off, each with UEFI firmware, a TPM
+2.0, an empty disk and the MACs and disk serials that the example's files select:
 
 | VM | Memory, vCPUs, disk | Ports | Disk serial |
 | --- | --- | --- | --- |
@@ -301,10 +257,8 @@ files select:
 | node1 | 4 GiB, 4, 64 GiB | `fabric-a` `02:00:00:00:11:01` and `fabric-b` `02:00:00:00:11:02`, both on the fabric | `chalkos-node1` |
 | node2, node3 | as node1 | as node1, with `12` and `13` in place of `11` | `chalkos-node2`, `chalkos-node3` |
 
-`--nodes 1` or `--nodes 2` creates fewer nodes; run `create` again with a larger number to add the
-others later. With fewer nodes, skip the steps for the missing ones. The test of the VIP in
-[Check BGP and failover](#check-bgp-and-failover) needs three. `./vm.sh status` shows the VMs'
-states and disks.
+`--nodes 1` or `--nodes 2` creates fewer nodes, and `create` with a larger number adds the others
+later; the test of the VIP needs three. `./vm.sh status` shows the VMs' states and disks.
 
 ## Install the router
 
@@ -321,73 +275,63 @@ Plug the installer in as a USB stick, start the router and open its serial conso
 ./vm.sh console router
 ```
 
-The stick comes second in the boot order, after the empty system disk, so the firmware boots the
-installer. Ctrl+] leaves the console. chalkd prints its certificate's fingerprint, 64 hex
-characters, and the address the WAN network's DHCP server gave the `wan` port:
+The firmware boots the installer, since the system disk is empty. Ctrl+] leaves the console.
+chalkd prints its certificate's fingerprint and the address that DHCP gave the `wan` port:
 
 ```text
 chalkd: maintenance mode, accepting any client; certificate fingerprint <fingerprint>
 chalkd: addresses 192.168.246.2; certificate fingerprint <fingerprint>
 ```
 
-The WAN network leases `192.168.246.2` to the router's MAC, the address `chalkos.yaml` names for
-the router, so the commands below need no `--address`. The installer's certificate is
-self-signed, and the commands below accept it with `--insecure`, which prints the fingerprint it
-accepted. Compare it with the console's: a different fingerprint means another machine answered at
-the address. To accept only your own chalkctl instead, give the images a Bootstrap CA, as
-[The Bootstrap CA in the images](https://chalkos.dev/get-started/decisions/#the-bootstrap-ca-in-the-images)
-explains.
+The WAN network leases `192.168.246.2`, the address `chalkos.yaml` names for the router, to the
+router's MAC, so the commands below need no `--address`. The lab's images carry no
+[Bootstrap CA](https://chalkos.dev/get-started/decisions/#the-bootstrap-ca-in-the-images), so the
+installer accepts any chalkctl, and `--insecure` accepts the installer's self-signed certificate
+and prints its fingerprint. Compare it with the console's: a different one means another machine
+answered.
 
 ### Install
 
-`router/router.yaml` names the ports by their permanent MAC addresses in two `Link` documents,
-which rename them to `wan` and `fabric` at the installed router's first boot, and selects the
-system disk by its serial, `chalkos-router`. Every other document names the ports `wan` and `fabric`. Check the files
-against the images, and install the router:
+`router/router.yaml` renames the ports to `wan` and `fabric` by their MAC addresses in two `Link`
+documents, and selects the system disk by its serial. Check the files against the images, and
+install the router:
 
 ```sh
 chalkctl validate -c edge
 chalkctl install router -c edge --insecure
 ```
 
-`chalkctl validate` prints a line per node, and names the document and field of each mistake.
-`chalkctl install` prints the disk and the image it installs, then that the router is installed and
-reboots, and how to read its recovery key. The router reboots into its image, renames its ports and
-takes `192.168.246.2` on `wan` again. Unplug the stick once the console shows
-`chalkd: normal mode`:
+`chalkctl validate` names the document and field of each mistake. The router reboots into its
+image, renames its ports and takes `192.168.246.2` on `wan` again. Unplug the stick once the
+console shows `chalkd: normal mode`:
 
 ```sh
 ./vm.sh eject router
 ```
 
-When `eject` says the router has not released the stick yet, run it again. The installer refuses a
-disk that holds data; `--wipe-disk` replaces it, as
-[Replace what a disk holds](https://chalkos.dev/operate/install/#replace-what-a-disk-holds)
-describes. To install a VM again, insert the stick, start the VM and press Esc while the firmware
-starts: its boot manager lists the stick.
+When `eject` says the router has not released the stick yet, run it again. To install a VM again,
+pass `--wipe-disk`, as [Replace what a disk holds](https://chalkos.dev/operate/install/#replace-what-a-disk-holds)
+describes, and boot the stick as [A VM does not boot the installer](#a-vm-does-not-boot-the-installer)
+shows.
 
 ### Check the router
 
-`chalkctl status` reaches the router at its address in the cluster files, with the client of the
-context `edge`:
+The router's status lists the NAT64 `nat64`, and the `addresses` diagnostic shows `wan` with its
+lease, `fabric` with `fdc8:a1b2:c3d4:1::1` and `::2`, and `wg0` with `fdc8:a1b2:c3d4:f0::1`:
 
 ```sh
 chalkctl status router --context edge
 ```
 
-Its router section lists the NAT64 `nat64` with its sessions and bindings. The `addresses`
-diagnostic shows the renamed ports, `wan` with its lease and `fabric` with `fdc8:a1b2:c3d4:1::1`
-and `::2`, and `wg0` with `fdc8:a1b2:c3d4:f0::1`:
 
 ```sh
-chalkctl node diag router --context edge addresses \
-  | jq -r "$ports"
+chalkctl node diag router --context edge addresses | jq -r "$ports"
 ```
 
 ## Connect the workstation
 
-The workstation reaches the fabric through the router's WireGuard interface `wg0`. Its config for
-wg-quick holds the workstation's private key, so create the file readable by root alone first:
+The workstation reaches the fabric through the router's WireGuard interface `wg0`. Create the
+wg-quick config readable by root alone, since it holds the workstation's private key:
 
 ```sh
 sudo install -m 600 /dev/null /etc/wireguard/homelab.conf
@@ -407,9 +351,7 @@ AllowedIPs = fdc8:a1b2:c3d4::/48
 PersistentKeepalive = 25
 ```
 
-`AllowedIPs` sends the lab's /48 through the tunnel and nothing else. Keep `PersistentKeepalive`:
-after each config delivery the router reaches the workstation again only once the workstation
-sends. [Configure the laptop](https://router.chalkos.dev/configure/wireguard/#configure-the-laptop)
+[Configure the laptop](https://router.chalkos.dev/configure/wireguard/#configure-the-laptop)
 explains the config. Bring the tunnel up and ping the router's fabric address:
 
 ```sh
@@ -441,28 +383,24 @@ two addresses of the fabric's prefix, one made from the port's MAC address and o
 chalkd: addresses fdc8:a1b2:c3d4:1:0:ff:fe00:1101 fdc8:a1b2:c3d4:1:0:ff:fe00:1102 <random> <random>; certificate fingerprint <fingerprint>
 ```
 
-The ones made from the MAC addresses end in `1101` and `1102`; the commands below use them. A
-port without an address of the fabric has no link, or the router sends no advertisements:
-[Troubleshooting](#troubleshooting) covers both. `chalkos.yaml` names node1's own address, which
-the node takes only once installed, so pass the installer's with `--address`.
+The commands below pass `fabric-a`'s, ending in `1101`, with `--address`, since node1 takes its
+own address only once installed. A port without a fabric address is covered in
+[Troubleshooting](#a-nodes-port-gets-no-address-of-the-fabric).
 
 ### Check the node's file
 
-`bgp/fabric.yaml`, which every node gets, configures the ports `fabric-a` and `fabric-b`: a
-`Network` document for each, which takes the resolver and the routes to the fabric and the tunnel
-from the router's advertisements, and a `BGPPeer` for each, a session to one of the router's two
-addresses, which takes the default route.
-`nodes/node1.yaml` holds everything that differs between the nodes:
+`bgp/fabric.yaml`, which every node gets, configures the ports `fabric-a` and `fabric-b`, each with
+a `Network` document and a `BGPPeer` to one of the router's two addresses. `nodes/node1.yaml` holds
+everything that differs between the nodes:
 
 ```yaml title="nodes/node1.yaml"
 --8<-- "examples/homelab/nodes/node1.yaml"
 ```
 
-`node0` is a dummy interface that holds the node's address, `fdc8:a1b2:c3d4:ff::11`, which no
-cable can take away. The `Node` document makes the node a control plane and names `node0` as the
-interface it adds the API's VIP to while it holds it, and the `BGPSpeaker` announces the addresses
-of `node0`. node2 and node3 differ in their MACs, disk serial, address and router ID.
-[Announce addresses with BGP](../k8s/bgp.md) explains the speaker and the peers.
+`node0` is a dummy interface that holds the node's address, `fdc8:a1b2:c3d4:ff::11`, and the VIP
+while the node holds it; the `BGPSpeaker` announces its addresses. node2 and node3 differ in their
+MACs, disk serial, address and router ID. [Announce addresses with BGP](../k8s/bgp.md) explains the
+speaker and the peers.
 
 ### Install
 
@@ -473,16 +411,15 @@ chalkctl validate -c lab
 chalkctl install node1 -c lab --address=fdc8:a1b2:c3d4:1:0:ff:fe00:1101 --insecure
 ```
 
-Compare the fingerprint chalkctl prints with the console's. The node reboots into its image,
-brings up `node0` and starts FRR, whose sessions announce the node's address to the router. Unplug
-the stick once the console shows `chalkd: normal mode`:
+Compare the fingerprint chalkctl prints with the console's. The node reboots into its image and
+announces its address to the router. Unplug the stick once the console shows `chalkd: normal mode`:
 
 ```sh
 ./vm.sh eject node1
 ```
 
-chalkctl reaches the node at its own address from now on. The node has no Kubernetes materials
-until the cluster comes up, so its status reads `kubernetes: control plane, no materials`:
+chalkctl reaches the node at its own address from now on. Until the cluster comes up, its status
+reads `kubernetes: control plane, no materials`:
 
 ```sh
 chalkctl status node1 -c lab
@@ -492,18 +429,16 @@ Repeat the steps for node2 and node3, with the installer addresses that end in `
 
 ## Bring the cluster up
 
-Once the nodes are installed, deliver the cluster's config with
-[`chalkctl config apply`](https://chalkos.dev/reference/cli/chalkctl_config_apply/). The secrets
-file does not record the cluster `lab` as initialized yet, so the delivery brings it up:
+Once the nodes are installed, deliver the cluster's config. The secrets file does not record the
+cluster `lab` as initialized yet, so the delivery brings it up:
 
 ```sh
 chalkctl config apply -c lab
 ```
 
-chalkctl gives node1 its materials and bootstraps the cluster there: node1 starts etcd and the
-control plane, wins the election for the VIP, adds `fdc8:a1b2:c3d4:ff::10` to `node0`, and FRR
-announces it. node2 and node3 then join one at a time. Pulling the components' images through the
-NAT64 takes most of the time. [Bring up a cluster](../k8s/bootstrap.md) explains each step.
+node1 bootstraps the cluster, takes the VIP `fdc8:a1b2:c3d4:ff::10` and announces it, and node2
+and node3 join one at a time, as [Bring up a cluster](../k8s/bootstrap.md) explains. Pulling the
+images through the NAT64 takes most of the time.
 
 Write an admin kubeconfig, valid for 8 hours, and list the nodes through the VIP:
 
@@ -517,9 +452,9 @@ The three nodes show `Ready`; a node may show `NotReady` for the first minute, u
 on it. `kubectl get nodes -o wide` shows each node's /128 on `node0` as `INTERNAL-IP`.
 [Get kubeconfigs](../k8s/kubeconfig.md) covers other kubeconfigs.
 
-The nodes reach the IPv4 internet through the router. `dns-query` asks the router's resolver for
-`ipv4only.arpa`, which has IPv4 addresses alone, and DNS64 answers with addresses in the NAT64's
-prefix. `tcp-connect` opens a connection to `1.1.1.1` through that prefix:
+The nodes reach the IPv4 internet through the router. DNS64 answers `ipv4only.arpa`, which has
+IPv4 addresses alone, with addresses in the NAT64's prefix, and `tcp-connect` reaches `1.1.1.1`
+through it:
 
 ```sh
 chalkctl node diag node1 -c lab dns-query name=ipv4only.arpa type=AAAA
@@ -530,26 +465,22 @@ chalkctl node diag node1 -c lab tcp-connect address=64:ff9b::101:101 port=443
 
 ### The sessions
 
-Each node runs a session on each port. The node's `bgp:` block in `chalkctl status` lists them as
-`router-fabric-a` and `router-fabric-b`, each with its state, the prefixes received and sent, and
-BFD:
+Each node runs a session on each port, `router-fabric-a` and `router-fabric-b`, which the node's
+`bgp:` block in `chalkctl status` lists:
 
 ```sh
 chalkctl status node1 -c lab
 chalkctl node diag node1 -c lab bgp-summary
 ```
 
-The router's `bgp:` block lists every node port under its peer `nodes`. The VIP's holder sends
-two routes on each session, its own address and the VIP, and the other nodes one. The router's
-kernel holds each route with two next hops, one per port:
+On the router, each node's address and the VIP have two next hops, one per port:
 
 ```sh
 chalkctl router routes --context edge --node router \
   --prefix fdc8:a1b2:c3d4:ff::/64 --protocol bgp
 ```
 
-[Deliver and check the sessions](../k8s/bgp.md#deliver-and-check-the-sessions) reads the
-diagnostics' output.
+[Deliver and check the sessions](../k8s/bgp.md#deliver-and-check-the-sessions) reads the output.
 
 ### Pull a cable
 
@@ -579,11 +510,10 @@ here node1:
 chalkctl node reboot node1 -c lab
 ```
 
-chalkctl checks that etcd keeps its quorum without node1, drains it, reboots it and uncordons it.
-Another control plane wins the election once node1's lease runs out, adds the VIP to its `node0`,
-and its FRR announces it. `kubectl get nodes` answers again once the router has the new route. For
-a harder test, cut the holder's power with `./vm.sh poweroff node1` instead, and start it again
-with `./vm.sh start node1`.
+chalkctl checks that etcd keeps its quorum, drains node1, reboots it and uncordons it. Another
+control plane takes the VIP once node1's lease runs out and announces it, and `kubectl get nodes`
+answers again. For a harder test, cut the holder's power with `./vm.sh poweroff node1`, and start
+it again with `./vm.sh start node1`.
 
 ## Change things later
 
@@ -625,30 +555,23 @@ networks. The files and the secrets stay. To build the lab again, start at
 
 ## On real hardware
 
-The same files run on four amd64 machines with UEFI firmware, a TPM 2.0 and two Ethernet ports
-each, as chalkos's [requirements](https://chalkos.dev/get-started/requirements/) list them. The
-router needs a disk of at least 16 GiB and each node a larger one, for the containers' images and
-etcd. You also need an unmanaged switch with at least seven ports, a USB stick of at least 1 GiB,
-and a home router that hands out IPv4 addresses by DHCP and reserves an address for a MAC address.
-Your home network takes the place of the WAN network, the switch that of the fabric, and the
-workstation sits on the home network.
+The same files run on four amd64 machines with two Ethernet ports each that meet chalkos's
+[requirements](https://chalkos.dev/get-started/requirements/), an unmanaged switch with at least
+seven ports for the fabric, and a USB stick. Your home network takes the place of the WAN
+network; its router must reserve an IPv4 address for a MAC address. These steps change:
 
-These steps change:
-
-- Write `images/installer/chalkos-installer.iso` to the USB stick, as
+- Write `images/installer/chalkos-installer.iso` to the stick, as
   [Write the installer to a USB stick](cluster-on-machines.md#write-the-installer-to-a-usb-stick)
-  describes, and boot each machine from it.
-- Cable one of the router's ports to the home network and the other to the switch. Put the ports'
-  MAC addresses and the disk's serial into `router/router.yaml`, as chalkos-router's
+  describes.
+- Cable the router's `wan` port to the home network and the other to the switch. Adapt
+  `router/router.yaml` to its ports and disk, as chalkos-router's
   [Adapt the files to the machine](https://router.chalkos.dev/guides/home-lab/#adapt-the-files-to-the-machine)
-  describes: the port that takes an address from the home network is `wan`.
-- Reserve an IPv4 address for the `wan` port's MAC on the home router. Put it in place of
-  `192.168.246.2` in `chalkos.yaml` and in the WireGuard `Endpoint`.
-- Cable both ports of each node to the switch. Put the ports' MAC addresses into the node's `Link`
-  documents and its disk's serial into its `SystemDisk`; which port is `fabric-a` does not matter.
-  A node without a screen shows no address: the router's neighbour table lists the installer's
-  ports, each with the fabric address it takes. Boot one node at a time, so the new lines are its
-  own:
+  describes, and put the address the home router reserves for `wan` in place of `192.168.246.2` in
+  `chalkos.yaml` and the WireGuard `Endpoint`.
+- Cable both ports of each node to the switch, and put their MAC addresses into the node's `Link`
+  documents and its disk's serial into its `SystemDisk`. The router's neighbour table lists the
+  installer's ports with the fabric address each takes; boot one node at a time, so the new lines
+  are its own:
 
     ```sh
     chalkctl node diag router --context edge neighbours \
@@ -664,33 +587,29 @@ These steps change:
 
 ### A VM does not boot the installer
 
-The firmware boots the system disk first and the stick only when the disk boots nothing. To boot
-the installer on a VM that has a system, press Esc while the firmware starts and pick the stick in
-the boot manager. After `./vm.sh insert`, `./vm.sh status <vm>` lists the stick as `sdc`.
+The firmware boots the stick only when the system disk boots nothing. On a VM that has a system,
+press Esc while the firmware starts and pick the stick in the boot manager. After `./vm.sh insert`,
+`./vm.sh status <vm>` lists the stick as `sdc`.
 
 ### The router is not at 192.168.246.2
 
 The WAN network leases `192.168.246.2` to the MAC `02:00:00:00:01:01` alone; `./vm.sh status`
-shows the router's lease. When the router has none, check with the `addresses` diagnostic, at the
-address its console shows, that the `wan` port has that MAC. A port that keeps its kernel name has
-a wrong MAC in its `Link` document.
+shows the router's lease. When it has none, check with the `addresses` diagnostic, at the address
+the console shows, that the `wan` port has that MAC and its name.
 
 ### A node's port gets no address of the fabric
 
 Check that the router's `fabric` port holds `fdc8:a1b2:c3d4:1::1`, as in
-[Check the router](#check-the-router). When `fabric` is missing and a port of the kernel's name
-shows instead, correct the MAC address of the router's `Link` document and deliver it with
-`chalkctl config apply router -c edge --try 5m`. A node port that shows `DOWN` has no link:
-`./vm.sh link <node> a up` or `b up` plugs its cable back in. An installed node configures only the
-ports named `fabric-a` and `fabric-b`, so a port that keeps its kernel name has a wrong MAC in its
-`Link` document.
+[Check the router](#check-the-router). A port that keeps its kernel name, on the router or an
+installed node, has a wrong MAC in its `Link` document; correct it and deliver the file, on the
+router with `chalkctl config apply router -c edge --try 5m`. A node port that shows `DOWN` has no
+link: `./vm.sh link <node> a up` or `b up` plugs its cable back in.
 
 ### A BGP session does not come up
 
-The router's `bgp:` block shows no line for a port that never connected, and chalkctl does not
-reach the node at its own address. Reach it at a port's address of the fabric, such as
-`fdc8:a1b2:c3d4:1:0:ff:fe00:1101` for node1, and check the ports' names and the BGP password, as
-[A session does not come up](../k8s/bgp.md#a-session-does-not-come-up) describes.
+chalkctl then does not reach the node at its own address. Reach it at a port's fabric address,
+such as `fdc8:a1b2:c3d4:1:0:ff:fe00:1101` for node1, and follow
+[A session does not come up](../k8s/bgp.md#a-session-does-not-come-up).
 
 ### A name does not resolve, or the tunnel has no handshake
 
