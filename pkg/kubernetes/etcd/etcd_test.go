@@ -638,3 +638,31 @@ func TestReservation(t *testing.T) {
 		t.Errorf("Unreserve() of none = %q, %v", holder, err)
 	}
 }
+
+// ReleaseLease deletes a reservation only while it is on the lease ReserveLease granted: one its
+// holder moved to a longer lease since stays.
+func TestReleaseLease(t *testing.T) {
+	ca := etcdtest.NewCA(t)
+	m := etcdtest.StartNew(t, ca, "m1")
+	cli := dial(t, ca, m)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	const key = "/test/reservation"
+	_, short, err := cli.ReserveLease(ctx, key, "a", 5*time.Minute)
+	if err != nil || short == 0 {
+		t.Fatalf("ReserveLease(a) = %d, %v", short, err)
+	}
+	if _, kept, err := cli.ReserveLease(ctx, key, "a", time.Minute); err != nil || kept != 0 {
+		t.Errorf("ReserveLease(a) for less granted %d, %v", kept, err)
+	}
+	_, long, err := cli.ReserveLease(ctx, key, "a", 30*time.Minute)
+	if err != nil || long == 0 || long == short {
+		t.Fatalf("ReserveLease(a) for longer = %d, %v", long, err)
+	}
+	if released, err := cli.ReleaseLease(ctx, key, "a", short); err != nil || released {
+		t.Errorf("ReleaseLease of the moved lease = %v, %v", released, err)
+	}
+	if released, err := cli.ReleaseLease(ctx, key, "a", long); err != nil || !released {
+		t.Errorf("ReleaseLease of its lease = %v, %v", released, err)
+	}
+}

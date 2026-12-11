@@ -94,20 +94,27 @@ func (k *side) mayRestartEtcd(ctx context.Context) error {
 		}
 		return fmt.Errorf("waiting for etcd's quorum: %w", err)
 	}
-	return reserveEtcdRestart(rctx, cli, members, cli.Health(rctx, members), cp.name, etcdRestartTTL)
+	lease, err := reserveEtcdRestart(rctx, cli, members, cli.Health(rctx, members), cp.name, etcdRestartTTL)
+	if lease != 0 {
+		k.mu.Lock()
+		k.renewalLease = lease
+		k.mu.Unlock()
+	}
+	return err
 }
 
 // restartReservations reads and takes etcd's restart reservation; *etcd.Client is one.
 type restartReservations interface {
 	Reserved(ctx context.Context, key string) (string, error)
-	Reserve(ctx context.Context, key, value string, ttl time.Duration) (string, error)
+	ReserveLease(ctx context.Context, key, value string, ttl time.Duration) (string, int64, error)
 }
 
 // reserveEtcdRestart returns nil once node may restart its etcd member: etcd keeps its quorum
 // without it, the members that reserved a restart counted as down, and node reserved its own for
 // ttl. With fewer than three voters the quorum goes with any member, so the restart needs no
-// reservation; a reservation that cannot be read holds the restart back.
-func reserveEtcdRestart(ctx context.Context, r restartReservations, members []etcd.Member, unhealthy map[uint64]error, node string, ttl time.Duration) error {
+// reservation; a reservation that cannot be read holds the restart back. The lease is the one
+// granted the reservation, 0 when none was, as when node holds a longer one already.
+func reserveEtcdRestart(ctx context.Context, r restartReservations, members []etcd.Member, unhealthy map[uint64]error, node string, ttl time.Duration) (int64, error) {
 	voters := 0
 	for _, m := range members {
 		if !m.Learner {
@@ -118,23 +125,23 @@ func reserveEtcdRestart(ctx context.Context, r restartReservations, members []et
 	if voters >= 3 {
 		var err error
 		if restarting, err = r.Reserved(ctx, etcdRestartKey); err != nil {
-			return fmt.Errorf("waiting for etcd's quorum: cannot read etcd's restart reservation: %w", err)
+			return 0, fmt.Errorf("waiting for etcd's quorum: cannot read etcd's restart reservation: %w", err)
 		}
 	}
 	if retry, message := rollout.KeepsQuorum(rolloutMembers(members, unhealthy, etcd.Member{}, restarting), rollout.QuorumArgs{Node: node, Reboot: true}); retry > 0 {
-		return fmt.Errorf("waiting for etcd's quorum: %s", message)
+		return 0, fmt.Errorf("waiting for etcd's quorum: %s", message)
 	}
 	if voters < 3 {
-		return nil
+		return 0, nil
 	}
-	holder, err := r.Reserve(ctx, etcdRestartKey, node, ttl)
+	holder, lease, err := r.ReserveLease(ctx, etcdRestartKey, node, ttl)
 	if err != nil {
-		return fmt.Errorf("reserve the restart of etcd: %w", err)
+		return 0, fmt.Errorf("reserve the restart of etcd: %w", err)
 	}
 	if holder != node {
-		return fmt.Errorf("waiting for etcd's quorum: %s holds etcd's restart reservation", cmp.Or(holder, "another control plane"))
+		return 0, fmt.Errorf("waiting for etcd's quorum: %s holds etcd's restart reservation", cmp.Or(holder, "another control plane"))
 	}
-	return nil
+	return lease, nil
 }
 
 // restartBackoff is the first wait before the control plane's loop starts again after it failed;
@@ -333,7 +340,8 @@ const splitInterval = time.Minute
 
 // watchSplit compares the cluster of the node's etcd member with the ones of the other control
 // planes' members until ctx ends, and reports in the node's status when they differ. It changes
-// nothing: which cluster's data to keep is the operator's decision.
+// nothing: which cluster's data to keep is the operator's decision. On the same tick it releases
+// the restart reservation of a renewal once the restart is over.
 func (k *side) watchSplit(ctx context.Context, share kpki.Secrets) {
 	for {
 		split, err := k.checkSplit(ctx, share)
@@ -351,6 +359,7 @@ func (k *side) watchSplit(ctx context.Context, share kpki.Secrets) {
 				log.Printf("kubernetes: %s", msg)
 			}
 		}
+		k.releaseRenewal(ctx)
 		select {
 		case <-ctx.Done():
 			return

@@ -215,8 +215,9 @@ sooner.
 Once the node is back, after its ready gate, the completion action `etcd-restart-release` deletes
 the reservation, while the node still holds it, as soon as the node's etcd member is a healthy
 voter again. Until then it answers RETRY. The next control plane's gate can then pass at once,
-without waiting for the lease. A run that stops or fails after its first action and before the
-reboot runs the same action, which releases the reservation right away. A run that stops while
+without waiting for the lease. A renewal releases its own reservation the same way, once its
+member restarted and is a healthy voter, and never one a reboot took. A run that stops or fails
+after its first action and before the reboot runs the same action, which releases the reservation right away. A run that stops while
 the node reboots, or after its gate and before any action, leaves the lease to expire.
 
 The hook reads etcd's members to decide whether the node's reboot restarts one. A control plane
@@ -238,7 +239,8 @@ cp1: beforeReboot gate etcd-quorum on cp2: RETRY 5s "without cp1 etcd has 1 heal
 ```
 
 The gate gives up after its timeout of one minute, and the run stops. A renewal holds the
-reservation for five minutes at most and another reboot until it is back. Once
+reservation until its etcd member is a healthy voter again, usually a minute or two and five
+minutes at most, and another reboot until it is back. Once
 `etcd-restart-lock` shows no holder, run the same command again.
 
 ## A control plane's agent drains each node

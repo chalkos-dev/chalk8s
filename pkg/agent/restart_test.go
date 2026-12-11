@@ -2,11 +2,18 @@ package agent
 
 import (
 	"context"
+	"crypto/tls"
+	"encoding/pem"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd/etcdtest"
+	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
@@ -157,6 +164,112 @@ func TestReserveRestartWithoutReservation(t *testing.T) {
 	for _, c := range []*etcd.Client{cli, cli3} {
 		if got := restartReserved(t, c); got != "" {
 			t.Errorf("restart reserved by %q", got)
+		}
+	}
+}
+
+// restartedOnRenewal makes the node's etcd member serve the certificate the renewal wrote, as
+// once the kubelet started it again: the file takes the certificate the test member serves.
+func restartedOnRenewal(t *testing.T, s *testNode) {
+	t.Helper()
+	u, err := url.Parse(s.k.o.LocalEtcd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := tls.Dial("tcp", u.Host, &tls.Config{InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: conn.ConnectionState().PeerCertificates[0].Raw})
+	if err := os.WriteFile(filepath.Join(s.k.state.PKI, kpki.FileEtcdServer), cert, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A renewal releases its reservation once its member restarted on the renewed certificate and is
+// a healthy voter, before the lease ends.
+func TestRenewalReleasesReservation(t *testing.T) {
+	t.Parallel()
+	s, cli, _ := memberNode(t, "cp2", "cp3")
+	ctx := context.Background()
+	if renewed, err := renewLeaves(t, s); err != nil || !renewed {
+		t.Fatalf("renewal: renewed %v, %v", renewed, err)
+	}
+	// etcd still serves the certificate before the renewal: it has not restarted yet.
+	s.k.releaseRenewal(ctx)
+	if got := restartReserved(t, cli); got != "n1" {
+		t.Fatalf("restart reserved by %q before etcd restarted, want n1", got)
+	}
+	restartedOnRenewal(t, s)
+	s.k.releaseRenewal(ctx)
+	if got := restartReserved(t, cli); got != "" {
+		t.Errorf("restart reserved by %q once etcd restarted", got)
+	}
+	if s.k.renewalLease != 0 {
+		t.Error("the renewal's lease is still to be released")
+	}
+}
+
+// While the node's member does not answer, the reservation stays.
+func TestRenewalKeepsReservationWhileUnhealthy(t *testing.T) {
+	t.Parallel()
+	s, _, members := memberNode(t, "cp2", "cp3")
+	if renewed, err := renewLeaves(t, s); err != nil || !renewed {
+		t.Fatalf("renewal: renewed %v, %v", renewed, err)
+	}
+	restartedOnRenewal(t, s)
+	members["n1"].Stop()
+	noEtcd(s.k)
+	s.k.releaseRenewal(context.Background())
+	share, err := s.k.state.ReadSecrets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp2, err := etcd.Dial([]string{members["cp2"].ClientURL}, etcdtest.ClientTLS(t, *share.EtcdCA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cp2.Close()
+	if got := restartReserved(t, cp2); got != "n1" {
+		t.Errorf("restart reserved by %q while n1's member is down, want n1", got)
+	}
+	if s.k.renewalLease == 0 {
+		t.Error("the renewal gave up releasing its reservation")
+	}
+}
+
+// A reservation a reboot took in the node's name stays until etcd-restart-release, whether the
+// reboot took it after the renewal or before.
+func TestRenewalLeavesRebootReservation(t *testing.T) {
+	t.Parallel()
+	for _, rebootFirst := range []bool{false, true} {
+		s, cli, _ := memberNode(t, "cp2", "cp3")
+		a := agentOf(s)
+		ctx := context.Background()
+		if rebootFirst {
+			if res, err := a.ReserveRestart(ctx, "n1"); err != nil || !res.Reserved {
+				t.Fatalf("reserve n1's reboot: %+v, %v", res, err)
+			}
+		}
+		if renewed, err := renewLeaves(t, s); err != nil || !renewed {
+			t.Fatalf("renewal: renewed %v, %v", renewed, err)
+		}
+		if rebootFirst && s.k.renewalLease != 0 {
+			t.Error("the renewal took the reboot's reservation for its own")
+		}
+		if !rebootFirst {
+			if res, err := a.ReserveRestart(ctx, "n1"); err != nil || !res.Reserved {
+				t.Fatalf("reserve n1's reboot: %+v, %v", res, err)
+			}
+		}
+		restartedOnRenewal(t, s)
+		s.k.releaseRenewal(ctx)
+		if got := restartReserved(t, cli); got != "n1" {
+			t.Errorf("reboot first %v: restart reserved by %q after the renewal's release, want the reboot's n1", rebootFirst, got)
+		}
+		if ttl := restartTTL(t, cli); ttl <= etcdRestartTTL {
+			t.Errorf("reboot first %v: the reboot's reservation lasts %v", rebootFirst, ttl)
 		}
 	}
 }

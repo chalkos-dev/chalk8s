@@ -4,9 +4,12 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net/url"
+	"path/filepath"
 	"time"
 
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd"
+	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
 
 // A rollout's reboot of a control plane whose etcd member is a voter or learner takes etcd's
@@ -47,7 +50,7 @@ func (a *Agent) ReserveRestart(ctx context.Context, node string) (RestartReserve
 	if _, ok := memberNamed(members, node); !ok {
 		return RestartReserved{Message: fmt.Sprintf("%s is no etcd member", node)}, nil
 	}
-	if err := reserveEtcdRestart(ctx, cli, members, unhealthy, node, rebootRestartTTL); err != nil {
+	if _, err := reserveEtcdRestart(ctx, cli, members, unhealthy, node, rebootRestartTTL); err != nil {
 		return RestartReserved{}, err
 	}
 	if holder, err := cli.Reserved(ctx, etcdRestartKey); err != nil || holder != node {
@@ -88,6 +91,76 @@ func (a *Agent) ReleaseRestart(ctx context.Context, node string) (bool, error) {
 		log.Printf("kubernetes: %s released etcd's restart reservation", node)
 	}
 	return released, err
+}
+
+// releaseRenewal releases the restart reservation the last renewal took once the restart is
+// over: the node's etcd member serves the certificate the renewal wrote and is a healthy voter. It
+// deletes the reservation only while it is still on the renewal's lease, so one a reboot took in
+// the node's name, which moved it to a longer lease, stays until etcd-restart-release. A
+// reservation it cannot release yet, or that etcd does not answer for, is tried again on the next
+// tick; its lease ends it at the latest.
+func (k *side) releaseRenewal(ctx context.Context) {
+	k.mu.Lock()
+	lease := k.renewalLease
+	k.mu.Unlock()
+	if lease == 0 {
+		return
+	}
+	done, err := k.renewalRestarted(ctx, lease)
+	if err != nil {
+		log.Printf("kubernetes: the restart reservation of the renewal stays: %v", err)
+		return
+	}
+	if done {
+		k.mu.Lock()
+		if k.renewalLease == lease {
+			k.renewalLease = 0
+		}
+		k.mu.Unlock()
+	}
+}
+
+// renewalRestarted releases the renewal's reservation on lease once the node's member restarted on
+// the renewed certificate and is a healthy voter, and reports whether nothing is left to release.
+func (k *side) renewalRestarted(ctx context.Context, lease int64) (bool, error) {
+	cp, err := k.etcdMember()
+	if err != nil {
+		return false, err
+	}
+	local, err := url.Parse(k.localEtcd(cp.cluster))
+	if err != nil {
+		return false, err
+	}
+	sctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	err = servesFile(sctx, local.Host, filepath.Join(k.state.PKI, kpki.FileEtcdServer))
+	cancel()
+	if err != nil {
+		return false, fmt.Errorf("etcd %w", err)
+	}
+	ctx, cancel = k.etcdRequest(ctx)
+	defer cancel()
+	cli, members, unhealthy, _, err := k.etcdState(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer cli.Close()
+	m, ok := memberNamed(members, cp.name)
+	switch {
+	case !ok:
+		return false, fmt.Errorf("etcd lists no member %s", cp.name)
+	case m.Learner:
+		return false, fmt.Errorf("its etcd member is a learner")
+	case unhealthy[m.ID] != nil:
+		return false, fmt.Errorf("its etcd member is unhealthy: %w", unhealthy[m.ID])
+	}
+	released, err := cli.ReleaseLease(ctx, etcdRestartKey, cp.name, lease)
+	if err != nil {
+		return false, err
+	}
+	if released {
+		log.Printf("kubernetes: released the restart reservation of the renewal of the control plane's certificates")
+	}
+	return true, nil
 }
 
 // memberNamed is the member of the name.

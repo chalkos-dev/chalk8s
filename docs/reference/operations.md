@@ -190,8 +190,8 @@ chalkctl k8s etcd-restart-lock [--lock FILE] [flags]
 ```
 
 Shows etcd's restart reservation, which a control plane takes before a planned restart of its
-etcd member: a renewal of its certificates, for five minutes, or a rollout's reboot, until it is
-back or for 30 minutes at most.
+etcd member: a renewal of its certificates, until the member is a healthy voter again or for five
+minutes at most, or a rollout's reboot, until it is back or for 30 minutes at most.
 [Upgrades](../how-it-works/upgrades.md#one-etcd-member-restarts-at-a-time) explains it. The answer
 names the holder, when its lease was granted, how long the reservation lasts at most, and the
 lease's length. A holder that takes the reservation again moves it to a new lease, so the time is
