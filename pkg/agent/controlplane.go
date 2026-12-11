@@ -46,27 +46,27 @@ func (k *side) controlPlaneRenewal() *renewal.Renewal {
 		}
 		return stale || !now.Before(renewAt), first.NotAfter, nil
 	}, func(ctx context.Context, now time.Time) error {
-		if err := k.mayRestartEtcd(ctx); err != nil {
-			return err
-		}
-		return k.state.RenewControlPlane(ctx, now)
+		return k.state.RenewControlPlane(ctx, now, k.mayRestartEtcd)
 	})
 }
 
 // A renewal of a control plane's certificates restarts its etcd member, and reserves that restart
-// in etcd for etcdRestartTTL, long enough for the kubelet to take the member down: meanwhile the
-// other control planes wait with their renewals, and the rollout's etcd-quorum gate counts the
-// member as unhealthy.
+// in etcd for etcdRestartTTL: meanwhile the other control planes wait with their renewals, and the
+// rollout's etcd-quorum gate counts the member as unhealthy. The renewal takes the reservation
+// while it holds the lock on the certificates, right before it writes them and the static pods.
+// After that the kubelet notices the changed manifest within its file check, 20 seconds by
+// default, and stops etcd within its grace period, 30 seconds by default; five minutes leave room
+// for a node that is slow at both, and keep the others waiting no longer than that.
 const (
 	etcdRestartKey = "/chalkos/k8s/etcd-restart"
-	etcdRestartTTL = time.Minute
+	etcdRestartTTL = 5 * time.Minute
 )
 
 // mayRestartEtcd returns nil once a renewal may restart this node's etcd member: etcd keeps its
 // quorum without it, as the rollout's etcd-quorum gate checks before a reboot, and the node
 // reserved the restart. Otherwise the renewal fails, and is tried again later. A node that is no
-// member, or whose member does not answer, as before etcd started after a boot, takes nothing of
-// the quorum down.
+// member, or whose member does not answer at all, as before etcd started after a boot, takes
+// nothing of the quorum down.
 func (k *side) mayRestartEtcd(ctx context.Context) error {
 	cp, err := k.etcdMember()
 	if _, ok := errors.AsType[*Refusal](err); ok {
@@ -74,22 +74,63 @@ func (k *side) mayRestartEtcd(ctx context.Context) error {
 	} else if err != nil {
 		return err
 	}
-	ctx, cancel := k.etcdRequest(ctx)
-	defer cancel()
-	cli, members, unhealthy, _, err := k.etcdState(ctx)
+	cli, err := k.dialEtcd(cp.cluster, cp.share)
 	if err != nil {
-		log.Printf("kubernetes: renewing the control plane's certificates although this node's etcd member does not answer: %v", err)
-		return nil
+		return fmt.Errorf("waiting for etcd's quorum: %w", err)
 	}
 	defer cli.Close()
-	if retry, message := rollout.KeepsQuorum(rolloutMembers(ctx, cli, members, unhealthy, etcd.Member{}), rollout.QuorumArgs{Node: cp.name, Reboot: true}); retry > 0 {
+	rctx, cancel := k.etcdRequest(ctx)
+	defer cancel()
+	members, err := cli.Members(rctx)
+	if err != nil {
+		// The member may answer and still not list the members, as without a quorum.
+		local := k.localEtcd(cp.cluster)
+		sctx, cancel := context.WithTimeout(ctx, cmp.Or(cli.StatusTimeout, 3*time.Second))
+		defer cancel()
+		if _, serr := cli.Status(sctx, local); serr != nil {
+			log.Printf("kubernetes: renewing the control plane's certificates although this node's etcd member does not answer: %v", serr)
+			return nil
+		}
+		return fmt.Errorf("waiting for etcd's quorum: %w", err)
+	}
+	return reserveEtcdRestart(rctx, cli, members, cli.Health(rctx, members), cp.name)
+}
+
+// restartReservations reads and takes etcd's restart reservation; *etcd.Client is one.
+type restartReservations interface {
+	Reserved(ctx context.Context, key string) (string, error)
+	Reserve(ctx context.Context, key, value string, ttl time.Duration) (string, error)
+}
+
+// reserveEtcdRestart returns nil once node may restart its etcd member: etcd keeps its quorum
+// without it, the members that reserved a restart counted as down, and node reserved its own. With
+// fewer than three voters the quorum goes with any member, so the restart needs no reservation; a
+// reservation that cannot be read holds the restart back.
+func reserveEtcdRestart(ctx context.Context, r restartReservations, members []etcd.Member, unhealthy map[uint64]error, node string) error {
+	voters := 0
+	for _, m := range members {
+		if !m.Learner {
+			voters++
+		}
+	}
+	restarting := ""
+	if voters >= 3 {
+		var err error
+		if restarting, err = r.Reserved(ctx, etcdRestartKey); err != nil {
+			return fmt.Errorf("waiting for etcd's quorum: cannot read etcd's restart reservation: %w", err)
+		}
+	}
+	if retry, message := rollout.KeepsQuorum(rolloutMembers(members, unhealthy, etcd.Member{}, restarting), rollout.QuorumArgs{Node: node, Reboot: true}); retry > 0 {
 		return fmt.Errorf("waiting for etcd's quorum: %s", message)
 	}
-	holder, err := cli.Reserve(ctx, etcdRestartKey, cp.name, etcdRestartTTL)
+	if voters < 3 {
+		return nil
+	}
+	holder, err := r.Reserve(ctx, etcdRestartKey, node, etcdRestartTTL)
 	if err != nil {
 		return fmt.Errorf("reserve the restart of etcd: %w", err)
 	}
-	if holder != cp.name {
+	if holder != node {
 		return fmt.Errorf("waiting for etcd's quorum: %s restarts its etcd member for a renewal", cmp.Or(holder, "another control plane"))
 	}
 	return nil

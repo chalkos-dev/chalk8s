@@ -121,6 +121,30 @@ func bootstrappedControlPlane(t *testing.T) State {
 	return s
 }
 
+// mayRestart lets a renewal restart etcd's member.
+func mayRestart(context.Context) error { return nil }
+
+// A renewal that may not restart etcd's member, as while etcd would lose its quorum, changes
+// nothing; it asks while it holds the lock on the certificates.
+func TestRenewControlPlaneWaitsToRestartEtcd(t *testing.T) {
+	s := bootstrappedControlPlane(t)
+	before := readFile(t, filepath.Join(s.PKI, kpki.FileAPIServer))
+	pod := readFile(t, filepath.Join(s.Manifests(), "kube-apiserver.json"))
+	wait := errors.New("waiting for etcd's quorum")
+	err := s.RenewControlPlane(context.Background(), time.Now(), func(context.Context) error {
+		if _, err := s.lockPKI(false); !errors.Is(err, errPKIBusy) {
+			t.Errorf("the lock on the certificates while asking to restart etcd: %v", err)
+		}
+		return wait
+	})
+	if !errors.Is(err, wait) {
+		t.Errorf("renewal that may not restart etcd: %v", err)
+	}
+	if readFile(t, filepath.Join(s.PKI, kpki.FileAPIServer)) != before || readFile(t, filepath.Join(s.Manifests(), "kube-apiserver.json")) != pod {
+		t.Error("a renewal that may not restart etcd changed the certificates or the static pods")
+	}
+}
+
 func TestRenewControlPlane(t *testing.T) {
 	s := bootstrappedControlPlane(t)
 	before := readFile(t, filepath.Join(s.PKI, kpki.FileAPIServer))
@@ -133,7 +157,7 @@ func TestRenewControlPlane(t *testing.T) {
 		t.Errorf("renewal at %v for a certificate of %v to %v", renewAt, first.NotBefore, first.NotAfter)
 	}
 
-	if err := s.RenewControlPlane(context.Background(), time.Now()); err != nil {
+	if err := s.RenewControlPlane(context.Background(), time.Now(), mayRestart); err != nil {
 		t.Fatal(err)
 	}
 	after := readFile(t, filepath.Join(s.PKI, kpki.FileAPIServer))
@@ -182,7 +206,7 @@ func TestRenewControlPlaneWaitsForThePreparation(t *testing.T) {
 		// A renewal whose time ends while the preparation runs leaves the certificates.
 		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 		defer cancel()
-		if err := s.RenewControlPlane(ctx, time.Now()); !errors.Is(err, context.DeadlineExceeded) {
+		if err := s.RenewControlPlane(ctx, time.Now(), mayRestart); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("while a preparation runs: %v, want the context's error", err)
 		}
 		if readFile(t, filepath.Join(s.PKI, kpki.FileAPIServer)) != before {
@@ -190,7 +214,7 @@ func TestRenewControlPlaneWaitsForThePreparation(t *testing.T) {
 		}
 		// One that started while the preparation runs renews once it is done.
 		result := make(chan error, 1)
-		go func() { result <- s.RenewControlPlane(context.Background(), time.Now()) }()
+		go func() { result <- s.RenewControlPlane(context.Background(), time.Now(), mayRestart) }()
 		// Wait until it waits for the lock.
 		synctest.Wait()
 		select {
@@ -215,7 +239,7 @@ func TestRenewControlPlaneWaitsForThePreparation(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Status shows the error: a node whose preparation failed is not being prepared.
-		if err := s.RenewControlPlane(context.Background(), time.Now()); !errors.Is(err, ErrNotPrepared) {
+		if err := s.RenewControlPlane(context.Background(), time.Now(), mayRestart); !errors.Is(err, ErrNotPrepared) {
 			t.Errorf("before the preparation finished: %v, want ErrNotPrepared", err)
 		}
 		if readFile(t, filepath.Join(s.PKI, kpki.FileAPIServer)) != renewed {
@@ -226,7 +250,7 @@ func TestRenewControlPlaneWaitsForThePreparation(t *testing.T) {
 
 func TestPrepareFailureRemovesOldCertificates(t *testing.T) {
 	s := bootstrappedControlPlane(t)
-	if err := s.RenewControlPlane(context.Background(), time.Now()); err != nil {
+	if err := s.RenewControlPlane(context.Background(), time.Now(), mayRestart); err != nil {
 		t.Fatal(err)
 	}
 	// A preparation that failed while it wrote the certificates left their sibling directory.
@@ -277,7 +301,7 @@ func TestRenewControlPlaneRendersAfterAnInterruptedSwap(t *testing.T) {
 		t.Fatalf("stale = %v, %v after a swap without rendering", stale, err)
 	}
 	swapped := readFile(t, filepath.Join(s.PKI, kpki.FileAPIServer))
-	if err := s.RenewControlPlane(context.Background(), time.Now()); err != nil {
+	if err := s.RenewControlPlane(context.Background(), time.Now(), mayRestart); err != nil {
 		t.Fatal(err)
 	}
 	if certificatesAnnotation(t, s, "kube-apiserver.json") == pod {

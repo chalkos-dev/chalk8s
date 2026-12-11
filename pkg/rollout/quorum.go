@@ -57,8 +57,13 @@ const (
 // is a learner or too few others are healthy. A reboot keeps every voter, so the quorum counts
 // them all, the rebooting one included: with 4 voters a reboot needs 3 healthy others. Fewer than
 // three voters, which lose the quorum while one is down, is no denial here: the descriptor's
-// disruptive condition asks --allow-disruption for it.
-func Quorum(members []Member, a QuorumArgs) hook.Result[hook.None] {
+// disruptive condition asks --allow-disruption for it. A reservationError, why etcd's restart
+// reservation could not be read, is RETRY too: a member that restarts for a renewal of its
+// certificates may count as healthy then.
+func Quorum(members []Member, reservationError string, a QuorumArgs) hook.Result[hook.None] {
+	if reservationError != "" {
+		return hook.Retry[hook.None](unhealthyRetry, "cannot read etcd's restart reservation: %s", reservationError)
+	}
 	retry, message := KeepsQuorum(members, a)
 	if retry > 0 {
 		return hook.Retry[hook.None](retry, "%s", message)

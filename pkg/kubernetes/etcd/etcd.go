@@ -509,17 +509,18 @@ func (cli *Client) Local(ctx context.Context, endpoint string) (Member, []Member
 }
 
 // Reserve puts value at key for ttl unless another value is there, and returns the value at key
-// after: value when the reservation is the caller's. A value reserves only once; reserving again
-// before ttl passed keeps the first reservation's end.
+// after: value when the reservation is the caller's. Reserving again while the value is still
+// there renews the reservation for ttl from now.
 func (cli *Client) Reserve(ctx context.Context, key, value string, ttl time.Duration) (string, error) {
 	lease, err := cli.Grant(ctx, int64(ttl/time.Second))
 	if err != nil {
 		return "", err
 	}
+	put := clientv3.OpPut(key, value, clientv3.WithLease(lease.ID))
 	resp, err := cli.Txn(ctx).
 		If(clientv3.Compare(clientv3.CreateRevision(key), "=", 0)).
-		Then(clientv3.OpPut(key, value, clientv3.WithLease(lease.ID))).
-		Else(clientv3.OpGet(key)).
+		Then(put).
+		Else(clientv3.OpTxn([]clientv3.Cmp{clientv3.Compare(clientv3.Value(key), "=", value)}, []clientv3.Op{put}, []clientv3.Op{clientv3.OpGet(key)})).
 		Commit()
 	if err != nil {
 		return "", err
@@ -527,10 +528,16 @@ func (cli *Client) Reserve(ctx context.Context, key, value string, ttl time.Dura
 	if resp.Succeeded {
 		return value, nil
 	}
+	// The reservation was the caller's already and moved to the new lease; the one before ends
+	// with its ttl.
+	other := resp.Responses[0].GetResponseTxn()
+	if other.Succeeded {
+		return value, nil
+	}
 	// An unused lease that is not revoked ends with its ttl.
 	_, _ = cli.Revoke(ctx, lease.ID)
 	// The key may have expired since the comparison.
-	if kvs := resp.Responses[0].GetResponseRange().Kvs; len(kvs) > 0 {
+	if kvs := other.Responses[0].GetResponseRange().Kvs; len(kvs) > 0 {
 		return string(kvs[0].Value), nil
 	}
 	return "", nil

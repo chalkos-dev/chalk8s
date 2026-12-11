@@ -138,18 +138,24 @@ certificates it mounts in the annotation `chalkos.dev/certificates`. A renewal c
 the kubelet starts each pod again on the new files. A lock keeps the renewal and a running
 preparation from writing the directory at the same time.
 
-The restart takes the node's etcd member down for a moment. Before it, the renewal makes the same
-check as the rollout's `etcd-quorum` gate, that the other voters keep a healthy quorum without this
-member, and reserves the restart in etcd for a minute, so other control planes hold their own
-renewals and the gate counts the member as unhealthy meanwhile. A renewal that has to wait is tried
-again with the agent's usual backoff, from one minute up to an hour, and chalkd logs:
+The restart takes the node's etcd member down for a moment. Before it, while the renewal holds the
+lock on the certificates, it makes the same check as the rollout's `etcd-quorum` gate, that the
+other voters keep a healthy quorum without this member. Then it reserves the restart in etcd for
+five minutes, which leaves the kubelet time to notice the changed manifests and stop the member.
+Meanwhile other control planes hold their own renewals, and the gate counts the member as
+unhealthy. A renewal tried again while its node holds the reservation renews it for another five
+minutes. When the reservation cannot be read, both the renewal and the gate wait. A renewal that
+has to wait is tried again with the agent's usual backoff, from one minute up to an hour, and
+chalkd logs:
 
 ```text
 Kubernetes control-plane certificates: renewal failing: waiting for etcd's quorum: without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs; expires 2027-11-02T09:14:05Z; trying again in 1m0s
 ```
 
-A cluster with fewer than three voters loses its quorum with any member, so it does not wait for
-one. Neither does a node whose own member does not answer yet, as right after a boot.
+A cluster with fewer than three voters loses its quorum with any member, so it neither waits for
+one nor reserves the restart. Neither does a node whose own member does not answer at all, as
+right after a boot. A member that answers but cannot list the members, as without a quorum, makes
+the renewal wait.
 
 The agent's own clients of the API server and of etcd are certificates it issues itself in memory,
 from the Kubernetes CA and the etcd CA, valid for one hour and replaced at half their lifetime. The
