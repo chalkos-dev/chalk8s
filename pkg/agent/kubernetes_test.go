@@ -518,6 +518,7 @@ func TestControlPlaneRenewsItsCertificates(t *testing.T) {
 	}
 	apiServer := filepath.Join(k.state.PKI, kpki.FileAPIServer)
 	before, _ := os.ReadFile(apiServer)
+	noEtcd(k)
 	if err := leaves.Renew(context.Background(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -565,6 +566,7 @@ func TestControlPlaneRendersStaleStaticPods(t *testing.T) {
 	before, _ := os.ReadFile(apiServer)
 
 	// The renewal is due at once and renders the pods, without issuing certificates again.
+	noEtcd(k)
 	rendered := staleStaticPod(t, p)
 	if due, _, err := leaves.Due(time.Now()); err != nil || !due {
 		t.Errorf("due %v, %v with stale static pods, want due", due, err)

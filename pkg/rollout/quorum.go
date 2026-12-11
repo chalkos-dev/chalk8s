@@ -59,11 +59,21 @@ const (
 // three voters, which lose the quorum while one is down, is no denial here: the descriptor's
 // disruptive condition asks --allow-disruption for it.
 func Quorum(members []Member, a QuorumArgs) hook.Result[hook.None] {
+	retry, message := KeepsQuorum(members, a)
+	if retry > 0 {
+		return hook.Retry[hook.None](retry, "%s", message)
+	}
+	return hook.OK(hook.None{}, "%s", message)
+}
+
+// KeepsQuorum is Quorum's decision: the time to wait before asking again, zero when etcd keeps
+// its quorum, and why.
+func KeepsQuorum(members []Member, a QuorumArgs) (retry time.Duration, message string) {
 	voters, healthy, own := 0, 0, false
 	for _, m := range members {
 		switch {
 		case m.Learner:
-			return hook.Retry[hook.None](learnerRetry, "etcd member %s is a learner yet; it joins first", memberName(m))
+			return learnerRetry, fmt.Sprintf("etcd member %s is a learner yet; it joins first", memberName(m))
 		case m.Name == a.Node:
 			own = true
 		case m.Unhealthy == "":
@@ -75,16 +85,16 @@ func Quorum(members []Member, a QuorumArgs) hook.Result[hook.None] {
 	switch {
 	case !own:
 		// A control plane that is no etcd member takes nothing of etcd down.
-		return hook.OK(hook.None{}, "%s is no etcd member", a.Node)
+		return 0, fmt.Sprintf("%s is no etcd member", a.Node)
 	case voters-1 < quorum:
 		if !a.Reboot {
-			return hook.OK(hook.None{}, "etcd has %s; the API server of %s restarts", strs.Count(voters, "voter"), a.Node)
+			return 0, fmt.Sprintf("etcd has %s; the API server of %s restarts", strs.Count(voters, "voter"), a.Node)
 		}
-		return hook.OK(hook.None{}, "etcd has %s, and without %s fewer than the %d its quorum needs", strs.Count(voters, "voter"), a.Node, quorum)
+		return 0, fmt.Sprintf("etcd has %s, and without %s fewer than the %d its quorum needs", strs.Count(voters, "voter"), a.Node, quorum)
 	case healthy < quorum:
-		return hook.Retry[hook.None](unhealthyRetry, "without %s etcd has %s of %d, fewer than the %d its quorum needs", a.Node, strs.Count(healthy, "healthy voter"), voters, quorum)
+		return unhealthyRetry, fmt.Sprintf("without %s etcd has %s of %d, fewer than the %d its quorum needs", a.Node, strs.Count(healthy, "healthy voter"), voters, quorum)
 	}
-	return hook.OK(hook.None{}, "without %s etcd has %s of %d", a.Node, strs.Count(healthy, "healthy voter"), voters)
+	return 0, fmt.Sprintf("without %s etcd has %s of %d", a.Node, strs.Count(healthy, "healthy voter"), voters)
 }
 
 // memberName is a member's name, or its ID while it has not started.

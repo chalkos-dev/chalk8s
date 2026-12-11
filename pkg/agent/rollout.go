@@ -54,21 +54,34 @@ func (a *Agent) EtcdState(ctx context.Context) (EtcdState, error) {
 		return EtcdState{}, err
 	}
 	defer cli.Close()
-	st := EtcdState{Members: []rollout.Member{}}
+	st := EtcdState{Members: rolloutMembers(ctx, cli, members, unhealthy, leader)}
+	if e, err := k.etcdFact(ctx); err == nil {
+		st.ClusterID = e.ClusterID
+	}
+	return st, nil
+}
+
+// rolloutMembers are the members as the rollout's etcd hooks give them. The member of a control
+// plane that reserved etcd's restart for a renewal of its certificates counts as unhealthy, as it
+// goes down any moment.
+func rolloutMembers(ctx context.Context, cli *etcd.Client, members []etcd.Member, unhealthy map[uint64]error, leader etcd.Member) []rollout.Member {
+	// Without an answer no restart is known; the health of the members tells.
+	restarting, _ := cli.Reserved(ctx, etcdRestartKey)
+	list := []rollout.Member{}
 	for _, m := range members {
 		rm := rollout.Member{ID: fmt.Sprintf("%x", m.ID), Name: m.Name, PeerURLs: m.PeerURLs, Learner: m.Learner, Leader: leader.ID != 0 && m.ID == leader.ID}
 		if rm.PeerURLs == nil {
 			rm.PeerURLs = []string{}
 		}
-		if err := unhealthy[m.ID]; err != nil {
+		switch err := unhealthy[m.ID]; {
+		case err != nil:
 			rm.Unhealthy = err.Error()
+		case m.Name != "" && m.Name == restarting:
+			rm.Unhealthy = "it restarts for a renewal of its certificates"
 		}
-		st.Members = append(st.Members, rm)
+		list = append(list, rm)
 	}
-	if e, err := k.etcdFact(ctx); err == nil {
-		st.ClusterID = e.ClusterID
-	}
-	return st, nil
+	return list
 }
 
 // MoveLeader moves etcd's leadership away from the member away to the member leader, or the first
