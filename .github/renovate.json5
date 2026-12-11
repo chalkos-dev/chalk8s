@@ -146,32 +146,20 @@
       enabled: false,
     },
     {
-      // chalkos stays pinned: its go.mod requirement and its flake input move together, in one
-      // pull request a maintainer approves on the Dependency Dashboard and merges by hand.
+      // chalkos and chalkos-router are bump-upstream.yml's: their releases dispatch it, and it
+      // moves each one's go.mod requirement and flake input together in one pull request. A rule
+      // of Renovate's would open a second one.
       matchPackageNames: [
         'github.com/chalkos-dev/chalkos',
         'chalkos',
         'chalkos-dev/chalkos',
         'https://github.com/chalkos-dev/chalkos',
-      ],
-      groupName: 'chalkos',
-      groupSlug: 'chalkos',
-      dependencyDashboardApproval: true,
-      automerge: false,
-    },
-    {
-      // chalkos-router stays pinned to a release, as chalkos does: its flake input, and its go.mod
-      // requirement once a package imports it, move together.
-      matchPackageNames: [
         'github.com/chalkos-dev/chalkos-router',
         'chalkos-router',
         'chalkos-dev/chalkos-router',
         'https://github.com/chalkos-dev/chalkos-router',
       ],
-      groupName: 'chalkos-router',
-      groupSlug: 'chalkos-router',
-      dependencyDashboardApproval: true,
-      automerge: false,
+      enabled: false,
     },
     {
       // The newest patch release of each Kubernetes minor, a pull request per minor, which

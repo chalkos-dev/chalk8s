@@ -61,6 +61,42 @@ too. CI checks the title and every commit's sign-off and runs `nix flake check` 
 request. chalkos-k8s has no end-to-end tiers behind labels yet, so a pull request needs no `e2e`
 label.
 
+## Dependencies
+
+chalkos-k8s is pinned to a chalkos release and a chalkos-router release. For each, go.mod
+requires it and a flake input names its tag, and the two move together. When chalkos or
+chalkos-router publishes a release, its release workflow sends the repository dispatch
+`upstream-release` here. The workflow `.github/workflows/bump-upstream.yml` then runs
+`.github/scripts/bump-upstream.sh`, which moves go.mod, go.sum, the flake input, `flake.lock` and
+the vendor hash to the release. When a chalkos-router release requires a newer chalkos, the
+script moves the `chalkos` input to the version go.mod then requires, too. The workflow opens
+the pull request `deps: update <dependency> to <tag>` from the branch
+`deps/<dependency>-<tag>`, labelled `dependencies`, and closes the pull request of an older
+release of the same dependency that is still open. A maintainer reviews and merges it. The
+merge's `deps:` type makes release-please release chalkos-k8s.
+
+A chalkos release reaches chalkos-k8s twice: once as its own pull request, and again once
+chalkos-router has moved to it and released. When the chalkos pull request fails because
+chalkos-router does not build on the new chalkos yet, close it and merge the chalkos-router
+pull request that follows.
+
+When a dispatch was lost, or to make the pull request again, start the workflow by hand. An
+empty tag takes the dependency's newest release:
+
+```sh
+gh workflow run bump-upstream.yml -f dependency=chalkos-router -f tag=v0.11.1
+```
+
+To move a dependency on a branch of your own, run the script in the repository's root:
+
+```sh
+.github/scripts/bump-upstream.sh chalkos v0.32.0
+```
+
+Renovate, the Mend app, updates every other dependency each Monday, as chalkos's
+[Dependencies](https://chalkos.dev/contribute/dependencies/) page describes. It leaves chalkos and
+chalkos-router alone, so no second pull request competes with the workflow's.
+
 ## Licence
 
 chalkos-k8s is licensed under the [Apache License 2.0](LICENSE). A contribution is licensed under
