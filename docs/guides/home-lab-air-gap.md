@@ -13,7 +13,7 @@ install the lab air-gapped from the start.
 
 [Build an air-gapped cluster](air-gapped.md) covers the same steps for real machines on one
 network, and [Serve images from the cluster registry](../k8s/cluster-registry.md) explains the
-registry and the skopeo commands.
+registry and the `chalkbuild copy` commands.
 
 ## Before you begin
 
@@ -21,7 +21,7 @@ registry and the skopeo commands.
   [Create the VMs](home-lab.md#create-the-vms).
 - The workstation keeps its internet access and its WireGuard tunnel to the router. It pulls the
   images from their registries once and pushes them through the tunnel to each control plane.
-- You run every command in `homelab`, in the flake's shell, which holds skopeo and yq.
+- You run every command in `homelab`, in the flake's shell, which holds chalkbuild and yq.
 
 ## Switch the files
 
@@ -63,52 +63,49 @@ The cluster runs the eight images of the `images` block of the `Cluster` documen
 
 They are the API server, the controller-manager, the scheduler, kube-proxy, etcd, CoreDNS and the
 pod sandbox from `registry.k8s.io`, and flannel from `ghcr.io`. FRR and the cluster registry run
-from the nodes' image. List them in `refs`, and add the images of your workloads, each with its
-digest:
+from the nodes' image. List them in `refs.txt`, add the images of your workloads, each with its
+digest, and copy them into `images/containers/`, which the example's `.gitignore` keeps out of git:
 
 ```sh
-refs=$(yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml)
+yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml >refs.txt
+chalkbuild copy --refs refs.txt --to images/containers
 ```
 
-Then copy each into a directory of its own below `images/containers/` with the `for` loop of
-[Copy the cluster's images](../k8s/cluster-registry.md#copy-the-clusters-images), which explains
-the command. The example's `.gitignore` keeps `images/` out of git, and its `policy.json` is the
-trust policy that skopeo needs.
+`chalkbuild copy` prints a line for each image:
+
+```text
+copied registry.k8s.io/kube-apiserver:v1.37.3@sha256:1a00343a748fe98faed757d719c4836465dfc63c96a6d3d07f2fc20397971773 to images/containers
+…
+copied registry.k8s.io/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4 to images/containers
+copied ghcr.io/flannel-io/flannel:v0.28.9@sha256:708a2c9c1cfbfe529d1dbb249cb7113af117f3ed26b5e3e4c8ee015e10555204 to images/containers
+```
+
+[Copy the cluster's images](../k8s/cluster-registry.md#copy-the-clusters-images) explains the
+command.
 
 ## Push the images to the cluster registry
 
-skopeo takes no IPv6 address in an image reference, so first give the workstation the nodes'
-names. Each node's certificate names the node, so skopeo verifies the registry at `node1:5000` as
-it would at the address:
+The registry accepts pushes only from a client certificate of the admin role. Issue an admin client
+file for eight hours, then push every image of `refs.txt` to each control plane:
 
 ```sh
-sudo tee -a /etc/hosts <<'EOF'
-fdc8:a1b2:c3d4:ff::11 node1
-fdc8:a1b2:c3d4:ff::12 node2
-fdc8:a1b2:c3d4:ff::13 node3
-EOF
+chalkctl client new -c lab --name push --role admin --ttl 8h --out admin.json
+chalkbuild copy --from images/containers --refs refs.txt --client-file admin.json \
+  --to '[fdc8:a1b2:c3d4:ff::11]:5000' --to '[fdc8:a1b2:c3d4:ff::12]:5000' --to '[fdc8:a1b2:c3d4:ff::13]:5000'
 ```
 
-The registry accepts pushes only from a client certificate of the admin role. Issue one for eight
-hours into `registry-certs`, as the three files skopeo reads, and name the control planes as the
-push's endpoints:
-
-```sh
-chalkctl client new -c lab --name push --role admin --ttl 8h --certs-dir registry-certs
-endpoints="node1 node2 node3"
-```
-
-Push every image of `refs` to each endpoint with the `for` loop of
-[Push the images](../k8s/cluster-registry.md#push-the-images). The example's `.gitignore` keeps `registry-certs/` out of git. Check that every control plane
-holds every image:
+The client file's cluster CA verifies each control plane's node certificate, and the example's
+`.gitignore` keeps `admin.json`, which holds an admin key, out of git.
+[Push the images](../k8s/cluster-registry.md#push-the-images) explains the command. Check that
+every control plane holds every image:
 
 ```sh
 chalkctl k8s registry-list -c lab
 ```
 
-Every image shows once for each of node1, node2 and node3. Push again to a node whose rows lack an
-image. When you change an image in `cluster/cluster.yaml` later, copy and push the new one before
-you deliver the file.
+Every image shows once for each of node1, node2 and node3. Run the push again for a node whose rows
+lack an image; it skips the images the endpoints hold already. When you change an image in
+`cluster/cluster.yaml` later, copy and push the new one before you deliver the file.
 
 ## Serve the OS images from the cluster registry
 

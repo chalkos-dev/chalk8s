@@ -5,8 +5,8 @@
 #
 # The control planes serve the cluster registry at their node addresses, and containerd on every
 # node looks there first for the images of the mirrored hosts: registry.k8s.io for the control
-# plane, CoreDNS and the pod sandbox, ghcr.io for flannel, and docker.io for the workloads. skopeo
-# pushes the images there from the workstation, through the tunnel, with an admin client file.
+# plane, CoreDNS and the pod sandbox, ghcr.io for flannel, and docker.io for the workloads. chalkbuild
+# copy pushes the images there from the workstation, through the tunnel, with an admin client file.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: ClusterRegistry
 metadata: {name: cluster}

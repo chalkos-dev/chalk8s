@@ -27,7 +27,7 @@ from somewhere else:
 | --- | --- | --- |
 | The OS image and the installer | built with Nix, which downloads the sources, or pulled from a release | built or pulled on a connected machine, and carried in as image directories or OCI layouts |
 | chalkctl | the chalkos flake or a chalkos release | its static program, copied from a connected machine |
-| Container images | the registries the `Cluster` document's images name | the cluster registry on the control planes, filled with skopeo |
+| Container images | the registries the `Cluster` document's images name | the cluster registry on the control planes, filled with `chalkbuild copy` |
 | Time | `ptbtime1.ptb.de` to `ptbtime3.ptb.de` over NTS | a time server inside the air gap, named in a `TimeSync` document |
 
 chalkctl needs no internet. It reaches the nodes at the addresses of the cluster files, reads the
@@ -49,9 +49,8 @@ router.
 - You followed [Build a cluster on real machines](cluster-on-machines.md) up to its install, or
   know its steps.
 - A connected machine with Nix builds the images, as the
-  [build host](https://chalkos.dev/get-started/requirements/#build-host) describes, and has
-  [skopeo](https://github.com/containers/skopeo) and [yq](https://github.com/mikefarah/yq).
-- The workstation inside the air gap has chalkctl, chalkbuild, kubectl, skopeo, jq and yq. Copy
+  [build host](https://chalkos.dev/get-started/requirements/#build-host) describes, and has chalkbuild and [yq](https://github.com/mikefarah/yq).
+- The workstation inside the air gap has chalkctl, chalkbuild, kubectl, jq and yq. Copy
   chalkctl's static program as [Get chalkctl](https://chalkos.dev/operate/workstation/#get-chalkctl)
   describes.
 - The workstation inside the air gap reaches every control plane on chalkd's port and on the
@@ -72,15 +71,19 @@ nix build .#node-metal -o images/node-metal
 nix build .#installer -o installer
 ```
 
-Then copy the container images with skopeo into `images/containers/`, as
-[Copy the cluster's images](../k8s/cluster-registry.md#copy-the-clusters-images) describes: every
-image of the `Cluster` document, each pulled by the digest it pins, and the images of your
-workloads and of your `Addon` documents' objects. Keep the list of references, `refs`, in a file
-beside them, because the push inside the air gap runs over the same list:
+Then list the container images in `refs.txt`: every image of the `Cluster` document, each with
+the digest it pins, and the images of your workloads and of your `Addon` documents' objects, each
+with its digest. Copy them into `images/containers/` with `chalkbuild copy`, as
+[Copy the cluster's images](../k8s/cluster-registry.md#copy-the-clusters-images) describes:
 
 ```sh
-printf '%s\n' $refs >images/containers/refs
+yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml >refs.txt
+echo docker.io/library/nginx:1.27@sha256:<digest> >>refs.txt    # each of your workloads' images
+chalkbuild copy --refs refs.txt --to images/containers
 ```
+
+`refs.txt` travels with the repository, because the push inside the air gap runs over the same
+list.
 
 Copy the repository to the disk you carry in, `<carry>`, with the builds as directories rather
 than the links `nix build` makes, and chalkctl's program beside it. Leave out `keys/`, which holds
@@ -98,8 +101,8 @@ cp "$(nix build --no-link --print-out-paths github:chalkos-dev/chalkos/<rev>#cha
 ```
 
 `<rev>` is the chalkos revision that the cluster's `flake.lock` pins, so chalkctl, chalkbuild and
-the image match. The copy holds the cluster files, the config files, `cluster.json`, `cluster.pub.json`, the
-image, the installer and the container images.
+the image match. The copy holds the cluster files, the config files, `cluster.json`,
+`cluster.pub.json`, `refs.txt`, the image, the installer and the container images.
 
 ## Bring a published image across
 
@@ -224,25 +227,27 @@ the control plane's images are not in the registry.
 ## Push the images
 
 Push every image you carried in to every control plane, as
-[Push the images](../k8s/cluster-registry.md#push-the-images) describes. Issue an admin
-certificate from `cluster.json` into the directory skopeo reads, read the references from the file
-you carried, and push to the three control planes:
+[Push the images](../k8s/cluster-registry.md#push-the-images) describes. Issue an admin client
+file from `cluster.json` and push the images of the `refs.txt` you carried to the three control
+planes:
 
 ```sh
-chalkctl client new --name push --role admin --ttl 8h --certs-dir registry-certs --secrets cluster.json
-refs=$(cat images/containers/refs)
-endpoints="192.168.1.11 192.168.1.12 192.168.1.13"
+chalkctl client new --name push --role admin --ttl 8h --out admin.json --secrets cluster.json --overwrite
+chalkbuild copy --from images/containers --refs refs.txt --client-file admin.json \
+  --to 192.168.1.11:5000 --to 192.168.1.12:5000 --to 192.168.1.13:5000
 ```
 
-Then run the push loop of that section. Check that every endpoint holds every image:
+`chalkbuild copy` prints a line for each image and endpoint, such as `copied
+registry.k8s.io/pause:3.10.2@sha256:f548… to 192.168.1.11:5000`. Check that every endpoint holds
+every image:
 
 ```sh
 chalkctl k8s registry-list --cluster cluster
 ```
 
 `registry-list` prints a row per node, repository and tag, with the digest the node holds. Every
-image shows once for each of `cp1`, `cp2` and `cp3`; push again to an endpoint whose rows lack an
-image.
+image shows once for each of `cp1`, `cp2` and `cp3`. Run the push again when an endpoint's rows lack an image; it skips the
+images the endpoints hold already.
 
 ## Bring the cluster up
 
@@ -297,7 +302,7 @@ node pulls the image itself.
 
 ### Move to a new Kubernetes release
 
-Copy the new release's images with skopeo, carry them in, and push them to every endpoint before
+Copy the new release's images with `chalkbuild copy`, carry them in, and push them to every endpoint before
 you deliver the `Cluster` document that names them. A control plane cannot start an image the
 registry lacks, so its trial ends in a rollback.
 [Upgrade Kubernetes](../k8s/upgrade-kubernetes.md) describes both steps of a release: the control

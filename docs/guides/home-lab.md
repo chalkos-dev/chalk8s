@@ -124,7 +124,7 @@ The files hold two clusters, so every chalkctl command of this tutorial names it
 ### Get the tools
 
 The flake's shell holds chalkctl and chalkbuild of the chalkos revision that chalkos-k8s pins,
-with kubectl, jq, openssl, wg, skopeo and yq. Lock the flake's chalkos-k8s input and enter the
+with kubectl, jq, openssl, wg and yq. Lock the flake's chalkos-k8s input and enter the
 shell:
 
 ```sh

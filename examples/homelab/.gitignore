@@ -1,5 +1,6 @@
 # What nix build links: the images the cluster files point at and the installer, the signed copies
-# chalkbuild sign writes beside them, and the container images skopeo pulls, all below images/.
+# chalkbuild sign writes beside them, and the container images chalkbuild copy writes, all below
+# images/.
 result*
 images/
 # What the guide's commands write and must stay out of git: the WireGuard private keys, the
@@ -17,7 +18,8 @@ lab.json.lock
 edge.pub.json.prev
 lab.pub.json.prev
 runs/
-# The admin client file of the air-gapped lab and its parts, which skopeo pushes to the cluster
-# registry with.
+# The admin client file the air-gapped lab pushes to the cluster registry with, and the lists of
+# the container images it copies.
 admin.json
-registry-certs/
+refs.txt
+controller-refs.txt
