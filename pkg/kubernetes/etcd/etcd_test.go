@@ -595,7 +595,7 @@ func TestRemoveHandsOffTheLeadership(t *testing.T) {
 
 // A reservation is its holder's until it expires or is released: another holder gets the
 // holder's name, its holder renews it, a shorter one never cuts it short, Release deletes it for
-// its holder alone.
+// its holder alone, and Unreserve whoever holds it.
 func TestReservation(t *testing.T) {
 	ca := etcdtest.NewCA(t)
 	m := etcdtest.StartNew(t, ca, "m1")
@@ -630,5 +630,11 @@ func TestReservation(t *testing.T) {
 	}
 	if holder, err := cli.Reserve(ctx, key, "b", time.Minute); err != nil || holder != "b" {
 		t.Errorf("Reserve(b) after the release = %q, %v", holder, err)
+	}
+	if holder, err := cli.Unreserve(ctx, key); err != nil || holder != "b" {
+		t.Errorf("Unreserve() = %q, %v; want b", holder, err)
+	}
+	if holder, err := cli.Unreserve(ctx, key); err != nil || holder != "" {
+		t.Errorf("Unreserve() of none = %q, %v", holder, err)
 	}
 }

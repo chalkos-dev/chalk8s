@@ -334,6 +334,44 @@ Kubernetes for a cutoff, so the node's Node stays.
 - A node that keeps its disk but should stay revoked takes a new certificate with
   `chalkctl node renew w1 --ignore-revoked`, which moves the cutoff past it.
 
+## A renewal or rollout waits for etcd's restart reservation
+
+A rollout stops at a control plane's `etcd-quorum` gate with a message that names another control
+plane as holding etcd's restart reservation:
+
+```text
+cp1: beforeReboot gate etcd-quorum on cp2: RETRY 5s "without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs; cp3: it holds etcd's restart reservation"
+```
+
+The rollout's action `etcd-restart-reserve` may also answer RETRY with
+`waiting for etcd's quorum: cp3 holds etcd's restart reservation` until the run's `--timeout`, and
+`chalkctl status` on another control plane may show its renewal failing with that message.
+
+Every planned restart of an etcd member takes this reservation first, so only one member restarts
+at a time: a renewal of a control plane's certificates holds it for five minutes, and a rollout's
+reboot of a control plane until the node is back with a healthy voter, or for 30 minutes at most.
+[Upgrades](../how-it-works/upgrades.md#one-etcd-member-restarts-at-a-time) explains it.
+`chalkctl k8s etcd-restart-lock` shows who holds it and for how long:
+
+```console
+$ chalkctl k8s etcd-restart-lock
+etcd-restart-lock etcd-restart-lock on cp1                       OK  cp3 holds etcd's restart reservation since 2026-12-11T09:14:05Z, for 27m13s more at most (a lease of 30m0s)
+```
+
+Wait for the holder to finish, then run the rollout's command again; a renewal that waits tries
+again by itself. When the holder's reboot stopped while the node was down, or the node never came
+back, the reservation stays until its lease expires, within the time `etcd-restart-lock` shows.
+When the holder is gone for good, or you cannot wait, delete the reservation:
+
+```console
+$ chalkctl k8s etcd-restart-unlock
+etcd-restart-unlock etcd-restart-unlock on cp1                   OK  deleted etcd's restart reservation of cp3
+```
+
+Delete it only when the holder's etcd member is not about to restart. Without the reservation, a
+renewal or a reboot of another control plane may restart a second member while the holder's is
+down, and with three voters etcd then loses its quorum.
+
 ## What next
 
 - [Troubleshooting](https://chalkos.dev/operate/troubleshooting/) covers the node: boot, disks,

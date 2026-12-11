@@ -1,11 +1,11 @@
 ---
 title: "chalkctl k8s operations"
-description: "Every operation of the k8s flavor that chalkctl k8s runs: the admin kubeconfig, etcd's members and the cluster registry, with their flags, credentials and output"
+description: "Every operation of the k8s flavor that chalkctl k8s runs: the admin kubeconfig, etcd's members, etcd's restart reservation and the cluster registry, with their flags, credentials and output"
 ---
 
 # chalkctl k8s operations
 
-The k8s flavor declares seven operations in its images' orchestration descriptor, and chalkctl runs
+The k8s flavor declares nine operations in its images' orchestration descriptor, and chalkctl runs
 them as subcommands of `chalkctl k8s`. `chalkctl kubernetes` is an alias, and
 `chalkctl run k8s <operation>` runs the same operation in a form that never takes the flavor for
 one of chalkctl's own commands:
@@ -25,6 +25,8 @@ declare them.
 | [`etcd-members`](#etcd-members) | Lists the members of the cluster's etcd | the first control plane by name that answers | a reader client file or the secrets file |
 | [`etcd-leave`](#etcd-leave) | Takes a control plane out of the cluster's etcd | the control plane `--node` names | an admin client file or the secrets file |
 | [`etcd-remove-member`](#etcd-remove-member) | Removes a member from etcd through another control plane | the first other control plane by name that answers | an admin client file or the secrets file |
+| [`etcd-restart-lock`](#etcd-restart-lock) | Shows which control plane holds etcd's restart reservation | the first control plane by name that answers | a reader client file or the secrets file |
+| [`etcd-restart-unlock`](#etcd-restart-unlock) | Deletes etcd's restart reservation, whoever holds it | the first control plane by name that answers | an admin client file or the secrets file |
 | [`registry-list`](#registry-list) | Lists the images of the cluster registry | every node | a reader client file or the secrets file |
 | [`registry-delete`](#registry-delete) | Deletes an image from the cluster registry | every node | an admin client file or the secrets file |
 | [`registry-gc`](#registry-gc) | Frees the space of blobs no image references | every node | an admin client file or the secrets file |
@@ -180,6 +182,55 @@ The control plane answers `removed the etcd member <name> (<id>)`. A removal tha
 healthy voters than the quorum is refused with the message of a leave's refusal, followed by
 `pass --ignore-quorum to remove it anyway`. After a removal with `--ignore-quorum`, etcd accepts no
 writes until enough of the remaining members are healthy again.
+
+## etcd-restart-lock
+
+```sh
+chalkctl k8s etcd-restart-lock [--lock FILE] [flags]
+```
+
+Shows etcd's restart reservation, which a control plane takes before a planned restart of its
+etcd member: a renewal of its certificates, for five minutes, or a rollout's reboot, until it is
+back or for 30 minutes at most.
+[Upgrades](../how-it-works/upgrades.md#one-etcd-member-restarts-at-a-time) explains it. The answer
+names the holder, when its lease was granted, how long the reservation lasts at most, and the
+lease's length. A holder that takes the reservation again moves it to a new lease, so the time is
+that of its latest reservation.
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--lock` | string | standard output | File to write the result to, - for standard output. |
+
+```console
+$ chalkctl k8s etcd-restart-lock --cluster lab
+etcd-restart-lock etcd-restart-lock on cp1                       OK  cp2 holds etcd's restart reservation since 2026-12-11T09:14:05Z, for 27m13s more at most (a lease of 30m0s)
+```
+
+Without a holder the control plane answers `no one holds etcd's restart reservation`.
+
+## etcd-restart-unlock
+
+```sh
+chalkctl k8s etcd-restart-unlock [--unlocked FILE] [flags]
+```
+
+Deletes etcd's restart reservation, whoever holds it, and names the holder it deleted. The holder
+need not answer, so the operation also frees a reservation whose node is gone. Use it when a node
+that holds the reservation will not come back, so renewals and reboots of the other control planes
+need not wait for the lease to expire. Delete it only when the holder's etcd member is not about to
+restart: otherwise a second member may restart while the first is down, and with three voters
+etcd then loses its quorum.
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--unlocked` | string | standard output | File to write the result to, - for standard output. |
+
+```console
+$ chalkctl k8s etcd-restart-unlock --cluster lab
+etcd-restart-unlock etcd-restart-unlock on cp1                   OK  deleted etcd's restart reservation of cp2
+```
+
+Without a holder the control plane answers `no one held etcd's restart reservation`.
 
 ## registry-list
 

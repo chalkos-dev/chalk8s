@@ -209,6 +209,8 @@ The reservation lives on an etcd lease of 30 minutes. That covers the longest dr
 the hand-off of etcd's leadership and the VIPs, and the shutdown and boot of a real machine with
 its firmware. No agent renews it during the reboot, so a node that never comes back holds the
 other restarts back for 30 minutes at most. Then the lease expires and the others go on.
+[`chalkctl k8s etcd-restart-unlock`](../reference/operations.md#etcd-restart-unlock) deletes it
+sooner.
 
 Once the node is back, after its ready gate, the completion action `etcd-restart-release` deletes
 the reservation, while the node still holds it, as soon as the node's etcd member is a healthy
@@ -222,6 +224,13 @@ that is no etcd member reserves nothing, and workers never run the actions. With
 loses its quorum with any member, so a reservation would protect nothing: the reboot goes on
 without one, as a renewal does.
 
+Before a reboot, `chalkctl k8s etcd-restart-lock` shows who holds the reservation:
+
+```console
+$ chalkctl k8s etcd-restart-lock
+etcd-restart-lock etcd-restart-lock on cp1                       OK  cp2 holds etcd's restart reservation since 2026-12-11T09:14:05Z, for 27m13s more at most (a lease of 30m0s)
+```
+
 A reboot of cp1 while cp2 holds it waits at the gate with a message that names cp2:
 
 ```text
@@ -229,8 +238,8 @@ cp1: beforeReboot gate etcd-quorum on cp2: RETRY 5s "without cp1 etcd has 1 heal
 ```
 
 The gate gives up after its timeout of one minute, and the run stops. A renewal holds the
-reservation for five minutes at most and another reboot until it is back. Then run the same
-command again.
+reservation for five minutes at most and another reboot until it is back. Once
+`etcd-restart-lock` shows no holder, run the same command again.
 
 ## A control plane's agent drains each node
 

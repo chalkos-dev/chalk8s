@@ -7,7 +7,10 @@
 #     that answers sees them;
 #   - etcd-leave takes the control plane --node out of etcd, as before it is removed for good;
 #   - etcd-remove-member removes the member --member, by name or ID, through another control
-#     plane, as for a control plane that is gone.
+#     plane, as for a control plane that is gone;
+#   - etcd-restart-lock shows etcd's restart reservation, which a renewal or a reboot of a control
+#     plane holds, and etcd-restart-unlock deletes it whoever holds it, as after its holder was
+#     lost.
 {
   chalkosLib,
   config,
@@ -137,6 +140,28 @@ in
             };
             output = {
               name = "removed";
+              type = "text";
+            };
+          })
+        ];
+      };
+      etcd-restart-lock = chalkosLib.operation {
+        help = "Show which control plane holds etcd's restart reservation";
+        steps = [
+          (hooks.etcd-restart-lock.on (on.anyOf (cel "role.coordinator")) {
+            output = {
+              name = "lock";
+              type = "text";
+            };
+          })
+        ];
+      };
+      etcd-restart-unlock = chalkosLib.operation {
+        help = "Delete etcd's restart reservation, whoever holds it";
+        steps = [
+          (hooks.etcd-restart-unlock.on (on.anyOf (cel "role.coordinator")) {
+            output = {
+              name = "unlocked";
               type = "text";
             };
           })

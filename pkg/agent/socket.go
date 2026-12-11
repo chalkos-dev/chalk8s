@@ -156,7 +156,8 @@ func (a *Agent) bootstrap(ctx context.Context) (BootstrapAnswer, error) {
 // GET /api-servers, the API servers and Nodes; POST /bootstrap, the bootstrap of the node;
 // POST /etcd/leave, its leave of etcd; POST /etcd/remove-member, the removal of another member;
 // POST /etcd/move-leader, a hand-off of etcd's leadership; POST /etcd/restart/reserve and
-// POST /etcd/restart/release, etcd's restart reservation for a reboot; POST /drain and POST /uncordon, a
+// POST /etcd/restart/release, etcd's restart reservation for a reboot; GET /etcd/restart and
+// POST /etcd/restart/unlock, that reservation as an operator reads and deletes it; POST /drain and POST /uncordon, a
 // Node's drain and uncordon; POST /retire, the Kubernetes part of a retired name;
 // POST /restart-addons, GET /token-secrets, GET /encrypted, POST /reencrypt and
 // POST /renew-kubelet-serving, the steps of rotations, and GET /pods-trust-ca and GET /tokens,
@@ -222,6 +223,14 @@ func (a *Agent) Serve(ctx context.Context, path string) error {
 		}
 		released, err := a.ReleaseRestart(r.Context(), req.Node)
 		answer(w, RestartReleased{Released: released}, err)
+	})
+	mux.HandleFunc("GET /etcd/restart", func(w http.ResponseWriter, r *http.Request) {
+		l, err := a.RestartLock(r.Context())
+		answer(w, l, err)
+	})
+	mux.HandleFunc("POST /etcd/restart/unlock", func(w http.ResponseWriter, r *http.Request) {
+		holder, err := a.RestartUnlock(r.Context())
+		answer(w, RestartLock{Holder: holder}, err)
 	})
 	mux.HandleFunc("POST /retire", func(w http.ResponseWriter, r *http.Request) {
 		var req RetireRequest

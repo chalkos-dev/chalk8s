@@ -78,6 +78,8 @@ func (h *Hooks) Handlers() []hook.Handler {
 		hook.Read("etcd-members", h.etcdMembers, hook.Timeout(etcdMembersTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("etcd-leave", h.etcdLeave, hook.Timeout(leaveTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("etcd-remove-member", h.etcdRemoveMember, hook.Timeout(removeTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Read("etcd-restart-lock", h.etcdRestartLock, hook.Timeout(etcdMembersTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Write("etcd-restart-unlock", h.etcdRestartUnlock, hook.Timeout(etcdMembersTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Read("plan", h.plan, hook.Reasons(rollout.PlanReasons...)),
 		hook.Read("etcd-quorum", h.etcdQuorum, hook.Timeout(etcdStateTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Read("etcd-health", h.etcdHealth, hook.Timeout(etcdStateTimeout), hook.Reasons(agent.Reasons...)),

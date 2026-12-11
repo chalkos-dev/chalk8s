@@ -589,6 +589,16 @@ func (cli *Client) Release(ctx context.Context, key, value string) (bool, error)
 	return resp.Succeeded, nil
 }
 
+// Unreserve deletes the reservation at key whoever holds it, and returns the holder it deleted,
+// "" when there was none.
+func (cli *Client) Unreserve(ctx context.Context, key string) (string, error) {
+	resp, err := cli.Delete(ctx, key, clientv3.WithPrevKV())
+	if err != nil || len(resp.PrevKvs) == 0 {
+		return "", err
+	}
+	return string(resp.PrevKvs[0].Value), nil
+}
+
 // Reserved returns the value at key, "" when there is none.
 func (cli *Client) Reserved(ctx context.Context, key string) (string, error) {
 	resp, err := cli.Get(ctx, key)

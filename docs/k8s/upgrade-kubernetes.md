@@ -217,6 +217,7 @@ the member of the node that holds the reservation as unhealthy and names it:
 `without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs; cp2: it holds
 etcd's restart reservation`. A renewal holds the reservation for five minutes at most, and a
 rebooting control plane until it is back, or for 30 minutes at most when it does not come back.
+`chalkctl k8s etcd-restart-lock` shows the holder and how long the reservation lasts.
 [Upgrades](../how-it-works/upgrades.md#one-etcd-member-restarts-at-a-time) explains the
 reservation.
 
@@ -320,8 +321,9 @@ versions: API server 1.37.3, kubelet 1.37.3, control-plane pods current
 
 - `without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs`: another control
   plane is down or unhealthy. `chalkctl k8s etcd-members` shows which one.
-- `...; cp2: it holds etcd's restart reservation`: cp2 renews its certificates or reboots. Run the
-  command again once it is done.
+- `...; cp2: it holds etcd's restart reservation`: cp2 renews its certificates or reboots.
+  `chalkctl k8s etcd-restart-lock` shows how long it holds the reservation. Run the command again
+  once no one holds it.
 - `etcd loses its quorum while cp1 reboots, and the cluster's API is down meanwhile`: the cluster
   has one or two control planes. Pass `--allow-disruption` when that downtime is acceptable.
 - `pods ... have emptyDir volumes, whose data an eviction deletes; pass --set

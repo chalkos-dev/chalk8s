@@ -47,6 +47,28 @@ func TestEtcdHooks(t *testing.T) {
 		t.Errorf("etcd-leave: %v, asked %v", r, left)
 	}
 
+	since := time.Date(2026, 12, 11, 9, 14, 5, 0, time.UTC)
+	locked := serveAgent(t, map[string]any{
+		"GET /etcd/restart":         agent.RestartLock{Holder: "cp2", Since: since, TTL: "27m13s", Lease: "30m0s"},
+		"POST /etcd/restart/unlock": agent.RestartLock{Holder: "cp2"},
+	})
+	if r := run(t, locked, "etcd-restart-lock"); !ok(r) || r.GetMessage() != "cp2 holds etcd's restart reservation since 2026-12-11T09:14:05Z, for 27m13s more at most (a lease of 30m0s)" {
+		t.Errorf("etcd-restart-lock: %v", r)
+	}
+	if r := run(t, locked, "etcd-restart-unlock"); !ok(r) || r.GetMessage() != "deleted etcd's restart reservation of cp2" {
+		t.Errorf("etcd-restart-unlock: %v", r)
+	}
+	free := serveAgent(t, map[string]any{
+		"GET /etcd/restart":         agent.RestartLock{},
+		"POST /etcd/restart/unlock": agent.RestartLock{},
+	})
+	if r := run(t, free, "etcd-restart-lock"); !ok(r) || r.GetMessage() != "no one holds etcd's restart reservation" {
+		t.Errorf("etcd-restart-lock of none: %v", r)
+	}
+	if r := run(t, free, "etcd-restart-unlock"); !ok(r) || r.GetMessage() != "no one held etcd's restart reservation" {
+		t.Errorf("etcd-restart-unlock of none: %v", r)
+	}
+
 	refusing := serveAgent(t, map[string]any{
 		"POST /etcd/leave": &agent.Refusal{Reason: agent.ReasonQuorum, Message: "the voters left keep no quorum"},
 	})
@@ -66,7 +88,7 @@ func TestHookBudgets(t *testing.T) {
 	want := map[string]int{"status": 1, "etcd-members": 1, "etcd-remove-member": 2, "etcd-leave": 2,
 		"etcd-quorum": 2, "etcd-health": 2, "api-servers": 1, "node-ready": 1, "components-current": 1,
 		"drain": 2, "uncordon": 1, "etcd-move-leader": 1, "vip-release": 1, "revoke": 1,
-		"etcd-restart-reserve": 1, "etcd-restart-release": 1,
+		"etcd-restart-reserve": 1, "etcd-restart-release": 1, "etcd-restart-lock": 1, "etcd-restart-unlock": 1,
 		"renew-kubelet-serving": 1, "restart-addons": 2, "reencrypt-secrets": 2, "token-secrets": 1, "encrypted-current": 2, "pods-trust-ca": 1, "tokens-current": 1}
 	for _, h := range New(Options{}).Handlers() {
 		requests, ok := want[h.Name()]
