@@ -15,7 +15,7 @@ func TestRolloutHooks(t *testing.T) {
 	state := agent.EtcdState{ClusterID: "8f3a1c62d0e94b17", Members: []rollout.Member{
 		{ID: "a", Name: "cp1", Leader: true}, {ID: "b", Name: "cp2"}, {ID: "c", Name: "cp3", Unhealthy: "no answer"},
 	}}
-	var drained, uncordoned map[string]any
+	var drained, uncordoned, reserved, released map[string]any
 	socket := serveAgent(t, map[string]any{
 		"GET /etcd/state":  state,
 		"GET /api-servers": rollout.APIServers{APIServers: []rollout.APIServer{{Node: "cp1", Ready: true}}, Nodes: []rollout.NodeReady{{Name: "cp1", Ready: true}, {Name: "w1"}}},
@@ -29,6 +29,14 @@ func TestRolloutHooks(t *testing.T) {
 			return rollout.Uncordoned{Uncordoned: true}
 		},
 		"POST /etcd/move-leader": rollout.Moved{Leader: "cp2"},
+		"POST /etcd/restart/reserve": func(body map[string]any) any {
+			reserved = body
+			return agent.RestartReserved{Reserved: true, TTL: "30m0s", Message: "cp1 holds etcd's restart reservation for 30m0s at most"}
+		},
+		"POST /etcd/restart/release": func(body map[string]any) any {
+			released = body
+			return agent.RestartReleased{Released: true}
+		},
 	})
 	// cp1 reboots: of three voters cp2 alone is healthy beside it, fewer than the two the quorum needs.
 	if r := runWith(t, socket, "etcd-quorum", map[string]any{"node": "cp1", "reboot": true}); r.GetResult() != hookv1.RunResponse_RESULT_RETRY {
@@ -50,6 +58,12 @@ func TestRolloutHooks(t *testing.T) {
 	}
 	if r := runWith(t, socket, "etcd-move-leader", map[string]any{"away": "cp1", "leader": ""}); !ok(r) || r.GetMessage() != "cp2 leads" {
 		t.Errorf("etcd-move-leader: %v", r)
+	}
+	if r := runWith(t, socket, "etcd-restart-reserve", map[string]any{"node": "cp1"}); !ok(r) || r.GetMessage() != "cp1 holds etcd's restart reservation for 30m0s at most" || reserved["node"] != "cp1" {
+		t.Errorf("etcd-restart-reserve: %v, asked %v", r, reserved)
+	}
+	if r := runWith(t, socket, "etcd-restart-release", map[string]any{"node": "cp1"}); !ok(r) || r.GetMessage() != "cp1 released etcd's restart reservation" || released["node"] != "cp1" {
+		t.Errorf("etcd-restart-release: %v, asked %v", r, released)
 	}
 	if r := run(t, socket, "node-ready"); r.GetResult() != hookv1.RunResponse_RESULT_RETRY || r.GetMessage() != "its Node is not Ready: False" {
 		t.Errorf("node-ready: %v", r)

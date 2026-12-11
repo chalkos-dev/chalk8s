@@ -10,8 +10,9 @@
 #     cluster, take the node out of it and remove another member, as the operations of
 #     operations.nix run them;
 #   - plan, etcd-quorum, etcd-health, api-servers, node-ready and components-current, which the
-#     rollout reads, and drain, uncordon, etcd-move-leader and vip-release, which it runs, as
-#     orchestration.nix names them; vip-release asks chalkos-k8s vip's socket;
+#     rollout reads, and drain, uncordon, etcd-move-leader, etcd-restart-reserve,
+#     etcd-restart-release and vip-release, which it runs, as orchestration.nix names them;
+#     vip-release asks chalkos-k8s vip's socket;
 #   - revoke, which shuts a retired name out of the cluster: the API server's admission policy
 #     refuses it and its Node is deleted;
 #   - renew-kubelet-serving, restart-addons, reencrypt-secrets and token-secrets, the steps of the
@@ -123,12 +124,22 @@ in
     }
   )
   # A rollout's steps, which an operator runs.
-  // lib.genAttrs [ "drain" "uncordon" "etcd-move-leader" "vip-release" ] (
-    _:
-    chalkosLib.hook {
-      inherit program;
-      role = "operator";
-    }
-  );
+  //
+    lib.genAttrs
+      [
+        "drain"
+        "uncordon"
+        "etcd-move-leader"
+        "etcd-restart-reserve"
+        "etcd-restart-release"
+        "vip-release"
+      ]
+      (
+        _:
+        chalkosLib.hook {
+          inherit program;
+          role = "operator";
+        }
+      );
   chalkos.nodeHooks.deliveryCheck = config.chalkos.hooks.check-delivery;
 }

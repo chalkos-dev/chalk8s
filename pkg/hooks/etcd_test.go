@@ -60,12 +60,13 @@ func TestEtcdHooks(t *testing.T) {
 
 // The hooks that ask the agent declare their budgets, and each ends its request to the agent
 // before its budget, with room for the agent's requests to etcd or the API server: one for
-// status, etcd-members, api-servers, node-ready, components-current, uncordon, etcd-move-leader
-// and vip-release, two for etcd-remove-member, etcd-quorum and etcd-health.
+// status, etcd-members, api-servers, node-ready, components-current, uncordon, etcd-move-leader,
+// vip-release and the etcd-restart hooks, two for etcd-remove-member, etcd-quorum and etcd-health.
 func TestHookBudgets(t *testing.T) {
 	want := map[string]int{"status": 1, "etcd-members": 1, "etcd-remove-member": 2, "etcd-leave": 2,
 		"etcd-quorum": 2, "etcd-health": 2, "api-servers": 1, "node-ready": 1, "components-current": 1,
 		"drain": 2, "uncordon": 1, "etcd-move-leader": 1, "vip-release": 1, "revoke": 1,
+		"etcd-restart-reserve": 1, "etcd-restart-release": 1,
 		"renew-kubelet-serving": 1, "restart-addons": 2, "reencrypt-secrets": 2, "token-secrets": 1, "encrypted-current": 2, "pods-trust-ca": 1, "tokens-current": 1}
 	for _, h := range New(Options{}).Handlers() {
 		requests, ok := want[h.Name()]

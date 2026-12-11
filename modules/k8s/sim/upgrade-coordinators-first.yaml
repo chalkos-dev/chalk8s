@@ -51,6 +51,10 @@ expect:
   - called: {hook: etcd-quorum, target: cp-1, result: OK, before: reboot cp-1}
   - called: {hook: etcd-move-leader, target: cp-1, args: {away: cp-1}, before: reboot cp-1}
   - notCalled: {hook: etcd-move-leader, target: cp-2}
+  - called: {hook: etcd-restart-reserve, target: cp-2, args: {node: cp-2}, before: reboot cp-2}
+  - called: {hook: etcd-restart-release, target: cp-2, args: {node: cp-2}, after: reboot cp-2}
+  - notCalled: {hook: etcd-restart-reserve, target: w-1}
+  - notCalled: {hook: etcd-restart-release, target: w-1}
   - called: {hook: drain, target: w-1, args: {node: w-1}, before: reboot w-1}
   - called: {hook: uncordon, target: w-1, args: {node: w-1}, after: reboot w-1}
   - order: [reboot cp-1, reboot cp-2, reboot cp-3, reboot w-1]

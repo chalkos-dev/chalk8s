@@ -14,7 +14,8 @@
 # Rollout: upgrades, reboots and deliveries take the control planes first, one at a time, while
 # their image or the API server their config names changes. A control plane's reboot, and its API
 # server's restart, wait for etcd's quorum on another control plane, and hand etcd's leadership
-# away first; a node of the cluster is drained before its reboot and uncordoned after it; a change
+# away first; a reboot holds etcd's restart reservation from before its drain until the node's
+# member is a healthy voter again; a node of the cluster is drained before its reboot and uncordoned after it; a change
 # of the API server is planned in stages, the control planes before the other nodes; and the
 # cluster's health reads etcd, the API servers and the Nodes between the waves.
 {
@@ -106,6 +107,13 @@ in
           })
         ];
         actions = [
+          # The reboot restarts the node's etcd member: it holds etcd's restart reservation until
+          # it is back, so no renewal or other reboot restarts another member meanwhile. The hook
+          # reserves nothing for a node that is no member, or with fewer than three voters.
+          (hooks.etcd-restart-reserve.on anyControlPlane {
+            when = cel "role.coordinator";
+            args.node = cel "target.name";
+          })
           (hooks.etcd-move-leader.on anyOtherControlPlane {
             # A single voter has no one to hand its leadership to.
             when = cel "role.coordinator && target.status.k8s.etcd.leader && ${voters} > 1";
@@ -136,6 +144,13 @@ in
       afterReboot.actions = [
         (hooks.uncordon.on anyControlPlane {
           when = cel "role.member";
+          completion = true;
+          args.node = cel "target.name";
+        })
+        # Once the node's etcd member is a healthy voter again; also when the run stops or fails
+        # before the reboot. A node that never comes back keeps it until its lease expires.
+        (hooks.etcd-restart-release.on anyControlPlane {
+          when = cel "role.coordinator";
           completion = true;
           args.node = cel "target.name";
         })

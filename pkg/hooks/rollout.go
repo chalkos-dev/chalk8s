@@ -122,6 +122,29 @@ func (h *Hooks) etcdMoveLeader(ctx context.Context, _ hook.Call, a rollout.MoveL
 	return hook.OK(m, "%s leads", m.Leader)
 }
 
+// etcdRestartReserve reserves the restart of etcd's member of the node about to reboot, before
+// its drain, so no renewal or other reboot restarts another member meanwhile.
+func (h *Hooks) etcdRestartReserve(ctx context.Context, _ hook.Call, a agent.RestartArgs) hook.Result[agent.RestartReserved] {
+	var res agent.RestartReserved
+	if err := askWithin(ctx, etcdStateTimeout, h.o.Socket, http.MethodPost, "/etcd/restart/reserve", a, &res); err != nil {
+		return failed[agent.RestartReserved](err)
+	}
+	return hook.OK(res, "%s", res.Message)
+}
+
+// etcdRestartRelease releases etcd's restart reservation of a node that rebooted once its member
+// is a healthy voter again, or whose reboot was called off.
+func (h *Hooks) etcdRestartRelease(ctx context.Context, _ hook.Call, a agent.RestartArgs) hook.Result[agent.RestartReleased] {
+	var rel agent.RestartReleased
+	if err := askWithin(ctx, etcdStateTimeout, h.o.Socket, http.MethodPost, "/etcd/restart/release", a, &rel); err != nil {
+		return failed[agent.RestartReleased](err)
+	}
+	if !rel.Released {
+		return hook.OK(rel, "%s held no restart reservation", a.Node)
+	}
+	return hook.OK(rel, "%s released etcd's restart reservation", a.Node)
+}
+
 // vipReleaseTimeout bounds a release of the VIPs: the holder resigns from the election within
 // seconds, or gives up on etcd and lets its lease expire.
 const vipReleaseTimeout = time.Minute

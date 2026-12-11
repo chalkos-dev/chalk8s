@@ -510,8 +510,14 @@ func (cli *Client) Local(ctx context.Context, endpoint string) (Member, []Member
 
 // Reserve puts value at key for ttl unless another value is there, and returns the value at key
 // after: value when the reservation is the caller's. Reserving again while the value is still
-// there renews the reservation for ttl from now.
+// there renews the reservation for ttl from now, unless it lasts longer already: a short
+// reservation never cuts a long one of the same holder short.
 func (cli *Client) Reserve(ctx context.Context, key, value string, ttl time.Duration) (string, error) {
+	if r, err := cli.Reservation(ctx, key); err != nil {
+		return "", err
+	} else if r.Holder == value && r.TTL >= ttl {
+		return value, nil
+	}
 	lease, err := cli.Grant(ctx, int64(ttl/time.Second))
 	if err != nil {
 		return "", err
@@ -541,6 +547,46 @@ func (cli *Client) Reserve(ctx context.Context, key, value string, ttl time.Dura
 		return string(kvs[0].Value), nil
 	}
 	return "", nil
+}
+
+// Reservation is a reservation Reserve took: its holder, "" when there is none, how long it lasts
+// still, and how long its lease was granted for.
+type Reservation struct {
+	Holder       string
+	TTL, Granted time.Duration
+}
+
+// Reservation reads the reservation at key with its lease; the zero Reservation when there is
+// none.
+func (cli *Client) Reservation(ctx context.Context, key string) (Reservation, error) {
+	resp, err := cli.Get(ctx, key)
+	if err != nil || len(resp.Kvs) == 0 {
+		return Reservation{}, err
+	}
+	kv := resp.Kvs[0]
+	r := Reservation{Holder: string(kv.Value)}
+	if kv.Lease == 0 {
+		return r, nil
+	}
+	ttl, err := cli.TimeToLive(ctx, clientv3.LeaseID(kv.Lease))
+	if err != nil {
+		return Reservation{}, err
+	}
+	// A lease that expired since the read answers a TTL of -1.
+	r.TTL, r.Granted = time.Duration(max(ttl.TTL, 0))*time.Second, time.Duration(ttl.GrantedTTL)*time.Second
+	return r, nil
+}
+
+// Release deletes the reservation at key while value holds it, and reports whether it did.
+func (cli *Client) Release(ctx context.Context, key, value string) (bool, error) {
+	resp, err := cli.Txn(ctx).
+		If(clientv3.Compare(clientv3.Value(key), "=", value)).
+		Then(clientv3.OpDelete(key)).
+		Commit()
+	if err != nil {
+		return false, err
+	}
+	return resp.Succeeded, nil
 }
 
 // Reserved returns the value at key, "" when there is none.

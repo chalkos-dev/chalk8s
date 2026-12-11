@@ -173,11 +173,14 @@ The run takes the control planes first, one at a time, and then the workers in b
 node as well:
 
 1. On another control plane, the flavor checks that etcd keeps its quorum while the node reboots.
-2. A control plane that leads etcd hands the leadership to another member.
-3. The node is drained through a control plane, within its pods' PodDisruptionBudgets.
-4. The node reboots into the new image, and chalkctl waits until its boot is found healthy and its
+2. A control plane that is an etcd member takes etcd's restart reservation, so no other control
+   plane restarts its etcd member until this one is back.
+3. A control plane that leads etcd hands the leadership to another member.
+4. The node is drained through a control plane, within its pods' PodDisruptionBudgets.
+5. The node reboots into the new image, and chalkctl waits until its boot is found healthy and its
    Node is `Ready`.
-5. The node is uncordoned.
+6. The node is uncordoned, and a control plane releases the reservation once its etcd member is a
+   healthy voter again.
 
 Between the nodes, chalkctl waits until the cluster's health has been OK for a minute: every etcd
 voter healthy with a leader and no learner, every API server ready and every Node `Ready`. The
@@ -207,6 +210,15 @@ answers RETRY with a message such as
 timeout of a minute; then the run stops. `chalkctl k8s etcd-members` shows which voter is
 unhealthy. Bring it back, then run the same command again. A control plane that is still joining
 holds the check with `etcd member cp3 is a learner yet; it joins first`.
+
+A control plane that renews its certificates restarts its etcd member, and so does a reboot. Each
+takes etcd's restart reservation first, so only one member restarts at a time. The check counts
+the member of the node that holds the reservation as unhealthy and names it:
+`without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs; cp2: it holds
+etcd's restart reservation`. A renewal holds the reservation for five minutes at most, and a
+rebooting control plane until it is back, or for 30 minutes at most when it does not come back.
+[Upgrades](../how-it-works/upgrades.md#one-etcd-member-restarts-at-a-time) explains the
+reservation.
 
 A cluster of one or two control planes loses etcd's quorum while any of them reboots, so etcd and
 the API server are down until it is back. The check counts as disruptive there, and chalkctl
@@ -308,6 +320,8 @@ versions: API server 1.37.3, kubelet 1.37.3, control-plane pods current
 
 - `without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs`: another control
   plane is down or unhealthy. `chalkctl k8s etcd-members` shows which one.
+- `...; cp2: it holds etcd's restart reservation`: cp2 renews its certificates or reboots. Run the
+  command again once it is done.
 - `etcd loses its quorum while cp1 reboots, and the cluster's API is down meanwhile`: the cluster
   has one or two control planes. Pass `--allow-disruption` when that downtime is acceptable.
 - `pods ... have emptyDir volumes, whose data an eviction deletes; pass --set

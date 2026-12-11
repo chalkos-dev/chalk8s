@@ -1,6 +1,6 @@
 # A reboot of cp-1 while cp-3's etcd member is unhealthy: etcd-quorum asks again until cp-3 is
-# back; cp-1, which leads etcd, then hands the leadership away and reboots. Its trail is
-# quorum-gate.golden.
+# back; cp-1 then reserves etcd's restart, hands the leadership away, as it leads etcd, and
+# reboots, and releases the reservation once it is back. Its trail is quorum-gate.golden.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: quorum-gate
@@ -48,7 +48,9 @@ hooks:
 expect:
   - called: {hook: etcd-quorum, target: cp-1, result: RETRY, times: 2, before: reboot cp-1}
   - called: {hook: etcd-quorum, target: cp-1, result: OK, before: reboot cp-1}
+  - called: {hook: etcd-restart-reserve, target: cp-1, args: {node: cp-1}, before: reboot cp-1}
   - called: {hook: etcd-move-leader, target: cp-1, args: {away: cp-1}, before: reboot cp-1}
+  - called: {hook: etcd-restart-release, target: cp-1, args: {node: cp-1}, after: reboot cp-1}
   - rebooted: [cp-1]
   - run: {name: reboot, state: Succeeded}
 golden: quorum-gate.golden

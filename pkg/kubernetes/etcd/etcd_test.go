@@ -592,3 +592,43 @@ func TestRemoveHandsOffTheLeadership(t *testing.T) {
 		})
 	}
 }
+
+// A reservation is its holder's until it expires or is released: another holder gets the
+// holder's name, its holder renews it, a shorter one never cuts it short, Release deletes it for
+// its holder alone.
+func TestReservation(t *testing.T) {
+	ca := etcdtest.NewCA(t)
+	m := etcdtest.StartNew(t, ca, "m1")
+	cli := dial(t, ca, m)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	const key = "/test/reservation"
+	if r, err := cli.Reservation(ctx, key); err != nil || r != (Reservation{}) {
+		t.Fatalf("Reservation() of none = %+v, %v", r, err)
+	}
+	if holder, err := cli.Reserve(ctx, key, "a", 30*time.Minute); err != nil || holder != "a" {
+		t.Fatalf("Reserve(a) = %q, %v", holder, err)
+	}
+	if holder, err := cli.Reserve(ctx, key, "b", time.Minute); err != nil || holder != "a" {
+		t.Errorf("Reserve(b) = %q, %v; want a's", holder, err)
+	}
+	if holder, err := cli.Reserve(ctx, key, "a", 5*time.Minute); err != nil || holder != "a" {
+		t.Errorf("Reserve(a) for less = %q, %v", holder, err)
+	}
+	r, err := cli.Reservation(ctx, key)
+	if err != nil || r.Holder != "a" || r.Granted != 30*time.Minute || r.TTL <= 5*time.Minute {
+		t.Errorf("Reservation() after a shorter one = %+v, %v; want a's of 30m", r, err)
+	}
+	if released, err := cli.Release(ctx, key, "b"); err != nil || released {
+		t.Errorf("Release(b) = %v, %v", released, err)
+	}
+	if released, err := cli.Release(ctx, key, "a"); err != nil || !released {
+		t.Errorf("Release(a) = %v, %v", released, err)
+	}
+	if holder, err := cli.Reserved(ctx, key); err != nil || holder != "" {
+		t.Errorf("Reserved() after the release = %q, %v", holder, err)
+	}
+	if holder, err := cli.Reserve(ctx, key, "b", time.Minute); err != nil || holder != "b" {
+		t.Errorf("Reserve(b) after the release = %q, %v", holder, err)
+	}
+}

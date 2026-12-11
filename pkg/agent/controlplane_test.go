@@ -211,23 +211,23 @@ func TestReserveEtcdRestart(t *testing.T) {
 	ctx := context.Background()
 	down := errors.New("etcdserver: request timed out")
 	r := &reservations{readErr: down}
-	err := reserveEtcdRestart(ctx, r, voterMembers("cp2", "cp3", "n1"), nil, "n1")
+	err := reserveEtcdRestart(ctx, r, voterMembers("cp2", "cp3", "n1"), nil, "n1", etcdRestartTTL)
 	if err == nil || err.Error() != "waiting for etcd's quorum: cannot read etcd's restart reservation: etcdserver: request timed out" || r.written {
 		t.Errorf("restart with an unreadable reservation: %v, reserved %v", err, r.written)
 	}
 	r = &reservations{writeErr: down}
-	if err := reserveEtcdRestart(ctx, r, voterMembers("cp2", "cp3", "n1"), nil, "n1"); !errors.Is(err, down) {
+	if err := reserveEtcdRestart(ctx, r, voterMembers("cp2", "cp3", "n1"), nil, "n1", etcdRestartTTL); !errors.Is(err, down) {
 		t.Errorf("restart of three voters with an unwritable reservation: %v", err)
 	}
 	for _, voters := range [][]etcd.Member{voterMembers("n1"), voterMembers("cp2", "n1")} {
 		r = &reservations{readErr: down, writeErr: down}
-		if err := reserveEtcdRestart(ctx, r, voters, nil, "n1"); err != nil || r.written {
+		if err := reserveEtcdRestart(ctx, r, voters, nil, "n1", etcdRestartTTL); err != nil || r.written {
 			t.Errorf("restart of %d voters without the reservation: %v, reserved %v", len(voters), err, r.written)
 		}
 	}
 	// A learner joins first, whatever the number of voters.
 	learner := append(voterMembers("cp2", "n1"), etcd.Member{ID: 9, Name: "cp3", Learner: true})
-	if err := reserveEtcdRestart(ctx, &reservations{}, learner, nil, "n1"); err == nil || !strings.Contains(err.Error(), "is a learner yet") {
+	if err := reserveEtcdRestart(ctx, &reservations{}, learner, nil, "n1", etcdRestartTTL); err == nil || !strings.Contains(err.Error(), "is a learner yet") {
 		t.Errorf("restart beside a learner: %v", err)
 	}
 }
