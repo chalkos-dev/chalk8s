@@ -20,6 +20,9 @@ import (
 type EtcdState struct {
 	Members   []rollout.Member `json:"members"`
 	ClusterID string           `json:"clusterId"`
+	// ReservationError says why etcd's restart reservation could not be read, so a member that
+	// restarts for a renewal of its certificates may count as healthy.
+	ReservationError string `json:"reservationError,omitempty"`
 }
 
 // etcdState reads etcd's members, their health and the leader through the node's own member.
@@ -54,19 +57,21 @@ func (a *Agent) EtcdState(ctx context.Context) (EtcdState, error) {
 		return EtcdState{}, err
 	}
 	defer cli.Close()
-	st := EtcdState{Members: rolloutMembers(ctx, cli, members, unhealthy, leader)}
+	restarting, err := cli.Reserved(ctx, etcdRestartKey)
+	st := EtcdState{Members: rolloutMembers(members, unhealthy, leader, restarting)}
+	if err != nil {
+		st.ReservationError = err.Error()
+	}
 	if e, err := k.etcdFact(ctx); err == nil {
 		st.ClusterID = e.ClusterID
 	}
 	return st, nil
 }
 
-// rolloutMembers are the members as the rollout's etcd hooks give them. The member of a control
-// plane that reserved etcd's restart for a renewal of its certificates counts as unhealthy, as it
-// goes down any moment.
-func rolloutMembers(ctx context.Context, cli *etcd.Client, members []etcd.Member, unhealthy map[uint64]error, leader etcd.Member) []rollout.Member {
-	// Without an answer no restart is known; the health of the members tells.
-	restarting, _ := cli.Reserved(ctx, etcdRestartKey)
+// rolloutMembers are the members as the rollout's etcd hooks give them. The member of the control
+// plane restarting, which reserved etcd's restart for a renewal of its certificates, counts as
+// unhealthy, as it goes down any moment.
+func rolloutMembers(members []etcd.Member, unhealthy map[uint64]error, leader etcd.Member, restarting string) []rollout.Member {
 	list := []rollout.Member{}
 	for _, m := range members {
 		rm := rollout.Member{ID: fmt.Sprintf("%x", m.ID), Name: m.Name, PeerURLs: m.PeerURLs, Learner: m.Learner, Leader: leader.ID != 0 && m.ID == leader.ID}

@@ -76,6 +76,19 @@ func TestRolloutHooks(t *testing.T) {
 	if r := runWith(t, down, "drain", map[string]any{"node": "w1"}); !denied(r, agent.ReasonDrainFailed) {
 		t.Errorf("drain refused: %v", r)
 	}
+
+	// While etcd's restart reservation cannot be read, the quorum gate waits, and etcd-health
+	// still answers every member as its probes found it.
+	unread := agent.EtcdState{ClusterID: "8f3a1c62d0e94b17", ReservationError: "etcdserver: request timed out", Members: []rollout.Member{
+		{ID: "a", Name: "cp1", Leader: true}, {ID: "b", Name: "cp2"}, {ID: "c", Name: "cp3"},
+	}}
+	unknown := serveAgent(t, map[string]any{"GET /etcd/state": unread})
+	if r := runWith(t, unknown, "etcd-quorum", map[string]any{"node": "cp1", "reboot": true}); r.GetResult() != hookv1.RunResponse_RESULT_RETRY || r.GetMessage() != "cannot read etcd's restart reservation: etcdserver: request timed out" {
+		t.Errorf("etcd-quorum with an unreadable reservation: %v", r)
+	}
+	if r := run(t, unknown, "etcd-health"); !ok(r) || r.GetMessage() != "3 of 3 voters healthy, leader cp1" {
+		t.Errorf("etcd-health with an unreadable reservation: %v", r)
+	}
 }
 
 // The plan hook takes the nodes as the engine gives them: their whole facts, and their running

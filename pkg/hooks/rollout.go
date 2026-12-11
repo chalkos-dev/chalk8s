@@ -42,7 +42,7 @@ func (h *Hooks) etcdQuorum(ctx context.Context, _ hook.Call, a rollout.QuorumArg
 	if err := askWithin(ctx, etcdStateTimeout, h.o.Socket, http.MethodGet, "/etcd/state", nil, &st); err != nil {
 		return failed[hook.None](err)
 	}
-	return rollout.Quorum(st.Members, a)
+	return rollout.Quorum(st.Members, st.ReservationError, a)
 }
 
 // etcdHealth answers etcd's voters and learners with their health, the leader and the cluster's

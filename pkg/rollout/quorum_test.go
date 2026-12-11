@@ -51,10 +51,16 @@ func TestQuorum(t *testing.T) {
 		"a learner that never started": {append(voters("cp1", "cp2"), Member{ID: "ff", Learner: true}), QuorumArgs{"cp1", true}, hookv1.RunResponse_RESULT_RETRY, 10 * time.Second, "etcd member ff (not started) is a learner yet"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			resp := answer(t, Quorum(tc.members, tc.args))
+			resp := answer(t, Quorum(tc.members, "", tc.args))
 			if resp.Result != tc.result || resp.GetRetryAfter().AsDuration() != tc.after || !contains(resp.Message, tc.message) {
 				t.Errorf("Quorum = %s after %v %q, want %s after %v %q", resp.Result, resp.GetRetryAfter().AsDuration(), resp.Message, tc.result, tc.after, tc.message)
 			}
 		})
+	}
+	// While the restart reservation cannot be read, a member restarting for a renewal of its
+	// certificates may count as healthy, so the gate waits.
+	resp := answer(t, Quorum(voters("cp1", "cp2", "cp3"), "etcdserver: request timed out", QuorumArgs{"cp1", true}))
+	if resp.Result != hookv1.RunResponse_RESULT_RETRY || resp.GetRetryAfter().AsDuration() != 5*time.Second || resp.Message != "cannot read etcd's restart reservation: etcdserver: request timed out" {
+		t.Errorf("Quorum with an unreadable reservation = %s after %v %q", resp.Result, resp.GetRetryAfter().AsDuration(), resp.Message)
 	}
 }

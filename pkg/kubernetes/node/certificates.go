@@ -118,8 +118,10 @@ func (s State) ControlPlaneRenewAt() (time.Time, *x509.Certificate, error) {
 // kubelet restarts on their certificate hash. It waits until ctx ends for a running preparation,
 // which writes them itself, and leaves the current ones on any failure. Static pods still running
 // on the certificates before the current ones, as after an interrupted renewal, are only rendered:
-// issuing again would remove the certificates they run on.
-func (s State) RenewControlPlane(ctx context.Context, now time.Time) error {
+// issuing again would remove the certificates they run on. A bootstrapped node asks mayRestart,
+// while it holds the lock, before it changes the static pods, which restarts etcd's member; the
+// renewal fails with its error.
+func (s State) RenewControlPlane(ctx context.Context, now time.Time, mayRestart func(context.Context) error) error {
 	unlock, err := s.LockPKI(ctx)
 	if err != nil {
 		return err
@@ -137,6 +139,9 @@ func (s State) RenewControlPlane(ctx context.Context, now time.Time) error {
 		return err
 	}
 	if renders {
+		if err := mayRestart(ctx); err != nil {
+			return err
+		}
 		if wrote, err := s.refreshFrom(in); err != nil || wrote {
 			return err
 		}
