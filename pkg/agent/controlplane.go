@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd"
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/translate"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/renewal"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
@@ -44,8 +46,53 @@ func (k *side) controlPlaneRenewal() *renewal.Renewal {
 		}
 		return stale || !now.Before(renewAt), first.NotAfter, nil
 	}, func(ctx context.Context, now time.Time) error {
+		if err := k.mayRestartEtcd(ctx); err != nil {
+			return err
+		}
 		return k.state.RenewControlPlane(ctx, now)
 	})
+}
+
+// A renewal of a control plane's certificates restarts its etcd member, and reserves that restart
+// in etcd for etcdRestartTTL, long enough for the kubelet to take the member down: meanwhile the
+// other control planes wait with their renewals, and the rollout's etcd-quorum gate counts the
+// member as unhealthy.
+const (
+	etcdRestartKey = "/chalkos/k8s/etcd-restart"
+	etcdRestartTTL = time.Minute
+)
+
+// mayRestartEtcd returns nil once a renewal may restart this node's etcd member: etcd keeps its
+// quorum without it, as the rollout's etcd-quorum gate checks before a reboot, and the node
+// reserved the restart. Otherwise the renewal fails, and is tried again later. A node that is no
+// member, or whose member does not answer, as before etcd started after a boot, takes nothing of
+// the quorum down.
+func (k *side) mayRestartEtcd(ctx context.Context) error {
+	cp, err := k.etcdMember()
+	if _, ok := errors.AsType[*Refusal](err); ok {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	ctx, cancel := k.etcdRequest(ctx)
+	defer cancel()
+	cli, members, unhealthy, _, err := k.etcdState(ctx)
+	if err != nil {
+		log.Printf("kubernetes: renewing the control plane's certificates although this node's etcd member does not answer: %v", err)
+		return nil
+	}
+	defer cli.Close()
+	if retry, message := rollout.KeepsQuorum(rolloutMembers(ctx, cli, members, unhealthy, etcd.Member{}), rollout.QuorumArgs{Node: cp.name, Reboot: true}); retry > 0 {
+		return fmt.Errorf("waiting for etcd's quorum: %s", message)
+	}
+	holder, err := cli.Reserve(ctx, etcdRestartKey, cp.name, etcdRestartTTL)
+	if err != nil {
+		return fmt.Errorf("reserve the restart of etcd: %w", err)
+	}
+	if holder != cp.name {
+		return fmt.Errorf("waiting for etcd's quorum: %s restarts its etcd member for a renewal", cmp.Or(holder, "another control plane"))
+	}
+	return nil
 }
 
 // restartBackoff is the first wait before the control plane's loop starts again after it failed;

@@ -507,3 +507,40 @@ func (cli *Client) Local(ctx context.Context, endpoint string) (Member, []Member
 	}
 	return Member{}, nil, fmt.Errorf("etcd at %s answers as the member %x, which is not one of its members", endpoint, st.Header.MemberId)
 }
+
+// Reserve puts value at key for ttl unless another value is there, and returns the value at key
+// after: value when the reservation is the caller's. A value reserves only once; reserving again
+// before ttl passed keeps the first reservation's end.
+func (cli *Client) Reserve(ctx context.Context, key, value string, ttl time.Duration) (string, error) {
+	lease, err := cli.Grant(ctx, int64(ttl/time.Second))
+	if err != nil {
+		return "", err
+	}
+	resp, err := cli.Txn(ctx).
+		If(clientv3.Compare(clientv3.CreateRevision(key), "=", 0)).
+		Then(clientv3.OpPut(key, value, clientv3.WithLease(lease.ID))).
+		Else(clientv3.OpGet(key)).
+		Commit()
+	if err != nil {
+		return "", err
+	}
+	if resp.Succeeded {
+		return value, nil
+	}
+	// An unused lease that is not revoked ends with its ttl.
+	_, _ = cli.Revoke(ctx, lease.ID)
+	// The key may have expired since the comparison.
+	if kvs := resp.Responses[0].GetResponseRange().Kvs; len(kvs) > 0 {
+		return string(kvs[0].Value), nil
+	}
+	return "", nil
+}
+
+// Reserved returns the value at key, "" when there is none.
+func (cli *Client) Reserved(ctx context.Context, key string) (string, error) {
+	resp, err := cli.Get(ctx, key)
+	if err != nil || len(resp.Kvs) == 0 {
+		return "", err
+	}
+	return string(resp.Kvs[0].Value), nil
+}
