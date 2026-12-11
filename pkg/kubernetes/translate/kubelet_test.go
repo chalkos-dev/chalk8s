@@ -289,7 +289,7 @@ func TestVXLANSourcesHoldTheNodesAddresses(t *testing.T) {
 }
 
 // TestNodeTakesTheNodesName takes the Kubernetes node's name from the name the node is given,
-// the fleet documents' name its node certificate carries, and not from the Node document's name;
+// which its node certificate carries, and not from the Node document's name;
 // the hostname is the Host's, empty without one, which takes the node's name.
 func TestNodeTakesTheNodesName(t *testing.T) {
 	kube := minimal + kubetest.NodeDoc("doc", "{type: worker}") + kubetest.ClusterDoc("default", "{}")

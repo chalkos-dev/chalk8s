@@ -468,8 +468,8 @@ func TestClusterTakesIntegerSpellings(t *testing.T) {
 }
 
 // The longest service-account token lifetime is the Cluster document's, which the cluster file
-// carries; the Cluster kind's default without a Cluster document or, as in fleet documents's
-// document, without the field.
+// carries; the Cluster kind's default without a Cluster document or, as in a document
+// of the cluster file, without the field.
 func TestMaxTokenExpiration(t *testing.T) {
 	s := kubernetesSet(t, "{serviceAccount: {maxTokenExpirationSeconds: 86400}}", "")
 	if got, err := MaxTokenExpiration(s.Documents()); err != nil || got != 24*time.Hour {
