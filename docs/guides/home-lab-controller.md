@@ -617,6 +617,8 @@ $ chalkbuild oci images/router-metal images/oci/router-metal-2
 wrote images/oci/router-metal-2, manifest sha256:bdde3785657e086cb2f140fecd0564ba4ac5806d916164c25eee6851cf1217c8
 $ chalkbuild oci images/node-metal images/oci/node-metal-2
 wrote images/oci/node-metal-2, manifest sha256:686980e907976189039801cac58028ac5c00bd67463c7a8c946318090588708e
+$ chalkctl client new -c lab --name push --role admin --ttl 8h --out admin.json --overwrite
+wrote admin.json for push with the admin role; its certificate expires on 2026-12-11
 $ for image in router-metal node-metal; do
     for endpoint in fdc8:a1b2:c3d4:ff::11 fdc8:a1b2:c3d4:ff::12 fdc8:a1b2:c3d4:ff::13; do
       chalkbuild push --client-file admin.json images/oci/$image-2 "[$endpoint]:5000/ghcr.io/alice/$image:2"
@@ -627,8 +629,9 @@ $ for image in router-metal node-metal; do
 [fdc8:a1b2:c3d4:ff::13]:5000/ghcr.io/alice/node-metal@sha256:686980e907976189039801cac58028ac5c00bd67463c7a8c946318090588708e
 ```
 
-`admin.json` expires after 8 hours; issue it again with the command of
-[Push the OS images to the cluster registry](#push-the-os-images-to-the-cluster-registry).
+`admin.json` from [Push the OS images to the cluster registry](#push-the-os-images-to-the-cluster-registry)
+expired 8 hours after it was issued, so the push issues a new one first. chalkctl refuses to
+replace an existing `--out` file unless you pass `--overwrite`.
 
 ### Upgrade the nodes
 
@@ -771,16 +774,20 @@ as the `SecretsSynced` events of the `Cluster`s show. Copy them back into the fi
 such write, so that a command that needs a secrets file has a current one when the lab is down:
 
 ```console
+$ set -o pipefail; umask 077
 $ for cluster in edge lab; do
-    kubectl -n chalkos get secret $cluster-secrets -o jsonpath='{.data.secrets\.json}' | base64 -d > $cluster.json
+    kubectl -n chalkos get secret $cluster-secrets -o jsonpath='{.data.secrets\.json}' | base64 -d > $cluster.json.new &&
+      jq -e . $cluster.json.new >/dev/null && mv $cluster.json.new $cluster.json
   done
 $ ls -l edge.json lab.json
 -rw------- 1 alice alice 2633 Dec 10 23:11 edge.json
 -rw------- 1 alice alice 7639 Dec 10 23:11 lab.json
 ```
 
-The files existed with mode 0600, and keep it. In this lab the copies were the same as the
-files, since nothing had rotated.
+Each copy goes to a `.new` file first and replaces the old file only if kubectl succeeded and the
+copy is valid JSON, so a failed read leaves the old file as it was. `umask 077` creates the new
+files with mode 0600. In this lab the copies were the same as the files, since nothing had
+rotated.
 
 ### Work on the router while the lab is down
 
