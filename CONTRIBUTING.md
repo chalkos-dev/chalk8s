@@ -75,6 +75,13 @@ the pull request `deps: update <dependency> to <tag>` from the branch
 release of the same dependency that is still open. A maintainer reviews and merges it. The
 merge's `deps:` type makes release-please release chalkos-k8s.
 
+The Go release comes with chalkos. The development shell and the Nix builds use the Go that the
+pinned chalkos builds with, and Renovate leaves the `go` directive of go.mod alone.
+`bump-upstream.sh` pins the flake input before it runs `go get`, so when a chalkos release
+requires a newer Go, `go get` runs with that Go and raises the `go` directive to match. Do not
+raise the directive ahead of chalkos: the Nix builds run with `GOTOOLCHAIN=local` and fail with
+`go: go.mod requires go >= 1.27.5 (running go 1.27.4; GOTOOLCHAIN=local)`.
+
 A chalkos release reaches chalkos-k8s twice: once as its own pull request, and again once
 chalkos-router has moved to it and released. When the chalkos pull request fails because
 chalkos-router does not build on the new chalkos yet, close it and merge the chalkos-router
