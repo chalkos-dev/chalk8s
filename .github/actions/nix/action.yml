@@ -1,5 +1,5 @@
 # Prepares a runner to build the flake: frees disk space, opens KVM and user namespaces to the
-# builds, installs Nix and wires up the binary cache. The ci and renovate-fixup workflows run it
+# builds, installs Nix and wires up the binary cache. Each workflow that builds the flake runs it
 # after the checkout.
 name: nix
 description: Install Nix with KVM and the binary cache

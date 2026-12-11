@@ -159,21 +159,26 @@
         images = imageList;
       };
 
-      # nix run .#update-pins: after a change of a version in releases.nix, sets the hash of each
-      # release's source.
-      apps.${system}.update-pins = {
-        type = "app";
-        meta.description = "Set the hashes of the Kubernetes releases' sources after a change of releases.nix";
-        program = lib.getExe (
-          pkgs.writeShellApplication {
-            name = "update-pins";
-            runtimeInputs = [
-              pkgs.jq
-              pkgs.nix
-            ];
-            text = builtins.readFile ./nix/update-pins.sh;
-          }
-        );
+      apps.${system} = {
+        # nix run .#govulncheck: chalkos's govulncheck, with the Go release chalkos's go.mod
+        # names, which go.mod here follows; it checks the Go code of the working directory.
+        govulncheck = chalkos.apps.${system}.govulncheck;
+        # nix run .#update-pins: after a change of a version in releases.nix, sets the hash of
+        # each release's source.
+        update-pins = {
+          type = "app";
+          meta.description = "Set the hashes of the Kubernetes releases' sources after a change of releases.nix";
+          program = lib.getExe (
+            pkgs.writeShellApplication {
+              name = "update-pins";
+              runtimeInputs = [
+                pkgs.jq
+                pkgs.nix
+              ];
+              text = builtins.readFile ./nix/update-pins.sh;
+            }
+          );
+        };
       };
 
       # The checks that boot a VM and the end-to-end checks, which nix flake check leaves out and

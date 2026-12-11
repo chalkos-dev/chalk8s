@@ -58,8 +58,21 @@ Every change reaches `main` through a pull request, which a squash merge puts on
 commit, with the template's checklist filled in. The pull request's title becomes that commit's
 subject, and release-please writes the changelog from it, so the title is a Conventional Commit
 too. CI checks the title and every commit's sign-off and runs `nix flake check` on every pull
-request. chalkos-k8s has no end-to-end tiers behind labels yet, so a pull request needs no `e2e`
-label.
+request. It runs the checks that boot VMs when the pull request's labels name them: `e2e` runs
+every end-to-end check of `nix/e2e.nix` except the nightly-only ones, and `e2e:<check>` one, such
+as `e2e:ha`; `vm` runs every VM check of `nix/checks`.
+
+Every pull request that is not a draft also runs `nix run .#govulncheck`, which checks the Go code
+against the Go vulnerability database and fails when the code calls a function with a known
+vulnerability. Run it the same way before you push a dependency change. The release pull request
+also runs `release-pr`, as [Release](#release) describes.
+
+A push to `main` runs `nix flake check` and govulncheck. The nightly run does the same, since the
+vulnerability database changes without a push, and runs every end-to-end check. A failure opens
+the issue labelled `ci-failure`, or comments on the open one. The nightly run also scans the
+release images' packages with vulnix and opens an issue labelled `security` for a CVE with a CVSS
+v3 score of 7 or more. Matches that do not apply go in `.github/vulnix-whitelist.toml` with their
+reason, or in chalkos's whitelist when the package comes from chalkos.
 
 ## Dependencies
 
@@ -102,7 +115,28 @@ To move a dependency on a branch of your own, run the script in the repository's
 
 Renovate, the Mend app, updates every other dependency each Monday, as chalkos's
 [Dependencies](https://chalkos.dev/contribute/dependencies/) page describes. It leaves chalkos and
-chalkos-router alone, so no second pull request competes with the workflow's.
+chalkos-router alone, so no second pull request competes with the workflow's. Branch protection
+does not require branches to be up to date with `main`, so Renovate rebases its branches only when
+they conflict with `main`.
+
+## Release
+
+release-please cuts the releases from the Conventional Commits on `main`. On each push to `main`,
+the `release` workflow opens or updates the release pull request, as a draft, with the next version
+and its changelog. To release:
+
+1. Wait until `main` has settled: nothing more is about to merge, and the `release` workflow's run
+   for `main`'s latest commit has completed and rebuilt the release pull request.
+2. Tick the box "main has settled" at the end of the pull request's description, and mark the pull
+   request ready for review.
+3. Merge it once `result` passes. release-please then tags the release, and the same workflow run
+   publishes it.
+
+The CI job `release-pr` fails unless the box is ticked, the pull request holds one commit,
+release-please's, on `main`'s latest commit, and the `release` workflow's run for that commit has
+completed. Each push to `main` rebuilds the pull request and clears the box, so tick it again once
+that run has completed. Do not press Update branch: its merge commit holds none of the release's
+changes, and `release-pr` refuses it.
 
 ## Licence
 
