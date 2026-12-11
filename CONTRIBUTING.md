@@ -115,7 +115,9 @@ To move a dependency on a branch of your own, run the script in the repository's
 
 Renovate, the Mend app, updates every other dependency each Monday, as chalkos's
 [Dependencies](https://chalkos.dev/contribute/dependencies/) page describes. It leaves chalkos and
-chalkos-router alone, so no second pull request competes with the workflow's.
+chalkos-router alone, so no second pull request competes with the workflow's. Branch protection
+does not require branches to be up to date with `main`, so Renovate rebases its branches only when
+they conflict with `main`.
 
 ## Release
 
