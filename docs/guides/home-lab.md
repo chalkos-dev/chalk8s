@@ -709,6 +709,8 @@ lists the common causes.
 
 - [Run the home lab without internet access](home-lab-air-gap.md) cuts the fabric off the
   internet and serves the container images from the cluster registry.
+- [Manage the lab from inside it](home-lab-controller.md) hands the lab and the router to the
+  chalkos controller, which runs in the lab's own Kubernetes cluster.
 - [Run a highly available control plane](../k8s/ha-control-plane.md) explains the VIP's election,
   and how to replace a control plane.
 - [Announce addresses with BGP](../k8s/bgp.md) covers the nodes' BGP speaker.

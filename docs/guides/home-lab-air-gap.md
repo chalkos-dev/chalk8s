@@ -130,7 +130,8 @@ endpoint, `[fdc8:a1b2:c3d4:ff::11]:5000` to `[fdc8:a1b2:c3d4:ff::13]:5000`, as
 [Serve the cluster's OS images](../k8s/cluster-registry.md#serve-the-clusters-os-images) describes.
 The router belongs to the cluster `edge`, whose CA the registry refuses until the lab lists it, as
 [Let another cluster read the images](../k8s/cluster-registry.md#let-another-cluster-read-the-images)
-describes.
+describes. [Manage the lab from inside it](home-lab-controller.md#edit-the-files)
+writes these files for the lab and the router.
 
 ## Switch a running lab
 
@@ -191,6 +192,8 @@ images stay on the control planes' disks.
 
 ## What next
 
+- [Manage the lab from inside it](home-lab-controller.md) serves the OS images from the cluster
+  registry too, and hands the lab and the router to the chalkos controller.
 - [Serve images from the cluster registry](../k8s/cluster-registry.md) covers the registry's
   endpoints, its disk and the `chalkctl k8s registry-*` operations.
 - [Serve time with NTP](https://router.chalkos.dev/configure/time-server/) covers the router's
