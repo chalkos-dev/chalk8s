@@ -39,7 +39,7 @@ address, which pods reach, in place of `192.168.246.2` on the WAN network.
 
 - You have a running lab of three nodes from [Build a home lab](home-lab.md), switched to
   [Run the home lab without internet access](home-lab-air-gap.md): the router runs no NAT64, the
-  control planes serve the cluster's container images, and `/etc/hosts` names `node1` to `node3`.
+  control planes serve the cluster's container images.
 - The WireGuard tunnel to the router is up, and you run every command in `homelab`, in the flake's
   shell, with the contexts `edge` and `lab`.
 - You have an admin kubeconfig from [Bring the cluster up](home-lab.md#bring-the-cluster-up). It
@@ -78,7 +78,7 @@ that the lab never pulls from there: a `Mirror`, below, sends every pull of `ghc
 cluster registry. Replace `alice` with a name of your own:
 
 ```console
-$ chalkctl client new -c lab --name push --role admin --ttl 8h --out admin.json
+$ chalkctl client new -c lab --name push --role admin --ttl 8h --out admin.json --overwrite
 wrote admin.json for push with the admin role; its certificate expires on 2026-12-11
 $ for image in router-metal node-metal; do
     for endpoint in fdc8:a1b2:c3d4:ff::11 fdc8:a1b2:c3d4:ff::12 fdc8:a1b2:c3d4:ff::13; do
@@ -90,7 +90,8 @@ $ for image in router-metal node-metal; do
 [fdc8:a1b2:c3d4:ff::13]:5000/ghcr.io/alice/node-metal@sha256:babe6c8a2654c8734e82eebdbc0dd2d3cb23dfae12a7cb8dc07eafed7c18fbd6
 ```
 
-The example's `.gitignore` keeps `admin.json`, which holds an admin key, out of git.
+`--overwrite` replaces the `admin.json` of the air-gapped lab, which may have expired. The
+example's `.gitignore` keeps `admin.json`, which holds an admin key, out of git.
 [Serve the cluster's OS images](../k8s/cluster-registry.md#serve-the-clusters-os-images) explains
 the commands.
 
@@ -267,22 +268,32 @@ minutes; run `config apply` again with `--address`.
 The controller's release publishes `install.yaml`, which installs the controller in the namespace
 `chalkos-system` and names its image by tag and digest;
 [Install in an air gap](https://controller.chalkos.dev/get-started/install/#install-in-an-air-gap)
-installs it with Helm instead. Download it, and list its image and busybox, which the checks below
-run, in `refs`:
+installs it with Helm instead. Download it, list its image and busybox, which the checks below
+run, in `controller-refs.txt`, and copy them into `images/containers/`:
 
 ```sh
 curl -fsSLO https://github.com/chalkos-dev/chalkos-controller/releases/download/v0.6.1/install.yaml
-refs="$(yq 'select(.kind == "Deployment") | .spec.template.spec.containers[].image' install.yaml)
-docker.io/library/busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
-endpoints="node1 node2 node3"
+yq 'select(.kind == "Deployment") | .spec.template.spec.containers[].image' install.yaml >controller-refs.txt
+echo docker.io/library/busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec >>controller-refs.txt
+chalkbuild copy --refs controller-refs.txt --to images/containers
 ```
 
-Copy and push them with the `for` loops of
-[Copy the cluster's images](../k8s/cluster-registry.md#copy-the-clusters-images) and
-[Push the images](../k8s/cluster-registry.md#push-the-images), as the air-gapped lab did for the
-cluster's images. `registry-certs` holds that lab's admin certificate, which expires after 8 hours;
-[issue it again](home-lab-air-gap.md#push-the-images-to-the-cluster-registry) when it has.
-`chalkctl k8s registry-list -c lab` then lists the controller's image on every node:
+```text
+copied ghcr.io/chalkos-dev/chalkos-controller:v0.6.1@sha256:8b7e202c66f1907a356ef03faa1c34fcf82db1c24a9aad607d7380bb77cf9fcf to images/containers
+copied docker.io/library/busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec to images/containers
+```
+
+Then push them to every control plane with `admin.json`, as the air-gapped lab pushed the
+cluster's images:
+
+```sh
+chalkbuild copy --from images/containers --refs controller-refs.txt --client-file admin.json \
+  --to '[fdc8:a1b2:c3d4:ff::11]:5000' --to '[fdc8:a1b2:c3d4:ff::12]:5000' --to '[fdc8:a1b2:c3d4:ff::13]:5000'
+```
+
+`admin.json` expires 8 hours after
+[Push the OS images to the cluster registry](#push-the-os-images-to-the-cluster-registry) wrote
+it; write it again with the same command when it has. `chalkctl k8s registry-list -c lab` then lists the controller's image on every node:
 
 ```console
 $ chalkctl k8s registry-list -c lab | grep -E 'NODE|chalkos-controller|busybox'

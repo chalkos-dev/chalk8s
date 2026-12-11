@@ -405,7 +405,7 @@ that of a refused write with `writing to the registry needs a client certificate
 The registry also serves reads to certificates of the `ClusterRegistry`'s `readerCAs`, the CAs of
 other clusters. Such a certificate never writes, and the node's lists do not apply to it.
 
-An admin pushes images over TLS with an admin client file, as with skopeo, which [Push the
+An admin pushes images over TLS with an admin client file, as `chalkbuild copy` does, which [Push the
 images](../k8s/cluster-registry.md#push-the-images) shows. The operations `chalkctl k8s
 registry-list`, `registry-delete` and `registry-gc` do not reach the registry's port: their hooks
 ask the registry's socket on each node, and chalkd checks the role each hook declares:

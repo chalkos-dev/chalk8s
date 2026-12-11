@@ -9,8 +9,8 @@ The cluster registry serves container images from the cluster's own nodes, so a 
 without a connection to the images' registries still pulls them. `chalkos-k8s-registry` runs on
 each node whose address the `ClusterRegistry` document lists, and containerd on every node looks
 there first for the images of the hosts the document mirrors. This page writes the document, copies
-the cluster's images with skopeo, pushes them with an admin client file, and lists, deletes and
-collects them with the operations `chalkctl k8s registry-list`, `registry-delete` and
+the cluster's images with `chalkbuild copy`, pushes them with an admin client file, and lists,
+deletes and collects them with the operations `chalkctl k8s registry-list`, `registry-delete` and
 `registry-gc`. The registry serves the nodes' chalkos OS images too, to chalkd and chalkctl, and
 lets the nodes of another cluster read them. The guides [Build an air-gapped cluster](../guides/air-gapped.md) and
 [Run the home lab without internet access](../guides/home-lab-air-gap.md) use these steps.
@@ -28,7 +28,7 @@ The examples come from a lab cluster whose control planes `cp1`, `cp2` and `cp3`
   `ClusterRegistry`, the registry and its operations.
 - The workstation has the cluster's secrets file, which issues an admin client file for pushing.
 - The workstation reaches every endpoint on the registry's port, TCP 5000 by default.
-- chalkbuild, skopeo, jq and yq are on the workstation, and the workstation reaches the images' registries or
+- chalkbuild, jq and yq are on the workstation, and the workstation reaches the images' registries or
   holds the copies that [Copy the cluster's images](#copy-the-clusters-images) made on a machine
   that reaches them.
 
@@ -92,66 +92,65 @@ pull, so the kubelet keeps running.
 
 ## Copy the cluster's images
 
-skopeo copies each image by its digest into a directory of its own with its `dir:` transport,
-which keeps the image's manifest list as the registry serves it, so the digest stays the one you
-pinned. skopeo checks every image against a trust policy and stops without one, as on a
-workstation without `/etc/containers/policy.json`. The digests pin the images already, so a policy
-that accepts any image will do:
-
-```sh
-printf '%s\n' '{"default": [{"type": "insecureAcceptAnything"}]}' >policy.json
-```
-
 The `images` block of the `Cluster` document names every image the control plane, CoreDNS, the pod
-sandbox and flannel run, each pinned by its digest. List them in `refs`, add the images of your
-workloads and of your `Addon` documents' objects, each with its digest, and copy each into a
-directory of its own below `images/containers/`:
+sandbox and flannel run, each pinned by its digest. List them in `refs.txt`, add the images of
+your workloads and of your `Addon` documents' objects, each with its digest, and copy them into
+`images/containers/` with
+[`chalkbuild copy`](https://chalkos.dev/reference/cli/chalkbuild_copy/):
 
 ```sh
 refs=$(yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml)
 refs="$refs docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
-for ref in $refs; do
-  name="${ref%%@*}"    # registry/repository:tag
-  dir="images/containers/$name"
-  rm -rf "$dir" && mkdir -p "$dir"
-  skopeo copy --policy policy.json --all --preserve-digests "docker://${name%:*}@${ref#*@}" "dir:$dir"
-done
+printf '%s\n' $refs >refs.txt
+chalkbuild copy --refs refs.txt --to images/containers
 ```
 
-`${ref%%@*}` is the reference without its digest, such as `registry.k8s.io/kube-apiserver:v1.37.3`,
-and `docker://${name%:*}@${ref#*@}` pulls the image by its digest alone. `--all` copies every
-platform of the list, which the list's digest covers. An OCI layout does not serve here: skopeo
-writes no Docker manifest list into one, so `--preserve-digests` stops on the images that
-registries such as registry.k8s.io serve as such lists.
+`chalkbuild copy` prints a line for each image:
+
+```text
+copied registry.k8s.io/kube-apiserver:v1.37.3@sha256:1a00343a748fe98faed757d719c4836465dfc63c96a6d3d07f2fc20397971773 to images/containers
+…
+copied docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec to images/containers
+```
+
+It copies every platform of an image's manifest list and keeps each manifest's bytes, so the
+digests stay the ones you pinned. `images/containers/` becomes one OCI image layout that holds every
+image. A reference without a digest fails. An image the directory holds already shows as
+`images/containers holds <ref> already`, so you can run the command again after you add a
+reference.
 
 ## Push the images
 
 The registry accepts pushes from a client certificate of the admin role, as `chalkctl client new`
-issues one; an operator's client file reads the registry but does not push. skopeo reads a client
-certificate, its key and the CA that verifies the server from a directory, and `--certs-dir`
-writes an admin client as those three files:
+issues one; an operator's client file reads the registry but does not push. Write an admin client
+file that expires after 8 hours:
 
 ```sh
-chalkctl client new --name push --role admin --ttl 8h --certs-dir registry-certs --secrets lab.json
+chalkctl client new --name push --role admin --ttl 8h --out admin.json --secrets lab.json
 ```
 
-`ca.crt` holds the cluster CAs, which issue the node certificates the endpoints serve. Then push
-every image of `refs` to every endpoint of the `ClusterRegistry`, below its host's name:
+Then push every image of `refs.txt` to every endpoint of the `ClusterRegistry`, with one `--to` for
+each endpoint:
 
 ```sh
-endpoints="192.168.1.11 192.168.1.12 192.168.1.13"
-for ref in $refs; do
-  for endpoint in $endpoints; do
-    skopeo copy --policy policy.json --all --preserve-digests --dest-cert-dir registry-certs \
-      "dir:images/containers/${ref%%@*}" "docker://$endpoint:5000/${ref%%@*}"
-  done
-done
+chalkbuild copy --from images/containers --refs refs.txt --client-file admin.json \
+  --to 192.168.1.11:5000 --to 192.168.1.12:5000 --to 192.168.1.13:5000
 ```
 
-skopeo takes no IPv6 address in an image reference. For endpoints with IPv6 addresses, give each
-address the node's name in the workstation's `/etc/hosts` and list the names in `endpoints`. Each
-node's certificate names the node, so skopeo verifies the registry by its name as it would by its
-address.
+```text
+copied registry.k8s.io/kube-apiserver:v1.37.3@sha256:1a00343a748fe98faed757d719c4836465dfc63c96a6d3d07f2fc20397971773 to 192.168.1.11:5000
+copied registry.k8s.io/kube-apiserver:v1.37.3@sha256:1a00343a748fe98faed757d719c4836465dfc63c96a6d3d07f2fc20397971773 to 192.168.1.12:5000
+copied registry.k8s.io/kube-apiserver:v1.37.3@sha256:1a00343a748fe98faed757d719c4836465dfc63c96a6d3d07f2fc20397971773 to 192.168.1.13:5000
+…
+```
+
+Each image goes below its host's name, such as
+`192.168.1.11:5000/registry.k8s.io/pause:3.10.2`. `--client-file` presents the admin certificate,
+and the client file's cluster CAs verify the node certificates the endpoints serve. Write an IPv6
+endpoint in brackets, such as `--to '[fdc8:a1b2:c3d4:ff::11]:5000'`. When a push fails, for
+example to an endpoint that is down, the command prints the error, goes on with the other copies
+and exits with 1; run it again once the endpoint is back, and it skips the images the endpoints
+hold already.
 
 A pod that runs `busybox:1.37.0` or `docker.io/library/busybox:1.37.0` then pulls it from the
 cluster registry. Nothing copies images between the endpoints, so each image goes to each endpoint,
@@ -159,10 +158,6 @@ and an endpoint that was down during a push lacks the image until it is pushed t
 containerd pulls it from the next endpoint meanwhile. When you change an image of the `Cluster`
 document later, copy and push the new one before you deliver the document: a control plane cannot
 start an image the registry lacks.
-
-`--preserve-digests` makes skopeo stop rather than push an image whose digest would change on the
-way, so the endpoints hold the digests you pinned. crane takes no client certificate, so it cannot
-push to the cluster registry.
 
 The registry refuses a push of another role with `writing to the registry needs a client
 certificate of the admin role`, and any request without a certificate of the cluster CA with
@@ -174,11 +169,10 @@ CA takes effect at once.
 
 chalkd pulls an upgrade's image from the cluster registry as it pulls from any mirror. The images
 keep their canonical references, such as `ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal`, and
-the registry holds them below the host's name, as it holds container images. chalkbuild copies
-them and checks each part as a node does. It handles chalkos images alone, so skopeo still copies
-the container images.
+the registry holds them below the host's name, as it holds container images. `chalkbuild pull`
+and `chalkbuild push` copy them and check each part as a node does.
 
-The steps reuse the `endpoints` list of [Push the images](#push-the-images).
+The steps reuse the client file `admin.json` of [Push the images](#push-the-images).
 
 ### Pull the images outside
 
@@ -202,7 +196,7 @@ The registry takes pushes from an admin certificate alone. `chalkbuild push --cl
 presents the certificate of a client file and verifies the registry by its cluster CA:
 
 ```sh
-chalkctl client new --name push --role admin --ttl 8h --out admin.json --secrets lab.json
+endpoints="192.168.1.11 192.168.1.12 192.168.1.13"
 for ref in $os_refs; do
   for endpoint in $endpoints; do
     chalkbuild push --client-file admin.json \
@@ -214,7 +208,7 @@ done
 `chalkbuild push` prints each image's reference by digest, which is the published digest. An
 image you build yourself goes the same way, from the layout `chalkbuild oci` writes; its digest is
 its own. chalkbuild takes IPv6 endpoints in brackets, such as
-`[fdc8:a1b2:c3d4:ff::11]:5000/ghcr.io/…`, so it needs no names in `/etc/hosts`.
+`[fdc8:a1b2:c3d4:ff::11]:5000/ghcr.io/…`.
 
 ### Point the nodes at the registry
 
@@ -371,7 +365,7 @@ cp3              docker.io/library/busybox                        1.37.0        
 
 Each serving node lists what it holds, so an endpoint that lacks a tag, or holds it with another
 digest, shows by its rows; push the image again to make the endpoints alike. With every image of
-`refs` pushed, each shows once for each serving node. A node that serves no
+`refs.txt` pushed, each shows once for each serving node. A node that serves no
 registry lists nothing, and manifests without a tag are not listed. The diagnostic `k8s-registry`
 lists one node's repositories:
 

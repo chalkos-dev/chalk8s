@@ -75,7 +75,7 @@ that need kernel modules or programs of the host.
 
     ---
 
-    Copy the cluster's images with skopeo and serve them from the control planes to a cluster that cannot reach their registries
+    Copy the cluster's images with chalkbuild and serve them from the control planes to a cluster that cannot reach their registries
 
 -   __[Storage and GPU workloads](storage-and-gpu.md)__
 

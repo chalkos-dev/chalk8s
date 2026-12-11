@@ -62,8 +62,7 @@
           pkgs.jq
           pkgs.openssl
           pkgs.wireguard-tools
-          # The air-gapped lab copies the cluster's container images with these.
-          pkgs.skopeo
+          # The air-gapped lab lists the cluster's container images with yq.
           pkgs.yq-go
         ];
       };
