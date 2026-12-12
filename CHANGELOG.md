@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.14.3](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.14.2...v0.14.3) (2026-12-12)
+
+
+### Dependencies
+
+* update chalkos to v0.35.0 ([#106](https://github.com/chalkos-dev/chalkos-k8s/issues/106)) ([16031dc](https://github.com/chalkos-dev/chalkos-k8s/commit/16031dcf213952d431c387d2f55cf9efae0513e3))
+* update chalkos-router to v0.14.0 ([#102](https://github.com/chalkos-dev/chalkos-k8s/issues/102)) ([2428e44](https://github.com/chalkos-dev/chalkos-k8s/commit/2428e44e49af2a95dbebbda164b14612e9884d6a))
+* update chalkos-router to v0.15.0 ([#105](https://github.com/chalkos-dev/chalkos-k8s/issues/105)) ([6a911fc](https://github.com/chalkos-dev/chalkos-k8s/commit/6a911fc2ee7dbb46bb876ff48cdd51a978fc25b3))
+* update chalkos-router to v0.16.0 ([#107](https://github.com/chalkos-dev/chalkos-k8s/issues/107)) ([5d824e3](https://github.com/chalkos-dev/chalkos-k8s/commit/5d824e3e7d63127e95c93be6c345dc979e30e560))
+
 ## [0.14.2](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.14.1...v0.14.2) (2026-12-12)
 
 
